@@ -1,19 +1,38 @@
-# Single local build tree
+# --- build ---
 build/
 cmake-build-*/
+out/
+compile_commands.json
 
+# --- compiler / linker debris ---
 *.o
 *.a
 *.so
 *.dylib
+*.dll
+*.lib
+*.exe
+*.dSYM/
+
+# --- sample / test artifacts ---
 *.ppm
 oa_test_*.wav
 
+# --- IDE / local tooling ---
 .cache/
 .vscode/
 .idea/
+.cursor/
+.zcode/
+.growing/
+plan.md
+*.swp
+*~
+.DS_Store
+
+# --- secrets ---
 .env
 .env.*
+!.env.example
 *.pem
 *.key
-compile_commands.json
