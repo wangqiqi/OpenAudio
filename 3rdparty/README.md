@@ -6,9 +6,9 @@ Allowed licenses: public domain, MIT, MIT-0.
 
 | Dependency | When | Module | Notes |
 |------------|------|--------|-------|
-| *(none)* | default build | — | WAV + DFT + Mel are in-tree |
-| ONNX Runtime | `WITH_ONNXRUNTIME=ON` | `dnn` | **Required class of dep** — never reimplement; hide behind `oa::dnn` |
-| miniaudio / dr_libs | optional | `audiocodecs` / `audioio` | Only if MP3/FLAC or device I/O needed |
+| *(none)* | default algorithm build | — | WAV + DFT + Mel are in-tree |
+| **miniaudio** | `WITH_MINIAUDIO=ON` (default) | `audiocodecs`, `audioio` | Device I/O + MP3/FLAC/OGG decode; single TU `miniaudio_impl.cpp` |
+| ONNX Runtime | `WITH_ONNXRUNTIME=ON` | `dnn` | Required class of dep — behind `oa::dnn` |
 | muFFT / r8brain | optional | `dsp` | Only if built-in FFT/resample is too slow |
 | stb | optional | `highgui` | PNG; PPM already in-tree |
 

@@ -6,7 +6,11 @@ cmake-build-*/
 *.so
 *.dylib
 *.ppm
+oa_waveform.ppm
+oa_mel.ppm
 oa_test_*.wav
+build_v02/
+build_full/
 .cache/
 .vscode/
 .idea/

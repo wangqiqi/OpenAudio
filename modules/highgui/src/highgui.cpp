@@ -63,10 +63,7 @@ Image render_matrix(const Spectrogram& spec, Size size) {
 
 }  // namespace
 
-Status play(const AudioBuffer& /*buffer*/, bool /*block*/) {
-  return Status::error(StatusCode::NotImplemented,
-                       "highgui::play requires audioio device backend (not yet)");
-}
+Status play(const AudioBuffer& buffer, bool block) { return audioio::play(buffer, block); }
 
 Image renderWaveform(const AudioBuffer& buffer, Size size) {
   if (size.width <= 0 || size.height <= 0) {

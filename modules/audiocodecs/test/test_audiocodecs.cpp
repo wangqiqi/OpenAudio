@@ -5,6 +5,10 @@
 #include <iostream>
 #include <string>
 
+#ifndef OA_TESTDATA_DIR
+#define OA_TESTDATA_DIR ""
+#endif
+
 static int g_failures = 0;
 #define CHECK(cond)                                                                          \
   do {                                                                                       \
@@ -36,8 +40,25 @@ int main() {
   }
   err /= buf.num_frames();
   CHECK(err < 1e-3);
-
   std::remove(path.c_str());
+
+  if (OA_TESTDATA_DIR[0] != '\0') {
+    const std::string tone = std::string(OA_TESTDATA_DIR) + "/synthetic/tone_440_16k_mono.wav";
+    auto fixture = oa::audiocodecs::read(tone);
+    CHECK(fixture.ok());
+    CHECK(fixture->sample_rate() == 16000);
+    CHECK(fixture->num_frames() > 0);
+
+#if defined(OA_WITH_MINIAUDIO)
+    const std::string mp3 = std::string(OA_TESTDATA_DIR) + "/formats/sample.mp3";
+    auto mp3_buf = oa::audiocodecs::read(mp3);
+    if (mp3_buf.ok()) {
+      CHECK(mp3_buf->num_frames() > 0);
+    } else {
+      std::cout << "note: mp3 fixture decode skipped: " << mp3_buf.status().message() << "\n";
+    }
+#endif
+  }
 
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";

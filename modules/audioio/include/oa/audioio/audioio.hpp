@@ -2,41 +2,62 @@
 
 #include <oa/core/core.hpp>
 
-#include <string>
+#include <memory>
 
 namespace oa {
 namespace audioio {
 
-/// Device capture — OpenCV VideoCapture analogue. Stub in v0.1.
+/// Device capture — OpenCV VideoCapture analogue.
 class AudioCapture {
  public:
-  AudioCapture() = default;
-  explicit AudioCapture(int device_index) { open(device_index); }
+  AudioCapture();
+  explicit AudioCapture(int device_index);
+  ~AudioCapture();
 
-  Status open(int /*device_index*/ = 0) {
-    return Status::error(StatusCode::NotImplemented, "AudioCapture::open not implemented");
-  }
-  void release() {}
-  bool isOpened() const { return false; }
+  AudioCapture(const AudioCapture&) = delete;
+  AudioCapture& operator=(const AudioCapture&) = delete;
+  AudioCapture(AudioCapture&&) noexcept;
+  AudioCapture& operator=(AudioCapture&&) noexcept;
 
-  Status read(AudioBuffer& /*out*/) {
-    return Status::error(StatusCode::NotImplemented, "AudioCapture::read not implemented");
-  }
+  Status open(int device_index = 0, const AudioFormat& format = AudioFormat{16000, 1});
+  void release();
+  bool isOpened() const;
+
+  /// Read up to `max_frames` (0 => backend default chunk). Appends/replaces into `out`.
+  Status read(AudioBuffer& out, int max_frames = 0);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
 };
 
-/// Device playback stub.
+/// Device playback — write PCM chunks to the default (or indexed) output device.
 class AudioPlayer {
  public:
-  Status open(const AudioFormat& /*format*/, int /*device_index*/ = 0) {
-    return Status::error(StatusCode::NotImplemented, "AudioPlayer::open not implemented");
-  }
-  void release() {}
-  bool isOpened() const { return false; }
+  AudioPlayer();
+  ~AudioPlayer();
 
-  Status write(const AudioBuffer& /*buffer*/) {
-    return Status::error(StatusCode::NotImplemented, "AudioPlayer::write not implemented");
-  }
+  AudioPlayer(const AudioPlayer&) = delete;
+  AudioPlayer& operator=(const AudioPlayer&) = delete;
+  AudioPlayer(AudioPlayer&&) noexcept;
+  AudioPlayer& operator=(AudioPlayer&&) noexcept;
+
+  Status open(const AudioFormat& format, int device_index = -1);
+  void release();
+  bool isOpened() const;
+
+  Status write(const AudioBuffer& buffer);
+
+  /// Block until the queued audio has drained (best-effort).
+  Status drain();
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
 };
+
+/// One-shot convenience: open default device, play entire buffer, optionally block until done.
+Status play(const AudioBuffer& buffer, bool block = true);
 
 }  // namespace audioio
 }  // namespace oa
