@@ -43,6 +43,20 @@ struct Ring {
     if (closed) {
       return 0;
     }
+    return write_locked(src, frames);
+  }
+
+  /// Non-blocking write for realtime AudioQueue callbacks — never waits on cv_space.
+  /// Returns frames accepted (may be 0 if full); excess input is dropped.
+  std::size_t try_write(const float* src, std::size_t frames) {
+    std::lock_guard<std::mutex> lock(mu);
+    if (closed || available >= capacity_frames) {
+      return 0;
+    }
+    return write_locked(src, frames);
+  }
+
+  std::size_t write_locked(const float* src, std::size_t frames) {
     const std::size_t n = std::min(frames, capacity_frames - available);
     for (std::size_t i = 0; i < n; ++i) {
       const std::size_t base = write_pos * channels;
@@ -242,8 +256,8 @@ class CoreAudioBackend final : public DeviceBackend {
     const int frames =
         static_cast<int>(buf->mAudioDataByteSize / (sizeof(float) * self->format_.num_channels));
     const auto* src = reinterpret_cast<const float*>(buf->mAudioData);
-    // Non-blocking-ish write into ring
-    self->ring_.write(src, static_cast<std::size_t>(frames));
+    // Never block the AudioQueue realtime thread if the ring is full (drop overflow).
+    (void)self->ring_.try_write(src, static_cast<std::size_t>(frames));
     AudioQueueEnqueueBuffer(self->queue_, buf, 0, nullptr);
   }
 
