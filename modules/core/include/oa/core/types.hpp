@@ -41,11 +41,12 @@ class AudioBuffer {
 
   bool empty() const { return num_frames_ <= 0 || data_.empty(); }
 
-  /// Deep copy.
+  /// Deep copy of the full buffer.
   AudioBuffer clone() const;
 
-  /// Shallow ROI view into [start_frame, start_frame + frame_count).
-  /// Shares storage with parent via shared vector ownership.
+  /// Deep-copied slice of [start_frame, start_frame + frame_count).
+  /// Independent storage — mutating the result does not affect the parent
+  /// (shared-storage ROI may come later; v0.x keeps ownership simple).
   AudioBuffer view(int start_frame, int frame_count) const;
 
   void set_format(AudioFormat format) { format_ = format; }
@@ -57,7 +58,6 @@ class AudioBuffer {
  private:
   AudioFormat format_{};
   int num_frames_ = 0;
-  /// v0.1: views are deep-copied slices (simple ownership).
   std::vector<float> data_;
 };
 

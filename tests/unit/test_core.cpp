@@ -30,6 +30,10 @@ int main() {
 
   auto slice = buf.view(10, 20);
   CHECK(slice.num_frames() == 20);
+  // view() is a deep-copied slice — mutations must not affect the parent.
+  const float parent_at_10 = buf.data()[10];
+  slice.data()[0] = -9.f;
+  CHECK(std::fabs(buf.data()[10] - parent_at_10) < 1e-6f);
 
   auto cloned = buf.clone();
   CHECK(cloned.num_frames() == buf.num_frames());
