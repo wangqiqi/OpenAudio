@@ -12,7 +12,6 @@ ctest --test-dir build --output-on-failure
 ```
 
 Bundled fixtures (CC0 / public domain): [`testdata/`](testdata/README.md).
-```
 
 Desktop demo (stubs until audioio/highgui are fully implemented):
 
