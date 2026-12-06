@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(OpenAudio VERSION 0.5.0 LANGUAGES CXX)
+project(OpenAudio VERSION 0.5.1 LANGUAGES CXX)
 
 include(CTest)
 include(${CMAKE_SOURCE_DIR}/cmake/OpenAudioOptions.cmake)
@@ -76,6 +76,10 @@ endif()
 
 if(BUILD_OA_SAMPLES)
   add_subdirectory(samples)
+endif()
+
+if(BUILD_OA_TESTS)
+  add_subdirectory(tests)
 endif()
 
 message(STATUS "OpenAudio ${PROJECT_VERSION} configured")

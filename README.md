@@ -15,24 +15,26 @@ File codecs: in-tree **WAV** only for now.
 ## Quick start
 
 ```bash
-# Algorithms + speech analysis
 cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis
 cmake --build build -j
-./build/samples/read_mel testdata/speech/sample-speech-short.wav
+ctest --test-dir build --output-on-failure
 ./build/samples/analyze_speech testdata/speech/sample-speech-short.wav
+```
 
-# Desktop: native playback + Mel visualization
-cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui
+Desktop playback:
+
+```bash
+cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui,analysis
 cmake --build build -j
 ./build/samples/play_mel testdata/synthetic/tone_440_16k_mono.wav
 ```
 
-Linux runtime needs `libasound2`. Windows/macOS use system audio frameworks linked by CMake.
+## Docs & tests
 
-## Dependency policy
-
-Implement what we can in-tree. Third-party only when necessary (notably **DNN runtimes** via `oa::dnn`).
-See [research/comparisons/cpp_audio_libs_mit.md](research/comparisons/cpp_audio_libs_mit.md).
+- Documentation: [`docs/`](docs/README.md)
+- Integration tests: [`tests/`](tests/README.md) (unit tests stay in `modules/*/test/`)
+- Fixtures: [`testdata/`](testdata/README.md)
+- Dependency policy: [`research/comparisons/cpp_audio_libs_mit.md`](research/comparisons/cpp_audio_libs_mit.md)
 
 ## Modules
 

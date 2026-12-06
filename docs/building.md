@@ -1,0 +1,50 @@
+# Building OpenAudio
+
+## Requirements
+
+- CMake ≥ 3.16
+- C++17 compiler (GCC / Clang / MSVC)
+- Optional runtime:
+  - **Linux**: `libasound2` for `audioio`
+  - **Windows / macOS**: system audio frameworks (linked automatically)
+
+## Configure
+
+```bash
+cmake -S . -B build \
+  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis
+cmake --build build -j
+```
+
+Desktop playback + visualization:
+
+```bash
+cmake -S . -B build \
+  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui,analysis
+```
+
+### Important options
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `OPENAUDIO_BUILD_LIST` | `core,dsp,audiocodecs,features` | Comma-separated modules (deps auto-pulled) |
+| `BUILD_oa_<module>` | from list | Per-module on/off |
+| `BUILD_OA_TESTS` | `ON` | Module unit tests + `tests/` integration |
+| `BUILD_OA_SAMPLES` | `ON` | `samples/` binaries |
+| `BUILD_oa_world` | `OFF` | Aggregate INTERFACE target |
+
+## Run tests
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+See [testing.md](testing.md).
+
+## Samples
+
+```bash
+./build/samples/read_mel testdata/speech/sample-speech-short.wav
+./build/samples/analyze_speech testdata/speech/sample-speech-short.wav
+./build/samples/play_mel testdata/synthetic/tone_440_16k_mono.wav
+```
