@@ -7,6 +7,7 @@ MIT-licensed, OpenCV-style **C++17** speech/audio library. Prefer small, focused
 1. **In-tree first.** Do not vendor a third-party for algorithms we can own (`dsp`, `features`, WAV I/O, ALSA via `dlopen`). See `3rdparty/README.md` and `research/comparisons/cpp_audio_libs_mit.md`.
 2. **License:** default stack must stay **public domain / MIT / MIT-0**. No GPL/LGPL in the default build. Test media: CC0 / public domain only (`samples/testdata/`).
 3. **Public ABI:** headers under `modules/*/include/oa/**` must **never** `#include` third-party headers or leak third-party types.
+   **Exception:** optional `modules/opencv_bridge/include/oa/opencv_bridge/**` may include OpenCV (`WITH_OPENCV`); it must **not** be pulled into the generated `oa/oa.hpp` umbrella.
 4. **DNN:** never reimplement an inference engine. `modules/dnn` is a **compat layer** (`Session` / `Tensor` / backends). `asr` / `tts` / `generation` talk only to `oa::dnn`, not to ORT (or other runtime) headers.
 5. **Ignore build trees:** only use `build/` — never commit it.
 
@@ -42,8 +43,16 @@ docs/
 | `analysis` | VAD, F0, … | `features`, … |
 | `dnn` | inference compat layer | `core` |
 | `asr` / `tts` / `generation` | task APIs | via `dnn` + features/dsp as listed |
+| `capi` | C ABI facade (`oa/capi/*.h`) for bindings | `features`, `audiocodecs`, … |
+| `opencv_bridge` | optional `Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat` | `core` (+ OpenCV) |
 
-Default `OPENAUDIO_BUILD_LIST`: `core,dsp,audiocodecs,features`.
+Default `OPENAUDIO_BUILD_LIST`: `core,dsp,audiocodecs,features,capi`.
+
+**Core data:** `oa::AudioBuffer` (PCM) is the Mat-analogue; `Spectrogram` for features; `Image` for viz only.
+
+**C API:** public headers under `modules/capi/include/oa/capi/` (pure C, opaque handles). Do not put C++ types in those `.h` files. Bindings go through `capi`, not `modules/*/include/**/*.hpp`.
+
+**OpenCV:** default build has **no** OpenCV dependency. Opt in with `-DWITH_OPENCV=ON` (adds `opencv_bridge`).
 
 ## Build & test
 

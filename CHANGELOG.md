@@ -4,6 +4,19 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
+### Added
+
+- **capi**: C ABI skeleton (`#include <oa/capi/oa.h>`) — `oa_audio`, WAV read/write, Mel; sample `hello_c` and `test_capi`.
+- **opencv_bridge** (optional `-DWITH_OPENCV=ON`): `Image` / `Spectrogram` / `AudioBuffer` ↔ `cv::Mat` (not in default build or `oa/oa.hpp`).
+- **onekey_start.sh**: interactive / CLI menu for check, deps, configure, build, test, samples.
+
+### Changed
+
+- Default `OPENAUDIO_BUILD_LIST` includes `capi`.
+- Docs/AGENTS: `AudioBuffer` is the core PCM type; OpenCV Mat interop is optional only.
+
 ## [0.5.6] - 2026-12-06
 
 ### Changed

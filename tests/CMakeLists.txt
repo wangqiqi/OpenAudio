@@ -50,6 +50,16 @@ if(BUILD_oa_analysis)
   oa_add_test(analysis SOURCES unit/test_analysis.cpp LIBS oa_analysis oa_features oa_dsp oa_core)
 endif()
 
+if(BUILD_oa_capi)
+  oa_add_test(capi SOURCES unit/test_capi.c LIBS oa_capi)
+  # Ensure C++ runtime is linked when the test TU is pure C.
+  set_target_properties(oa_test_capi PROPERTIES LINKER_LANGUAGE CXX)
+endif()
+
+if(BUILD_oa_opencv_bridge)
+  oa_add_test(opencv_bridge SOURCES unit/test_opencv_bridge.cpp LIBS oa_opencv_bridge oa_core)
+endif()
+
 # --- integration ---
 if(BUILD_oa_audiocodecs AND BUILD_oa_features)
   oa_add_test(wav_mel

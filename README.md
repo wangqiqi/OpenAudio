@@ -58,6 +58,8 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `highgui` | `play` + waveform/Mel render + PPM |
 | `dnn` | inference compat layer |
 | `asr` / `tts` / `generation` | task API stubs |
+| `capi` | C ABI (`#include <oa/capi/oa.h>`) for bindings |
+| `opencv_bridge` | optional `cv::Mat` convert (`-DWITH_OPENCV=ON`) |
 
 ## License
 

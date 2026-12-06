@@ -12,6 +12,8 @@ set(OA_ALL_MODULES
   asr
   tts
   generation
+  capi
+  opencv_bridge
 )
 
 # Module dependency graph (depends-on listed modules)
@@ -25,8 +27,10 @@ set(OA_DEPS_dnn "core")
 set(OA_DEPS_asr "features;dnn;dsp;core")
 set(OA_DEPS_tts "dnn;dsp;core")
 set(OA_DEPS_generation "dnn;dsp;core")
+set(OA_DEPS_capi "features;audiocodecs;dsp;core")
+set(OA_DEPS_opencv_bridge "core")
 
-set(OPENAUDIO_BUILD_LIST "core,dsp,audiocodecs,features"
+set(OPENAUDIO_BUILD_LIST "core,dsp,audiocodecs,features,capi"
   CACHE STRING "Comma-separated modules to build (OpenCV BUILD_LIST style)")
 
 option(BUILD_oa_world "Build single libopenaudio_world" OFF)
@@ -34,7 +38,17 @@ option(BUILD_OA_TESTS "Build tests under tests/" ON)
 option(BUILD_OA_SAMPLES "Build samples under samples/<module>/" ON)
 
 option(WITH_MUFFT "Use muFFT in dsp (else built-in DFT)" OFF)
+option(WITH_OPENCV "Build optional oa_opencv_bridge (Image/Spectrogram/AudioBuffer ↔ cv::Mat)" OFF)
 # audioio uses in-tree ALSA via dlopen(libasound.so.2); no vendored audio stack.
+
+# WITH_OPENCV implies listing opencv_bridge if the user did not already.
+if(WITH_OPENCV)
+  string(FIND ",${OPENAUDIO_BUILD_LIST}," ",opencv_bridge," _oa_has_cvbridge)
+  if(_oa_has_cvbridge EQUAL -1)
+    set(OPENAUDIO_BUILD_LIST "${OPENAUDIO_BUILD_LIST},opencv_bridge"
+      CACHE STRING "Comma-separated modules to build (OpenCV BUILD_LIST style)" FORCE)
+  endif()
+endif()
 
 # Per-module BUILD_oa_<name> options (overridden by BUILD_LIST expansion)
 foreach(m ${OA_ALL_MODULES})

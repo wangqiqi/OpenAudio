@@ -20,6 +20,8 @@ audiocodecs / audioio          file & device I/O
       dnn                      inference compat layer (optional ORT)
         │
  asr / tts / generation        task facades (stubs → pipelines)
+        │
+      capi                     C ABI (opaque handles) → bindings/
 ```
 
 ## Data model
@@ -48,4 +50,32 @@ samples/<module>/   On-demand examples (OPENAUDIO_SAMPLES_LIST)
 samples/testdata/   Shared media fixtures (samples + tests)
 3rdparty/           Only when unavoidable (currently empty of code)
 cmake/              Module macros & options
+bindings/           Language bindings (consume capi only)
 ```
+
+## C API
+
+Thin `extern "C"` facade in `modules/capi/`:
+
+- Headers: `#include <oa/capi/oa.h>`
+- Types: `oa_audio`, `oa_status`, `oa_mel` (no C++ in public `.h`)
+- Skeleton covers: version, buffer create, WAV read/write, Mel
+
+## OpenCV bridge (optional)
+
+Core type is **`AudioBuffer`**, not `cv::Mat`. For vision interop only:
+
+```bash
+cmake -S . -B build -DWITH_OPENCV=ON \
+  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,capi,opencv_bridge
+```
+
+```cpp
+#include <oa/opencv_bridge/opencv_bridge.hpp>
+cv::Mat m = oa::opencv_bridge::spectrogram_to_mat(spec);
+cv::Mat a = oa::opencv_bridge::audio_to_mat(buf);
+oa::Image img = oa::opencv_bridge::mat_to_image(m);
+```
+
+Not included from `oa/oa.hpp`.
+
