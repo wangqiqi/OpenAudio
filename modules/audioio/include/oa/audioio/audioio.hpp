@@ -56,7 +56,10 @@ class AudioPlayer {
   std::unique_ptr<Impl> impl_;
 };
 
-/// One-shot convenience: open default device, play entire buffer, optionally block until done.
+/// One-shot convenience: open default device and play the entire buffer.
+/// When `block` is true, waits until hardware drain completes.
+/// When `block` is false, returns after queueing playback on a detached thread that owns
+/// the device until drain finishes (best-effort; process exit may cut audio short).
 Status play(const AudioBuffer& buffer, bool block = true);
 
 }  // namespace audioio

@@ -2,6 +2,9 @@
 
 #include "backend.hpp"
 
+#include <thread>
+#include <utility>
+
 namespace oa {
 namespace audioio {
 
@@ -17,14 +20,22 @@ struct AudioCapture::Impl {
 
 AudioPlayer::AudioPlayer() : impl_(new Impl) { impl_->backend = create_native_backend(); }
 AudioPlayer::~AudioPlayer() { release(); }
-AudioPlayer::AudioPlayer(AudioPlayer&&) noexcept = default;
-AudioPlayer& AudioPlayer::operator=(AudioPlayer&&) noexcept = default;
+
+AudioPlayer::AudioPlayer(AudioPlayer&& other) noexcept : impl_(std::move(other.impl_)) {}
+
+AudioPlayer& AudioPlayer::operator=(AudioPlayer&& other) noexcept {
+  if (this != &other) {
+    release();
+    impl_ = std::move(other.impl_);
+  }
+  return *this;
+}
 
 Status AudioPlayer::open(const AudioFormat& format, int device_index) {
   if (!format.valid()) {
     return Status::error(StatusCode::InvalidArg, "AudioPlayer::open bad format");
   }
-  if (!impl_->backend) {
+  if (!impl_ || !impl_->backend) {
     return Status::error(StatusCode::NotImplemented, "AudioPlayer: no backend");
   }
   release();
@@ -64,19 +75,33 @@ Status play(const AudioBuffer& buffer, bool block) {
   if (buffer.empty()) {
     return Status::error(StatusCode::InvalidArg, "audioio::play empty buffer");
   }
-  AudioPlayer player;
-  auto st = player.open(buffer.format());
-  if (!st) {
-    return st;
-  }
-  st = player.write(buffer);
-  if (!st) {
-    return st;
-  }
+
   if (block) {
+    AudioPlayer player;
+    auto st = player.open(buffer.format());
+    if (!st) {
+      return st;
+    }
+    st = player.write(buffer);
+    if (!st) {
+      return st;
+    }
     return player.drain();
   }
-  return player.drain();
+
+  // Non-blocking: own the player on a detached thread so the device stays open until drain.
+  AudioBuffer copy = buffer.clone();
+  std::thread([buf = std::move(copy)]() mutable {
+    AudioPlayer player;
+    if (!player.open(buf.format())) {
+      return;
+    }
+    if (!player.write(buf)) {
+      return;
+    }
+    (void)player.drain();
+  }).detach();
+  return Status::OK();
 }
 
 AudioCapture::AudioCapture() : impl_(new Impl) { impl_->backend = create_native_backend(); }
@@ -85,14 +110,22 @@ AudioCapture::AudioCapture(int device_index) : impl_(new Impl) {
   open(device_index);
 }
 AudioCapture::~AudioCapture() { release(); }
-AudioCapture::AudioCapture(AudioCapture&&) noexcept = default;
-AudioCapture& AudioCapture::operator=(AudioCapture&&) noexcept = default;
+
+AudioCapture::AudioCapture(AudioCapture&& other) noexcept : impl_(std::move(other.impl_)) {}
+
+AudioCapture& AudioCapture::operator=(AudioCapture&& other) noexcept {
+  if (this != &other) {
+    release();
+    impl_ = std::move(other.impl_);
+  }
+  return *this;
+}
 
 Status AudioCapture::open(int device_index, const AudioFormat& format) {
   if (!format.valid()) {
     return Status::error(StatusCode::InvalidArg, "AudioCapture::open bad format");
   }
-  if (!impl_->backend) {
+  if (!impl_ || !impl_->backend) {
     return Status::error(StatusCode::NotImplemented, "AudioCapture: no backend");
   }
   release();

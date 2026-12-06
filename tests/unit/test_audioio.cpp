@@ -1,7 +1,10 @@
 #include <oa/audioio/audioio.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
+#include <thread>
+#include <utility>
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                          \
@@ -28,8 +31,25 @@ int main() {
   CHECK(player.isOpened());
   CHECK(player.write(buf));
   CHECK(player.drain());
-  player.release();
-  CHECK(!player.isOpened());
+
+  // Move-assign over an open player must release the previous device cleanly.
+  oa::audioio::AudioPlayer other;
+  CHECK(other.open(buf.format()));
+  other = std::move(player);
+  CHECK(other.isOpened());
+  CHECK(other.write(buf));
+  CHECK(other.drain());
+  other.release();
+  CHECK(!other.isOpened());
+
+  // Blocking convenience play.
+  auto play_st = oa::audioio::play(buf, true);
+  CHECK(play_st);
+
+  // Non-blocking: must return promptly; detached thread owns playback.
+  play_st = oa::audioio::play(buf, false);
+  CHECK(play_st);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
