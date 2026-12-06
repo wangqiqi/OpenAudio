@@ -10,6 +10,8 @@ oa_waveform.ppm
 oa_mel.ppm
 oa_test_*.wav
 build_v02/
+build_v03/
+build_v04/
 build_full/
 .cache/
 .vscode/

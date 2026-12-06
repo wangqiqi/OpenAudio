@@ -9,7 +9,7 @@ OpenAudio prefers **implementing algorithms in this repo**. Third-party code is 
 | `core` / `features` / `analysis` | In-tree | Never (features are the product) |
 | `dsp` (FFT, resample, window) | In-tree | Proven large win + MIT (e.g. muFFT, r8brain) behind optional `WITH_*` |
 | `audiocodecs` | In-tree WAV | Compressed formats later via small `dr_*` or custom — **not** full miniaudio |
-| `audioio` | In-tree OS backends | Linux: ALSA via `dlopen(libasound.so.2)`; Win/mac later |
+| `audioio` | In-tree OS backends | Linux ALSA (`dlopen`), Windows WASAPI, macOS CoreAudio AudioQueue |
 | `highgui` | In-tree PPM | Optional stb for PNG |
 | **`dnn`** | **Never reimplement** | External runtime (ONNX Runtime, …) via compatibility layer |
 | `asr` / `tts` / `generation` | Pipelines in-tree | Models + weights external; inference only through `dnn` |
@@ -42,6 +42,7 @@ You cannot ship a training/inference engine in-tree. `modules/dnn` is a thin fac
 ## Practical stack
 
 ```text
-In-tree: WAV + linear resample + STFT + Mel/MFCC + ALSA audioio + highgui PPM
+In-tree: WAV + linear resample + STFT + Mel/MFCC
+         + audioio (ALSA / WASAPI / CoreAudio) + highgui PPM
 Optional later: dr_mp3, ONNX Runtime (via oa::dnn only)
 ```

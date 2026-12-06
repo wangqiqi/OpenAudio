@@ -2,9 +2,15 @@
 
 MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, playback, and (later) ASR/TTS/generation.
 
-**In-tree first:** WAV codecs, DSP/features, and Linux device I/O are implemented in this repo.
-No vendored miniaudio. Linux playback/capture uses ALSA through `dlopen("libasound.so.2")`
-(runtime `libasound2`, no build-time amalgamation).
+**In-tree first, cross-platform audio I/O** — no vendored miniaudio.
+
+| OS | `audioio` backend |
+|----|-------------------|
+| Linux | ALSA via `dlopen("libasound.so.2")` |
+| Windows | WASAPI (shared mode) |
+| macOS | CoreAudio `AudioQueue` |
+
+File codecs: in-tree **WAV** only for now.
 
 ## Quick start
 
@@ -14,33 +20,31 @@ cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features
 cmake --build build -j
 ./build/samples/read_mel testdata/speech/sample-speech-short.wav
 
-# Desktop: playback + Mel visualization (needs libasound.so.2 at runtime)
+# Desktop: native playback + Mel visualization
 cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui
 cmake --build build -j
 ./build/samples/play_mel testdata/synthetic/tone_440_16k_mono.wav
 ```
 
-Bundled fixtures: [`testdata/`](testdata/README.md).
+Linux runtime needs `libasound2`. Windows/macOS use system audio frameworks linked by CMake.
 
 ## Dependency policy
 
-Implement what we can. Third-party only when necessary (notably **DNN runtimes**).
-Public headers never expose third-party types.
-
-Details: [research/comparisons/cpp_audio_libs_mit.md](research/comparisons/cpp_audio_libs_mit.md).
+Implement what we can in-tree. Third-party only when necessary (notably **DNN runtimes** via `oa::dnn`).
+See [research/comparisons/cpp_audio_libs_mit.md](research/comparisons/cpp_audio_libs_mit.md).
 
 ## Modules
 
 | Module | Role |
 |--------|------|
 | `core` | `AudioBuffer`, `Image`, `Status` |
-| `dsp` | resample, STFT (in-tree) |
-| `audiocodecs` | WAV read/write (in-tree) |
-| `audioio` | Linux ALSA playback/capture (in-tree + system libasound) |
-| `features` | Mel, MFCC (in-tree) |
-| `highgui` | `play` + waveform/Mel render + PPM `imwrite` |
-| `dnn` | inference compat layer (ORT optional) |
-| `analysis` / `asr` / `tts` / `generation` | analysis + task APIs (stubs / thin) |
+| `dsp` | resample, STFT |
+| `audiocodecs` | WAV read/write |
+| `audioio` | cross-platform capture/playback |
+| `features` | Mel, MFCC |
+| `highgui` | `play` + waveform/Mel render + PPM |
+| `dnn` | inference compat layer |
+| `analysis` / `asr` / `tts` / `generation` | stubs / thin |
 
 ## License
 
