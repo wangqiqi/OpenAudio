@@ -33,8 +33,8 @@ option(BUILD_oa_world "Build single libopenaudio_world" OFF)
 option(BUILD_OA_TESTS "Build module unit tests" ON)
 option(BUILD_OA_SAMPLES "Build samples" ON)
 
-option(WITH_MINIAUDIO "Use miniaudio in audiocodecs/audioio" ON)
 option(WITH_MUFFT "Use muFFT in dsp (else built-in DFT)" OFF)
+# audioio uses in-tree ALSA via dlopen(libasound.so.2); no vendored audio stack.
 
 # Per-module BUILD_oa_<name> options (overridden by BUILD_LIST expansion)
 foreach(m ${OA_ALL_MODULES})

@@ -1,7 +1,5 @@
 #include <oa/audiocodecs/io.hpp>
 
-#include "decode_internal.hpp"
-
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -204,21 +202,10 @@ StatusOr<AudioBuffer> decodeMemory(const std::uint8_t* data, std::size_t size,
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
   if (ext == ".wav" || ext.empty()) {
-    auto wav = decode_wav_bytes(data, size);
-    if (wav.ok()) {
-      return wav;
-    }
-    // Fall through to miniaudio for odd WAV variants when available.
-  }
-#if defined(OA_WITH_MINIAUDIO)
-  return decode_with_miniaudio(data, size);
-#else
-  if (ext == ".wav" || ext.empty()) {
     return decode_wav_bytes(data, size);
   }
   return Status::error(StatusCode::NotImplemented,
-                       "decodeMemory: format requires WITH_MINIAUDIO");
-#endif
+                       "decodeMemory: only WAV is implemented in-tree (ext=" + ext + ")");
 }
 
 StatusOr<AudioBuffer> read(const std::string& filename) {

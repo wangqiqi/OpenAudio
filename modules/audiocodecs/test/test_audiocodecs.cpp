@@ -49,15 +49,9 @@ int main() {
     CHECK(fixture->sample_rate() == 16000);
     CHECK(fixture->num_frames() > 0);
 
-#if defined(OA_WITH_MINIAUDIO)
     const std::string mp3 = std::string(OA_TESTDATA_DIR) + "/formats/sample.mp3";
     auto mp3_buf = oa::audiocodecs::read(mp3);
-    if (mp3_buf.ok()) {
-      CHECK(mp3_buf->num_frames() > 0);
-    } else {
-      std::cout << "note: mp3 fixture decode skipped: " << mp3_buf.status().message() << "\n";
-    }
-#endif
+    CHECK(!mp3_buf.ok());  // intentionally unsupported until we add an in-tree/small decoder
   }
 
   if (g_failures) {

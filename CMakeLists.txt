@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(OpenAudio VERSION 0.2.0 LANGUAGES CXX)
+project(OpenAudio VERSION 0.3.0 LANGUAGES CXX)
 
 include(CTest)
 include(${CMAKE_SOURCE_DIR}/cmake/OpenAudioOptions.cmake)
@@ -10,10 +10,6 @@ oa_expand_build_list()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-if(WITH_MINIAUDIO)
-  add_subdirectory(3rdparty/miniaudio)
-endif()
 
 # --- modules (order: deps first) ---
 add_subdirectory(modules/core)

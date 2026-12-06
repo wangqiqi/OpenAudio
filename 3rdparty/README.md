@@ -1,15 +1,16 @@
 # Third-party dependencies
 
-**Policy:** implement in-tree first. Vendor here only when necessary (see `research/comparisons/cpp_audio_libs_mit.md`).
-
-Allowed licenses: public domain, MIT, MIT-0.
+**Policy:** implement in-tree first. Vendor only when something cannot reasonably be rewritten
+(e.g. ONNX Runtime for `dnn`).
 
 | Dependency | When | Module | Notes |
 |------------|------|--------|-------|
-| *(none)* | default algorithm build | — | WAV + DFT + Mel are in-tree |
-| **miniaudio** | `WITH_MINIAUDIO=ON` (default) | `audiocodecs`, `audioio` | Device I/O + MP3/FLAC/OGG decode; single TU `miniaudio_impl.cpp` |
-| ONNX Runtime | `WITH_ONNXRUNTIME=ON` | `dnn` | Required class of dep — behind `oa::dnn` |
+| *(none for audio I/O)* | default | `audioio` | Linux: in-tree ALSA client via `dlopen(libasound.so.2)` |
+| *(none for codecs)* | default | `audiocodecs` | In-tree WAV only |
+| ONNX Runtime | `WITH_ONNXRUNTIME=ON` | `dnn` | Inference — never reimplement |
 | muFFT / r8brain | optional | `dsp` | Only if built-in FFT/resample is too slow |
-| stb | optional | `highgui` | PNG; PPM already in-tree |
 
 Public OpenAudio headers must not include third-party headers.
+
+Removed: vendored **miniaudio** (too large / not irreplaceable). Prefer OS audio APIs and
+in-tree codecs; optional small decoders (e.g. `dr_mp3`) only if product needs compressed formats.
