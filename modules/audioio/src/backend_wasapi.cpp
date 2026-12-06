@@ -24,9 +24,22 @@ namespace {
 
 class ComInit {
  public:
-  ComInit() { ok_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)); }
+  ComInit() {
+    const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    // S_OK: we own a new init and must CoUninitialize.
+    // S_FALSE: apartment already initialized — do not unbalance.
+    // Other failures: leave uninitialized.
+    if (hr == S_OK) {
+      owned_ = true;
+      ok_ = true;
+    } else if (hr == S_FALSE) {
+      ok_ = true;
+    } else {
+      ok_ = SUCCEEDED(hr);
+    }
+  }
   ~ComInit() {
-    if (ok_) {
+    if (owned_) {
       CoUninitialize();
     }
   }
@@ -34,6 +47,7 @@ class ComInit {
 
  private:
   bool ok_ = false;
+  bool owned_ = false;
 };
 
 class WasapiBackend final : public DeviceBackend {
@@ -131,6 +145,7 @@ class WasapiBackend final : public DeviceBackend {
       client_ = nullptr;
     }
     com_.reset();
+    pending_.clear();
     open_ = false;
     buffer_frames_ = 0;
   }
@@ -175,7 +190,17 @@ class WasapiBackend final : public DeviceBackend {
       return Status::error(StatusCode::IoError, "wasapi: not open for capture");
     }
 
+    // Drain any leftover samples from a previous packet before asking WASAPI again.
     int filled = 0;
+    if (!pending_.empty()) {
+      const int pending_frames = static_cast<int>(pending_.size() / static_cast<std::size_t>(channels));
+      const int take = std::min(pending_frames, frames);
+      std::copy(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(take) * channels,
+                interleaved);
+      pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(take) * channels);
+      filled += take;
+    }
+
     auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
     while (filled < frames && std::chrono::steady_clock::now() < deadline) {
       UINT32 packet = 0;
@@ -196,14 +221,22 @@ class WasapiBackend final : public DeviceBackend {
         return Status::error(StatusCode::IoError, "wasapi: GetBuffer failed");
       }
 
-      const int take = std::min(static_cast<int>(frames_available), frames - filled);
+      std::vector<float> packet_f(static_cast<std::size_t>(frames_available) * channels, 0.f);
       if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data) {
-        s16_to_float(reinterpret_cast<const std::int16_t*>(data), interleaved + filled * channels,
-                     static_cast<std::size_t>(take) * channels);
-      } else {
-        std::fill(interleaved + filled * channels, interleaved + (filled + take) * channels, 0.f);
+        s16_to_float(reinterpret_cast<const std::int16_t*>(data), packet_f.data(),
+                     packet_f.size());
       }
+      // Always release the full packet; keep unread samples in pending_.
       capture_->ReleaseBuffer(frames_available);
+
+      const int need = frames - filled;
+      const int take = std::min(static_cast<int>(frames_available), need);
+      std::copy(packet_f.begin(), packet_f.begin() + static_cast<std::ptrdiff_t>(take) * channels,
+                interleaved + filled * channels);
+      if (take < static_cast<int>(frames_available)) {
+        pending_.assign(packet_f.begin() + static_cast<std::ptrdiff_t>(take) * channels,
+                        packet_f.end());
+      }
       filled += take;
     }
 
@@ -240,6 +273,7 @@ class WasapiBackend final : public DeviceBackend {
   AudioFormat format_{};
   BackendKind kind_ = BackendKind::Playback;
   bool open_ = false;
+  std::vector<float> pending_;
 };
 
 }  // namespace
