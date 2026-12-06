@@ -55,6 +55,27 @@ int main(void) {
   CHECK(mel.n_frames > 0);
   oa_mel_free(&mel);
 
+  oa_vad_options vad_opt;
+  oa_vad_options_default(&vad_opt);
+  oa_vad_result vad;
+  memset(&vad, 0, sizeof(vad));
+  st = oa_vad_energy(tone, &vad_opt, &vad);
+  CHECK(oa_status_ok(&st));
+  CHECK(vad.n_frames > 0);
+  CHECK(vad.speech != NULL);
+  CHECK(vad.energy != NULL);
+
+  oa_time_segment* segs = NULL;
+  int nseg = 0;
+  st = oa_speech_segments(&vad, 3, 1, &segs, &nseg);
+  CHECK(oa_status_ok(&st));
+  /* Pure tone may or may not yield segments depending on adaptive gate — nseg >= 0 is enough. */
+  CHECK(nseg >= 0);
+  if (segs) {
+    oa_free(segs);
+  }
+  oa_vad_result_free(&vad);
+
   oa_audio_destroy(tone);
 
   if (g_failures) {

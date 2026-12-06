@@ -1,23 +1,33 @@
 # Bindings
 
-Language bindings should target the **C API** (`#include <oa/capi/oa.h>`, link `oa_capi` /
-`OpenAudio::capi`), not C++ headers. That keeps ABI stable across Python / Rust / Go / etc.
+Language bindings target the **C API** (`#include <oa/capi/oa.h>`, link / load `liboa_capi`).
 
-## Status
+## Build shared `liboa_capi`
 
-Skeleton only — no generated wrappers yet.
+```bash
+cmake -S . -B build -DOPENAUDIO_CAPI_SHARED=ON \
+  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi
+cmake --build build -j
+# → build/modules/capi/liboa_capi.so (Ninja/Make path may vary; use find)
+```
 
-| Layer | Location |
-|-------|----------|
-| C headers | `modules/capi/include/oa/capi/` |
-| C++ wrappers | `modules/capi/src/` |
-| Smoke test | `tests/unit/test_capi.c` |
-| Sample | `samples/capi/hello_c.c` |
+`OPENAUDIO_CAPI_SHARED` defaults to **ON**. Set `-DOPENAUDIO_CAPI_SHARED=OFF` for a static-only tree.
 
-## Suggested next bindings
+## Python (ctypes)
 
-1. **ctypes / cffi** (Python) against `liboa_capi`
-2. **cbindgen** + `cc` (Rust)
-3. **cgo** (Go)
+| Path | Role |
+|------|------|
+| `bindings/python/openaudio/` | Package (`version`, `read_wav`, `mel_spectrogram`, `vad_energy`, …) |
+| `bindings/python/examples/smoke_wav_mel.py` | Smoke against `samples/testdata/` |
 
-Build with `capi` in `OPENAUDIO_BUILD_LIST` (default includes it).
+```bash
+OA_CAPI_LIB=$(find build -name 'liboa_capi.so' | head -1) \
+  python3 bindings/python/examples/smoke_wav_mel.py
+```
+
+No third-party Python packages required.
+
+## Next (not in tree yet)
+
+- PyPI wheel / `cbindgen` Rust / cgo Go
+- Full audioio play surface on C API

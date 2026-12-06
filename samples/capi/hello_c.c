@@ -27,8 +27,32 @@ int main(int argc, char** argv) {
     return 1;
   }
   printf("mel: frames=%d mels=%d\n", mel.n_frames, mel.n_mels);
-
   oa_mel_free(&mel);
+
+  oa_vad_options vopt;
+  oa_vad_options_default(&vopt);
+  oa_vad_result vad = {0};
+  st = oa_vad_energy(audio, &vopt, &vad);
+  if (!oa_status_ok(&st)) {
+    fprintf(stderr, "oa_vad_energy failed: %s\n", st.message);
+    oa_audio_destroy(audio);
+    return 1;
+  }
+  oa_time_segment* segs = NULL;
+  int nseg = 0;
+  st = oa_speech_segments(&vad, 3, 1, &segs, &nseg);
+  if (!oa_status_ok(&st)) {
+    fprintf(stderr, "oa_speech_segments failed: %s\n", st.message);
+    oa_vad_result_free(&vad);
+    oa_audio_destroy(audio);
+    return 1;
+  }
+  printf("vad: frames=%d segments=%d\n", vad.n_frames, nseg);
+  if (nseg > 0 && segs) {
+    printf("  first segment: %.2f .. %.2f s\n", segs[0].start_sec, segs[0].end_sec);
+  }
+  oa_free(segs);
+  oa_vad_result_free(&vad);
   oa_audio_destroy(audio);
   return 0;
 }

@@ -27,11 +27,13 @@ set(OA_DEPS_dnn "core")
 set(OA_DEPS_asr "features;dnn;dsp;core")
 set(OA_DEPS_tts "dnn;dsp;core")
 set(OA_DEPS_generation "dnn;dsp;core")
-set(OA_DEPS_capi "features;audiocodecs;dsp;core")
+set(OA_DEPS_capi "analysis;features;audiocodecs;dsp;core")
 set(OA_DEPS_opencv_bridge "core")
 
-set(OPENAUDIO_BUILD_LIST "core,dsp,audiocodecs,features,capi"
+set(OPENAUDIO_BUILD_LIST "core,dsp,audiocodecs,features,analysis,capi"
   CACHE STRING "Comma-separated modules to build (OpenCV BUILD_LIST style)")
+
+option(OPENAUDIO_CAPI_SHARED "Build liboa_capi as a shared library (ctypes / bindings)" ON)
 
 option(BUILD_oa_world "Build single libopenaudio_world" OFF)
 option(BUILD_OA_TESTS "Build tests under tests/" ON)

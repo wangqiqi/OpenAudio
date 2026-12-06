@@ -1,0 +1,314 @@
+"""ctypes facade for liboa_capi (stdlib only)."""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Optional, Sequence, Tuple
+
+_lib: Optional[ctypes.CDLL] = None
+
+
+class _OaStatus(ctypes.Structure):
+    _fields_ = [("code", ctypes.c_int), ("message", ctypes.c_char * 256)]
+
+
+class _OaAudioInfo(ctypes.Structure):
+    _fields_ = [
+        ("sample_rate", ctypes.c_int),
+        ("num_channels", ctypes.c_int),
+        ("num_frames", ctypes.c_int),
+    ]
+
+
+class _OaMelOptions(ctypes.Structure):
+    _fields_ = [
+        ("n_fft", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("n_mels", ctypes.c_int),
+        ("log_mel", ctypes.c_int),
+    ]
+
+
+class _OaMel(ctypes.Structure):
+    _fields_ = [
+        ("data", ctypes.POINTER(ctypes.c_float)),
+        ("n_frames", ctypes.c_int),
+        ("n_mels", ctypes.c_int),
+    ]
+
+
+class _OaVadOptions(ctypes.Structure):
+    _fields_ = [
+        ("frame_length", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("energy_threshold", ctypes.c_float),
+        ("adaptive", ctypes.c_int),
+        ("adaptive_percentile", ctypes.c_float),
+        ("use_zcr", ctypes.c_int),
+        ("zcr_max", ctypes.c_float),
+    ]
+
+
+class _OaVadResult(ctypes.Structure):
+    _fields_ = [
+        ("speech", ctypes.POINTER(ctypes.c_ubyte)),
+        ("energy", ctypes.POINTER(ctypes.c_float)),
+        ("n_frames", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("frame_length", ctypes.c_int),
+        ("sample_rate", ctypes.c_int),
+    ]
+
+
+class _OaTimeSegment(ctypes.Structure):
+    _fields_ = [("start_sec", ctypes.c_double), ("end_sec", ctypes.c_double)]
+
+
+def _candidate_paths() -> List[Path]:
+    env = os.environ.get("OA_CAPI_LIB")
+    out: List[Path] = []
+    if env:
+        out.append(Path(env))
+    root = Path(__file__).resolve().parents[3]  # repo root (bindings/python/openaudio)
+    names = ["liboa_capi.so", "liboa_capi.dylib", "oa_capi.dll"]
+    search_roots = [
+        root / "build",
+        root / "build" / "modules" / "capi",
+        Path.cwd() / "build",
+    ]
+    for base in search_roots:
+        if not base.exists():
+            continue
+        for name in names:
+            out.extend(base.rglob(name))
+    return out
+
+
+def load_library(path: Optional[str] = None) -> ctypes.CDLL:
+    global _lib
+    if _lib is not None and path is None:
+        return _lib
+
+    candidates: List[Path] = []
+    if path:
+        candidates.append(Path(path))
+    candidates.extend(_candidate_paths())
+
+    last_err: Optional[OSError] = None
+    for cand in candidates:
+        if not cand.is_file():
+            continue
+        try:
+            lib = ctypes.CDLL(str(cand))
+            _bind(lib)
+            _lib = lib
+            return lib
+        except OSError as e:
+            last_err = e
+            continue
+
+    hint = (
+        "Set OA_CAPI_LIB to liboa_capi.so, or build with "
+        "-DOPENAUDIO_CAPI_SHARED=ON (see bindings/README.md)."
+    )
+    raise FileNotFoundError(f"Could not load liboa_capi. {hint}") from last_err
+
+
+def _bind(lib: ctypes.CDLL) -> None:
+    lib.oa_version.restype = ctypes.c_char_p
+    lib.oa_version.argtypes = []
+
+    lib.oa_status_ok.restype = ctypes.c_int
+    lib.oa_status_ok.argtypes = [ctypes.POINTER(_OaStatus)]
+
+    lib.oa_free.restype = None
+    lib.oa_free.argtypes = [ctypes.c_void_p]
+
+    lib.oa_audio_destroy.restype = None
+    lib.oa_audio_destroy.argtypes = [ctypes.c_void_p]
+
+    lib.oa_audio_get_info.restype = _OaStatus
+    lib.oa_audio_get_info.argtypes = [ctypes.c_void_p, ctypes.POINTER(_OaAudioInfo)]
+
+    lib.oa_audio_data.restype = ctypes.POINTER(ctypes.c_float)
+    lib.oa_audio_data.argtypes = [ctypes.c_void_p]
+
+    lib.oa_read_wav.restype = _OaStatus
+    lib.oa_read_wav.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
+
+    lib.oa_mel_options_default.restype = None
+    lib.oa_mel_options_default.argtypes = [ctypes.POINTER(_OaMelOptions)]
+
+    lib.oa_mel_spectrogram.restype = _OaStatus
+    lib.oa_mel_spectrogram.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaMelOptions),
+        ctypes.POINTER(_OaMel),
+    ]
+
+    lib.oa_mel_free.restype = None
+    lib.oa_mel_free.argtypes = [ctypes.POINTER(_OaMel)]
+
+    lib.oa_vad_options_default.restype = None
+    lib.oa_vad_options_default.argtypes = [ctypes.POINTER(_OaVadOptions)]
+
+    lib.oa_vad_energy.restype = _OaStatus
+    lib.oa_vad_energy.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaVadOptions),
+        ctypes.POINTER(_OaVadResult),
+    ]
+
+    lib.oa_vad_result_free.restype = None
+    lib.oa_vad_result_free.argtypes = [ctypes.POINTER(_OaVadResult)]
+
+    lib.oa_speech_segments.restype = _OaStatus
+    lib.oa_speech_segments.argtypes = [
+        ctypes.POINTER(_OaVadResult),
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.POINTER(_OaTimeSegment)),
+        ctypes.POINTER(ctypes.c_int),
+    ]
+
+
+def _check(st: _OaStatus) -> None:
+    if st.code != 0:
+        msg = st.message.decode("utf-8", errors="replace")
+        raise RuntimeError(f"OpenAudio error {st.code}: {msg}")
+
+
+def version() -> str:
+    lib = load_library()
+    return lib.oa_version().decode("utf-8")
+
+
+@dataclass
+class Audio:
+    _ptr: ctypes.c_void_p
+    sample_rate: int
+    num_channels: int
+    num_frames: int
+
+    def __del__(self) -> None:
+        if getattr(self, "_ptr", None) and _lib is not None:
+            _lib.oa_audio_destroy(self._ptr)
+            self._ptr = None
+
+
+@dataclass
+class Mel:
+    data: List[float]
+    n_frames: int
+    n_mels: int
+
+
+@dataclass
+class VadResult:
+    speech: List[int]
+    energy: List[float]
+    n_frames: int
+    hop_length: int
+    sample_rate: int
+
+
+def read_wav(path: str | os.PathLike[str]) -> Audio:
+    lib = load_library()
+    out = ctypes.c_void_p()
+    st = lib.oa_read_wav(str(path).encode("utf-8"), ctypes.byref(out))
+    _check(st)
+    info = _OaAudioInfo()
+    _check(lib.oa_audio_get_info(out, ctypes.byref(info)))
+    return Audio(
+        _ptr=out,
+        sample_rate=info.sample_rate,
+        num_channels=info.num_channels,
+        num_frames=info.num_frames,
+    )
+
+
+def mel_spectrogram(
+    audio: Audio,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    n_mels: int = 80,
+    log_mel: bool = True,
+) -> Mel:
+    lib = load_library()
+    opt = _OaMelOptions()
+    lib.oa_mel_options_default(ctypes.byref(opt))
+    opt.n_fft = n_fft
+    opt.hop_length = hop_length
+    opt.n_mels = n_mels
+    opt.log_mel = 1 if log_mel else 0
+    mel = _OaMel()
+    st = lib.oa_mel_spectrogram(audio._ptr, ctypes.byref(opt), ctypes.byref(mel))
+    _check(st)
+    n_frames = int(mel.n_frames)
+    n_mels = int(mel.n_mels)
+    n = n_frames * n_mels
+    data = [float(mel.data[i]) for i in range(n)] if mel.data and n > 0 else []
+    lib.oa_mel_free(ctypes.byref(mel))
+    return Mel(data=data, n_frames=n_frames, n_mels=n_mels)
+
+
+def vad_energy(audio: Audio) -> VadResult:
+    lib = load_library()
+    opt = _OaVadOptions()
+    lib.oa_vad_options_default(ctypes.byref(opt))
+    vad = _OaVadResult()
+    st = lib.oa_vad_energy(audio._ptr, ctypes.byref(opt), ctypes.byref(vad))
+    _check(st)
+    speech = [int(vad.speech[i]) for i in range(vad.n_frames)] if vad.speech else []
+    energy = [float(vad.energy[i]) for i in range(vad.n_frames)] if vad.energy else []
+    result = VadResult(
+        speech=speech,
+        energy=energy,
+        n_frames=vad.n_frames,
+        hop_length=vad.hop_length,
+        sample_rate=vad.sample_rate,
+    )
+    lib.oa_vad_result_free(ctypes.byref(vad))
+    return result
+
+
+def speech_segments(
+    vad: VadResult, *, min_speech_frames: int = 3, pad_frames: int = 1
+) -> Sequence[Tuple[float, float]]:
+    """Rebuild a temporary C vad from Python lists is heavy; call C path via re-VAD.
+
+    For the smoke path we expose a helper that runs vad+segments on an Audio.
+    """
+    raise NotImplementedError("Use speech_segments_from_audio(audio) instead")
+
+
+def speech_segments_from_audio(
+    audio: Audio, *, min_speech_frames: int = 3, pad_frames: int = 1
+) -> List[Tuple[float, float]]:
+    lib = load_library()
+    opt = _OaVadOptions()
+    lib.oa_vad_options_default(ctypes.byref(opt))
+    vad = _OaVadResult()
+    st = lib.oa_vad_energy(audio._ptr, ctypes.byref(opt), ctypes.byref(vad))
+    _check(st)
+    segs_ptr = ctypes.POINTER(_OaTimeSegment)()
+    count = ctypes.c_int(0)
+    st = lib.oa_speech_segments(
+        ctypes.byref(vad), min_speech_frames, pad_frames, ctypes.byref(segs_ptr), ctypes.byref(count)
+    )
+    try:
+        _check(st)
+        out: List[Tuple[float, float]] = []
+        for i in range(count.value):
+            s = segs_ptr[i]
+            out.append((float(s.start_sec), float(s.end_sec)))
+        return out
+    finally:
+        if segs_ptr:
+            lib.oa_free(segs_ptr)
+        lib.oa_vad_result_free(ctypes.byref(vad))

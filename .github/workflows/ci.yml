@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  default:
+    name: build-test (default + python smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build libasound2
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DOPENAUDIO_CAPI_SHARED=ON \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi \
+            -DOPENAUDIO_SAMPLES_LIST=capi,features \
+            -DBUILD_OA_TESTS=ON
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Python ctypes smoke
+        run: |
+          SO="$(find build -name 'liboa_capi.so' | head -1)"
+          test -n "$SO"
+          OA_CAPI_LIB="$SO" python3 bindings/python/examples/smoke_wav_mel.py
+
+  opencv:
+    name: build-test (WITH_OPENCV)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build libopencv-dev
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_OPENCV=ON \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,capi,opencv_bridge \
+            -DBUILD_OA_TESTS=ON \
+            -DBUILD_OA_SAMPLES=OFF
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

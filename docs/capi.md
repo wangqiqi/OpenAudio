@@ -1,0 +1,49 @@
+# C API & Python bindings
+
+## C API
+
+```c
+#include <oa/capi/oa.h>
+```
+
+Link `oa_capi` (`OpenAudio::capi`). Default build produces a **shared** library when
+`OPENAUDIO_CAPI_SHARED=ON` (default) so language bindings can `dlopen` it.
+
+| Header | Surface |
+|--------|---------|
+| `oa_status.h` | `oa_status`, `oa_version`, `oa_free` |
+| `oa_audio.h` | opaque `oa_audio` buffer |
+| `oa_codecs.h` | `oa_read_wav` / `oa_write_wav` |
+| `oa_features.h` | `oa_mel_spectrogram` |
+| `oa_analysis.h` | `oa_vad_energy` / `oa_speech_segments` |
+
+Sample:
+
+```bash
+./build/samples/capi/hello_c samples/testdata/speech/sample-speech-short.wav
+```
+
+## Python (ctypes)
+
+Stdlib only — no pybind11 / cffi.
+
+```bash
+cmake -S . -B build -DOPENAUDIO_CAPI_SHARED=ON \
+  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi
+cmake --build build -j
+
+export OA_CAPI_LIB="$(find build -name 'liboa_capi.so' | head -1)"
+python3 bindings/python/examples/smoke_wav_mel.py
+```
+
+```python
+from openaudio import read_wav, mel_spectrogram, version
+audio = read_wav("samples/testdata/speech/sample-speech-short.wav")
+mel = mel_spectrogram(audio)
+```
+
+Override library path with `OA_CAPI_LIB` if auto-discovery fails.
+
+## OpenCV
+
+Unrelated to C API. Optional C++ bridge: `-DWITH_OPENCV=ON` (see [architecture.md](architecture.md)).

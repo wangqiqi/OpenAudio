@@ -46,7 +46,7 @@ docs/
 | `capi` | C ABI facade (`oa/capi/*.h`) for bindings | `features`, `audiocodecs`, … |
 | `opencv_bridge` | optional `Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat` | `core` (+ OpenCV) |
 
-Default `OPENAUDIO_BUILD_LIST`: `core,dsp,audiocodecs,features,capi`.
+Default `OPENAUDIO_BUILD_LIST`: `core,dsp,audiocodecs,features,analysis,capi`.
 
 **Core data:** `oa::AudioBuffer` (PCM) is the Mat-analogue; `Spectrogram` for features; `Image` for viz only.
 

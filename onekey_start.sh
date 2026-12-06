@@ -19,7 +19,7 @@ TONE_DEFAULT="samples/testdata/synthetic/tone_440_16k_mono.wav"
 profile_build_list() {
   case "${1:-$PROFILE}" in
     default|core)
-      echo "core,dsp,audiocodecs,features,capi"
+      echo "core,dsp,audiocodecs,features,analysis,capi"
       ;;
     speech)
       echo "core,dsp,audiocodecs,features,analysis,capi"

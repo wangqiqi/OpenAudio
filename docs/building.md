@@ -37,6 +37,7 @@ cmake -S . -B build \
 | `BUILD_oa_sample_<name>` | `ON` | Per-sample toggle |
 | `BUILD_oa_world` | `OFF` | Aggregate INTERFACE target |
 | `WITH_OPENCV` | `OFF` | Build `opencv_bridge` (`Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat`) |
+| `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
 
 ## Run tests
 

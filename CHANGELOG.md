@@ -4,6 +4,16 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
+### Added
+
+- **CI**: GitHub Actions (default build/test + Python smoke; optional `WITH_OPENCV` job).
+- **capi**: `oa_vad_energy` / `oa_speech_segments` (`oa_analysis.h`); default BUILD_LIST includes `analysis`.
+- **bindings/python**: stdlib ctypes package + `examples/smoke_wav_mel.py` (load shared `liboa_capi`).
+- **OPENAUDIO_CAPI_SHARED** (default ON) for language bindings.
+- Docs: [`docs/capi.md`](docs/capi.md).
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

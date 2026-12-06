@@ -13,3 +13,4 @@
 #include <oa/capi/oa_audio.h>
 #include <oa/capi/oa_codecs.h>
 #include <oa/capi/oa_features.h>
+#include <oa/capi/oa_analysis.h>

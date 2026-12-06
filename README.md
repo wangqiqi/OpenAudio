@@ -39,10 +39,12 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 
 ## Docs & tests
 
-- Documentation: [`docs/`](docs/README.md) (incl. [samples](docs/samples.md))
+- Documentation: [`docs/`](docs/README.md) (incl. [samples](docs/samples.md), [C API / Python](docs/capi.md))
+- One-key local loop: [`./onekey_start.sh`](onekey_start.sh)
 - Samples: [`samples/`](samples/README.md) (per-module, on-demand)
 - Media fixtures: [`samples/testdata/`](samples/testdata/README.md)
 - Tests: [`tests/`](tests/README.md) (`unit/` + `integration/`)
+- Bindings: [`bindings/`](bindings/README.md) (ctypes over `liboa_capi`)
 - Dependency policy: [`research/comparisons/cpp_audio_libs_mit.md`](research/comparisons/cpp_audio_libs_mit.md)
 
 ## Modules
