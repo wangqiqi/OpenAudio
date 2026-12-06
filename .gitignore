@@ -18,6 +18,12 @@ compile_commands.json
 *.ppm
 oa_test_*.wav
 
+# --- python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
 # --- IDE / local tooling ---
 .cache/
 .vscode/
