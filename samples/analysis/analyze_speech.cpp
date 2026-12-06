@@ -2,9 +2,9 @@
 #include <oa/audiocodecs/audiocodecs.hpp>
 #include <oa/features/features.hpp>
 
-#include <cmath>
+#include "common/sample_utils.hpp"
+
 #include <iostream>
-#include <string>
 
 int main(int argc, char** argv) {
   oa::AudioBuffer audio;
@@ -16,18 +16,13 @@ int main(int argc, char** argv) {
     }
     audio = std::move(*loaded);
   } else {
-    const int sr = 16000;
-    audio = oa::AudioBuffer(sr, oa::AudioFormat{sr, 1});
-    for (int i = 0; i < audio.num_frames(); ++i) {
-      audio.data()[i] = 0.3f * std::sin(2.f * 3.14159265f * 180.f * i / sr);
-    }
+    audio = oa::samples::make_tone(16000, 1.0, 180.f, 0.3f);
     std::cout << "no file given; using 1s 180Hz tone\n";
   }
 
   std::cout << "audio: " << audio.num_frames() << " frames @ " << audio.sample_rate() << " Hz\n";
 
-  oa::analysis::VadOptions vopt;
-  auto vad = oa::analysis::vadEnergy(audio, vopt);
+  auto vad = oa::analysis::vadEnergy(audio);
   if (!vad) {
     std::cerr << "vad failed: " << vad.status().message() << "\n";
     return 1;
@@ -41,8 +36,7 @@ int main(int argc, char** argv) {
     std::cout << "  segment [" << seg.start_sec << ", " << seg.end_sec << "] s\n";
   }
 
-  oa::analysis::PitchOptions popt;
-  auto pitch = oa::analysis::pitchF0(audio, popt);
+  auto pitch = oa::analysis::pitchF0(audio);
   if (!pitch) {
     std::cerr << "pitch failed: " << pitch.status().message() << "\n";
     return 1;
@@ -62,8 +56,7 @@ int main(int argc, char** argv) {
     std::cout << "F0: no voiced frames\n";
   }
 
-  oa::features::MelOptions mel_opt;
-  auto mel = oa::features::melSpectrogram(audio, mel_opt);
+  auto mel = oa::features::melSpectrogram(audio);
   if (mel) {
     std::cout << "Mel: frames=" << mel->n_frames << " bins=" << mel->n_bins << "\n";
   }

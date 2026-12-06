@@ -44,7 +44,7 @@ modules/<name>/     OpenCV-style module (include/, src/)
 tests/unit/         Per-module unit tests
 tests/integration/  Cross-module pipelines
 docs/               User & design docs
-samples/            Small demos
+samples/<module>/   On-demand examples (OPENAUDIO_SAMPLES_LIST)
 testdata/           Fixtures
 3rdparty/           Only when unavoidable (currently empty of code)
 cmake/              Module macros & options

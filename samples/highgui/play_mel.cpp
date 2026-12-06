@@ -2,9 +2,9 @@
 #include <oa/features/features.hpp>
 #include <oa/highgui/highgui.hpp>
 
-#include <cmath>
+#include "common/sample_utils.hpp"
+
 #include <iostream>
-#include <string>
 
 int main(int argc, char** argv) {
   oa::AudioBuffer audio;
@@ -16,15 +16,11 @@ int main(int argc, char** argv) {
     }
     audio = std::move(*loaded);
   } else {
-    audio = oa::AudioBuffer(16000, oa::AudioFormat{16000, 1});
-    for (int i = 0; i < audio.num_frames(); ++i) {
-      audio.data()[i] = 0.2f * std::sin(2.f * 3.14159265f * 440.f * i / 16000.f);
-    }
+    audio = oa::samples::make_tone(16000, 1.0, 440.f);
     std::cout << "no file given; using 1s 440Hz tone\n";
   }
 
-  oa::features::MelOptions opt;
-  auto mel = oa::features::melSpectrogram(audio, opt);
+  auto mel = oa::features::melSpectrogram(audio);
   if (!mel) {
     std::cerr << "mel failed: " << mel.status().message() << "\n";
     return 1;

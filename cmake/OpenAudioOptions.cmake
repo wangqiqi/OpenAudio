@@ -30,8 +30,8 @@ set(OPENAUDIO_BUILD_LIST "core,dsp,audiocodecs,features"
   CACHE STRING "Comma-separated modules to build (OpenCV BUILD_LIST style)")
 
 option(BUILD_oa_world "Build single libopenaudio_world" OFF)
-option(BUILD_OA_TESTS "Build module unit tests" ON)
-option(BUILD_OA_SAMPLES "Build samples" ON)
+option(BUILD_OA_TESTS "Build tests under tests/" ON)
+option(BUILD_OA_SAMPLES "Build samples under samples/<module>/" ON)
 
 option(WITH_MUFFT "Use muFFT in dsp (else built-in DFT)" OFF)
 # audioio uses in-tree ALSA via dlopen(libasound.so.2); no vendored audio stack.

@@ -1,0 +1,43 @@
+# Samples
+
+Examples are organized **by module**, similar to OpenCV’s example groups, and are built
+**on demand**.
+
+## Layout
+
+```text
+samples/
+  common/           shared helpers
+  core/
+  dsp/
+  audiocodecs/
+  features/
+  analysis/
+  audioio/
+  highgui/
+  dnn/
+```
+
+## Select what to build
+
+| Option | Meaning |
+|--------|---------|
+| `BUILD_OA_SAMPLES=ON/OFF` | Master switch |
+| `OPENAUDIO_SAMPLES_LIST=all` | Default: every sample whose modules are enabled |
+| `OPENAUDIO_SAMPLES_LIST=features,analysis` | Only those groups |
+| `BUILD_oa_sample_<name>=OFF` | Disable one binary |
+
+Samples also require the corresponding library modules (`BUILD_oa_*` / `OPENAUDIO_BUILD_LIST`).
+
+```bash
+cmake -S . -B build \
+  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,audioio,highgui,dnn \
+  -DOPENAUDIO_SAMPLES_LIST=all
+cmake --build build -j
+
+./build/samples/features/read_mel testdata/speech/sample-speech-short.wav
+# executable OUTPUT_NAME is the sample name; path depends on generator —
+# often: build/samples/features/read_mel  or  build/samples/read_mel
+```
+
+With the Makefile generator, binaries are typically under `build/samples/<group>/`.

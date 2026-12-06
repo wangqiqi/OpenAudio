@@ -32,7 +32,9 @@ cmake -S . -B build \
 | `OPENAUDIO_BUILD_LIST` | `core,dsp,audiocodecs,features` | Comma-separated modules (deps auto-pulled) |
 | `BUILD_oa_<module>` | from list | Per-module on/off |
 | `BUILD_OA_TESTS` | `ON` | Module unit tests + `tests/` integration |
-| `BUILD_OA_SAMPLES` | `ON` | `samples/` binaries |
+| `BUILD_OA_SAMPLES` | `ON` | Build `samples/<module>/` |
+| `OPENAUDIO_SAMPLES_LIST` | `all` | Sample groups: `all` or `core,dsp,features,...` |
+| `BUILD_oa_sample_<name>` | `ON` | Per-sample toggle |
 | `BUILD_oa_world` | `OFF` | Aggregate INTERFACE target |
 
 ## Run tests
@@ -45,8 +47,10 @@ See [testing.md](testing.md).
 
 ## Samples
 
+See [samples.md](samples.md) and [`../samples/README.md`](../samples/README.md).
+
 ```bash
-./build/samples/read_mel testdata/speech/sample-speech-short.wav
-./build/samples/analyze_speech testdata/speech/sample-speech-short.wav
-./build/samples/play_mel testdata/synthetic/tone_440_16k_mono.wav
+./build/samples/features/read_mel testdata/speech/sample-speech-short.wav
+./build/samples/analysis/analyze_speech testdata/speech/sample-speech-short.wav
+./build/samples/highgui/play_mel testdata/synthetic/tone_440_16k_mono.wav
 ```
