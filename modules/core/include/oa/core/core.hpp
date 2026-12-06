@@ -5,6 +5,6 @@
 
 namespace oa {
 
-inline const char* version() { return "0.5.1"; }
+inline const char* version() { return "0.5.2"; }
 
 }  // namespace oa

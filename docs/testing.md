@@ -1,12 +1,12 @@
 # Testing
 
-## Two layers
+All automated tests are under **`tests/`** (not inside `modules/`).
 
-| Location | Role |
-|----------|------|
-| `modules/<name>/test/` | **Unit tests** per module (`oa_test_<name>`) — OpenCV style |
-| `tests/` | **Integration tests** spanning multiple modules |
-| `testdata/` | Shared audio fixtures |
+| Path | CTest name | Role |
+|------|------------|------|
+| `tests/unit/` | `oa_test_<module>` | Module unit tests |
+| `tests/integration/` | `oa_itest_<name>` | Cross-module pipelines |
+| `testdata/` | — | Shared audio fixtures |
 
 ## Run
 
@@ -20,5 +20,6 @@ ctest --test-dir build --output-on-failure
 
 ## Adding tests
 
-- **Unit**: add `test/test_foo.cpp` and list it in the module’s `CMakeLists.txt` via `TEST_SOURCES`.
-- **Integration**: add a source under `tests/integration/` and register it in `tests/CMakeLists.txt`. Prefer fixtures from `testdata/`.
+1. Add `tests/unit/test_<module>.cpp` or `tests/integration/test_<name>.cpp`.
+2. Register it in [`tests/CMakeLists.txt`](../tests/CMakeLists.txt) with `oa_add_test(...)`.
+3. Prefer fixtures from `testdata/` via `OA_TESTDATA_DIR`.

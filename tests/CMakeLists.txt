@@ -1,31 +1,67 @@
-# Cross-module integration tests (unit tests remain under modules/*/test).
+# All automated tests live under tests/ (unit + integration).
 
 set(OA_TESTDATA_DIR "${CMAKE_SOURCE_DIR}/testdata")
 
-function(oa_add_integration_test name)
-  cmake_parse_arguments(IT "" "" "SOURCES;LIBS" ${ARGN})
-  add_executable(oa_itest_${name} ${IT_SOURCES})
-  target_link_libraries(oa_itest_${name} PRIVATE ${IT_LIBS})
-  target_include_directories(oa_itest_${name} PRIVATE
+function(oa_add_test name)
+  cmake_parse_arguments(T "" "PREFIX" "SOURCES;LIBS" ${ARGN})
+  if(NOT T_PREFIX)
+    set(T_PREFIX oa_test)
+  endif()
+  set(_exe ${T_PREFIX}_${name})
+  add_executable(${_exe} ${T_SOURCES})
+  target_link_libraries(${_exe} PRIVATE ${T_LIBS})
+  target_include_directories(${_exe} PRIVATE
     ${CMAKE_BINARY_DIR}/include
     ${CMAKE_SOURCE_DIR}/tests
   )
-  target_compile_features(oa_itest_${name} PRIVATE cxx_std_17)
-  target_compile_definitions(oa_itest_${name} PRIVATE
+  target_compile_features(${_exe} PRIVATE cxx_std_17)
+  target_compile_definitions(${_exe} PRIVATE
     OA_TESTDATA_DIR="${OA_TESTDATA_DIR}"
   )
-  add_test(NAME oa_itest_${name} COMMAND oa_itest_${name})
+  add_test(NAME ${_exe} COMMAND ${_exe})
 endfunction()
 
+# --- unit ---
+if(BUILD_oa_core)
+  oa_add_test(core SOURCES unit/test_core.cpp LIBS oa_core)
+endif()
+
+if(BUILD_oa_dsp)
+  oa_add_test(dsp SOURCES unit/test_dsp.cpp LIBS oa_dsp oa_core)
+endif()
+
+if(BUILD_oa_audiocodecs)
+  oa_add_test(audiocodecs SOURCES unit/test_audiocodecs.cpp LIBS oa_audiocodecs oa_core)
+endif()
+
+if(BUILD_oa_audioio)
+  oa_add_test(audioio SOURCES unit/test_audioio.cpp LIBS oa_audioio oa_core)
+endif()
+
+if(BUILD_oa_features)
+  oa_add_test(features SOURCES unit/test_features.cpp LIBS oa_features oa_dsp oa_core)
+endif()
+
+if(BUILD_oa_highgui)
+  oa_add_test(highgui SOURCES unit/test_highgui.cpp LIBS oa_highgui oa_features oa_dsp oa_audioio oa_core)
+endif()
+
+if(BUILD_oa_analysis)
+  oa_add_test(analysis SOURCES unit/test_analysis.cpp LIBS oa_analysis oa_features oa_dsp oa_core)
+endif()
+
+# --- integration ---
 if(BUILD_oa_audiocodecs AND BUILD_oa_features)
-  oa_add_integration_test(wav_mel
+  oa_add_test(wav_mel
+    PREFIX oa_itest
     SOURCES integration/test_wav_mel.cpp
     LIBS oa_features oa_audiocodecs oa_dsp oa_core
   )
 endif()
 
 if(BUILD_oa_audiocodecs AND BUILD_oa_features AND BUILD_oa_analysis)
-  oa_add_integration_test(wav_analysis
+  oa_add_test(wav_analysis
+    PREFIX oa_itest
     SOURCES integration/test_wav_analysis.cpp
     LIBS oa_analysis oa_features oa_audiocodecs oa_dsp oa_core
   )

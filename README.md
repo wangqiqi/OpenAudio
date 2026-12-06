@@ -32,7 +32,7 @@ cmake --build build -j
 ## Docs & tests
 
 - Documentation: [`docs/`](docs/README.md)
-- Integration tests: [`tests/`](tests/README.md) (unit tests stay in `modules/*/test/`)
+- Tests: [`tests/`](tests/README.md) (`unit/` + `integration/`)
 - Fixtures: [`testdata/`](testdata/README.md)
 - Dependency policy: [`research/comparisons/cpp_audio_libs_mit.md`](research/comparisons/cpp_audio_libs_mit.md)
 

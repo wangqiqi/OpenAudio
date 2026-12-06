@@ -15,8 +15,6 @@ endif()
 oa_add_module(audioio
   DEPENDS core
   SOURCES ${_oa_audioio_sources}
-  TEST_SOURCES
-    test/test_audioio.cpp
 )
 
 if(WIN32)

@@ -59,8 +59,9 @@ function(oa_expand_build_list)
 endfunction()
 
 # oa_add_module(name DEPENDS dep1 dep2 SOURCES ... HEADERS ...)
+# Tests live under tests/ (not modules/*/test).
 function(oa_add_module name)
-  cmake_parse_arguments(OA_MOD "" "" "DEPENDS;SOURCES;HEADERS;TEST_SOURCES" ${ARGN})
+  cmake_parse_arguments(OA_MOD "" "" "DEPENDS;SOURCES;HEADERS" ${ARGN})
 
   set(_target oa_${name})
   set(_mod_dir ${CMAKE_SOURCE_DIR}/modules/${name})
@@ -89,13 +90,6 @@ function(oa_add_module name)
     OUTPUT_NAME "oa_${name}"
     EXPORT_NAME ${name}
   )
-
-  if(BUILD_OA_TESTS AND OA_MOD_TEST_SOURCES)
-    add_executable(oa_test_${name} ${OA_MOD_TEST_SOURCES})
-    target_link_libraries(oa_test_${name} PRIVATE ${_target})
-    target_compile_features(oa_test_${name} PRIVATE cxx_std_17)
-    add_test(NAME oa_test_${name} COMMAND oa_test_${name})
-  endif()
 endfunction()
 
 function(oa_generate_umbrella_header)

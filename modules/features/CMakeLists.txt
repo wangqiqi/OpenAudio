@@ -3,6 +3,4 @@ oa_add_module(features
   SOURCES
     src/mel.cpp
     src/mfcc.cpp
-  TEST_SOURCES
-    test/test_features.cpp
 )

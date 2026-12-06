@@ -40,8 +40,9 @@ Details: [`../research/comparisons/cpp_audio_libs_mit.md`](../research/compariso
 ## Repository layout
 
 ```text
-modules/<name>/     OpenCV-style module (include/, src/, test/)
-tests/              Cross-module integration tests
+modules/<name>/     OpenCV-style module (include/, src/)
+tests/unit/         Per-module unit tests
+tests/integration/  Cross-module pipelines
 docs/               User & design docs
 samples/            Small demos
 testdata/           Fixtures
