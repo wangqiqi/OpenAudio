@@ -1,10 +1,73 @@
 #include <oa/dnn/dnn.hpp>
 
+#include <cstdint>
+
 namespace oa {
 namespace dnn {
+namespace {
 
-std::unique_ptr<InferenceBackend> createBackend(const std::string& /*name*/) {
+class NullBackend : public InferenceBackend {
+ public:
+  std::string name() const override { return "null"; }
+
+  Status load(const std::string& /*model_path*/, const SessionOptions& /*opt*/) override {
+    return Status::error(StatusCode::NotImplemented,
+                         "dnn: no inference backend linked (enable WITH_ONNXRUNTIME)");
+  }
+
+  StatusOr<std::vector<Tensor>> run(const std::vector<Tensor>& /*inputs*/,
+                                    const std::vector<std::string>& /*input_names*/,
+                                    const std::vector<std::string>& /*output_names*/) override {
+    return Status::error(StatusCode::NotImplemented, "dnn::NullBackend::run");
+  }
+
+  void unload() override {}
+};
+
+}  // namespace
+
+Session::Session(std::unique_ptr<InferenceBackend> backend) : backend_(std::move(backend)) {}
+
+Status Session::load(const std::string& model_path, const SessionOptions& opt) {
+  if (!backend_) {
+    return Status::error(StatusCode::InvalidArg, "Session: null backend");
+  }
+  return backend_->load(model_path, opt);
+}
+
+StatusOr<std::vector<Tensor>> Session::run(const std::vector<Tensor>& inputs,
+                                           const std::vector<std::string>& input_names,
+                                           const std::vector<std::string>& output_names) {
+  if (!backend_) {
+    return Status::error(StatusCode::InvalidArg, "Session: null backend");
+  }
+  return backend_->run(inputs, input_names, output_names);
+}
+
+void Session::unload() {
+  if (backend_) {
+    backend_->unload();
+  }
+}
+
+std::string Session::backend_name() const {
+  return backend_ ? backend_->name() : std::string("none");
+}
+
+std::unique_ptr<InferenceBackend> createBackend(const std::string& name) {
+  if (name == "null" || name.empty()) {
+    return std::unique_ptr<InferenceBackend>(new NullBackend());
+  }
+  // Future: if (name == "onnxruntime") return makeOrtBackend();
   return std::unique_ptr<InferenceBackend>(new NullBackend());
+}
+
+StatusOr<Session> createSession(const std::string& backend) {
+  auto b = createBackend(backend);
+  if (!b) {
+    return Status::error(StatusCode::BackendError, "createBackend failed");
+  }
+  return Session(std::move(b));
 }
 
 }  // namespace dnn

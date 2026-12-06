@@ -1,12 +1,15 @@
 # Third-party dependencies
 
-Vendored libraries must be public domain, MIT, or MIT-0.
+**Policy:** implement in-tree first. Vendor here only when necessary (see `research/comparisons/cpp_audio_libs_mit.md`).
 
-Planned / optional:
+Allowed licenses: public domain, MIT, MIT-0.
 
-- **miniaudio** — `audiocodecs` / `audioio` (MP3/FLAC decode, device I/O)
-- **muFFT** — faster FFT in `dsp`
-- **r8brain-free-src** — high-quality resample
-- **stb** — PNG write in `highgui`
+| Dependency | When | Module | Notes |
+|------------|------|--------|-------|
+| *(none)* | default build | — | WAV + DFT + Mel are in-tree |
+| ONNX Runtime | `WITH_ONNXRUNTIME=ON` | `dnn` | **Required class of dep** — never reimplement; hide behind `oa::dnn` |
+| miniaudio / dr_libs | optional | `audiocodecs` / `audioio` | Only if MP3/FLAC or device I/O needed |
+| muFFT / r8brain | optional | `dsp` | Only if built-in FFT/resample is too slow |
+| stb | optional | `highgui` | PNG; PPM already in-tree |
 
-v0.1 ships with in-tree WAV I/O and a built-in DFT so the default build has **zero** mandatory third-party downloads.
+Public OpenAudio headers must not include third-party headers.

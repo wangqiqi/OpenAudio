@@ -2,6 +2,7 @@
 
 #include <oa/core/core.hpp>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -9,33 +10,66 @@
 namespace oa {
 namespace dnn {
 
+/// Framework-agnostic tensor (compat layer; not ORT/TF types).
 struct Tensor {
   std::vector<float> data;
-  std::vector<int64_t> shape;
+  std::vector<std::int64_t> shape;
+
+  std::size_t numel() const {
+    if (shape.empty()) {
+      return 0;
+    }
+    std::size_t n = 1;
+    for (auto d : shape) {
+      n *= static_cast<std::size_t>(d);
+    }
+    return n;
+  }
 };
 
-/// Inference backend abstraction (ONNX Runtime first target).
+struct SessionOptions {
+  int intra_op_threads = 0;  // 0 => backend default
+  bool use_gpu = false;
+};
+
+/// Backend plugin interface. Implementations live in src/ and may link ORT privately.
 class InferenceBackend {
  public:
   virtual ~InferenceBackend() = default;
-  virtual Status load(const std::string& model_path) = 0;
-  virtual StatusOr<std::vector<Tensor>> run(const std::vector<Tensor>& inputs) = 0;
+
+  virtual std::string name() const = 0;
+  virtual Status load(const std::string& model_path, const SessionOptions& opt = {}) = 0;
+  virtual StatusOr<std::vector<Tensor>> run(
+      const std::vector<Tensor>& inputs,
+      const std::vector<std::string>& input_names = {},
+      const std::vector<std::string>& output_names = {}) = 0;
   virtual void unload() = 0;
 };
 
-/// Placeholder backend — always NotImplemented until ORT is wired.
-class NullBackend : public InferenceBackend {
+/// Public session facade — task modules (asr/tts/…) depend only on this.
+class Session {
  public:
-  Status load(const std::string& /*model_path*/) override {
-    return Status::error(StatusCode::NotImplemented, "dnn::NullBackend::load");
-  }
-  StatusOr<std::vector<Tensor>> run(const std::vector<Tensor>& /*inputs*/) override {
-    return Status::error(StatusCode::NotImplemented, "dnn::NullBackend::run");
-  }
-  void unload() override {}
+  Session() = default;
+  explicit Session(std::unique_ptr<InferenceBackend> backend);
+
+  Status load(const std::string& model_path, const SessionOptions& opt = {});
+  StatusOr<std::vector<Tensor>> run(const std::vector<Tensor>& inputs,
+                                    const std::vector<std::string>& input_names = {},
+                                    const std::vector<std::string>& output_names = {});
+  void unload();
+
+  bool valid() const { return static_cast<bool>(backend_); }
+  std::string backend_name() const;
+
+ private:
+  std::unique_ptr<InferenceBackend> backend_;
 };
 
-std::unique_ptr<InferenceBackend> createBackend(const std::string& /*name*/ = "null");
+/// Factory: "null" always available; "onnxruntime" when built with WITH_ONNXRUNTIME.
+std::unique_ptr<InferenceBackend> createBackend(const std::string& name = "null");
+
+/// Convenience: Session with named backend.
+StatusOr<Session> createSession(const std::string& backend = "null");
 
 }  // namespace dnn
 }  // namespace oa
