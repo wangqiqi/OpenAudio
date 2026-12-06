@@ -7,8 +7,6 @@ cmake-build-*/
 *.so
 *.dylib
 *.ppm
-oa_waveform.ppm
-oa_mel.ppm
 oa_test_*.wav
 
 .cache/

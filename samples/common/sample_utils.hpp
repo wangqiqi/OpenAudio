@@ -26,5 +26,26 @@ inline std::string default_testdata(const char* relative) {
 #endif
 }
 
+/** Directory containing argv[0] ("." if unknown). */
+inline std::string exe_dir(const char* argv0) {
+  if (!argv0 || !argv0[0]) {
+    return ".";
+  }
+  std::string p(argv0);
+  const auto pos = p.find_last_of("/\\");
+  if (pos == std::string::npos) {
+    return ".";
+  }
+  if (pos == 0) {
+    return "/";
+  }
+  return p.substr(0, pos);
+}
+
+/** Write artifact next to the sample binary (usually under build/samples/...). */
+inline std::string beside_exe(const char* argv0, const char* filename) {
+  return exe_dir(argv0) + "/" + filename;
+}
+
 }  // namespace samples
 }  // namespace oa

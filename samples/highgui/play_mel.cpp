@@ -28,9 +28,11 @@ int main(int argc, char** argv) {
 
   auto wave_img = oa::highgui::renderWaveform(audio, oa::Size{640, 160});
   auto mel_img = oa::highgui::renderMel(*mel, oa::Size{640, 360});
-  oa::highgui::imwrite("oa_waveform.ppm", wave_img);
-  oa::highgui::imwrite("oa_mel.ppm", mel_img);
-  std::cout << "wrote oa_waveform.ppm and oa_mel.ppm (mel frames=" << mel->n_frames
+  const std::string wave_path = oa::samples::beside_exe(argv[0], "oa_waveform.ppm");
+  const std::string mel_path = oa::samples::beside_exe(argv[0], "oa_mel.ppm");
+  oa::highgui::imwrite(wave_path, wave_img);
+  oa::highgui::imwrite(mel_path, mel_img);
+  std::cout << "wrote " << wave_path << " and " << mel_path << " (mel frames=" << mel->n_frames
             << " bins=" << mel->n_bins << ")\n";
 
   auto play_st = oa::highgui::play(audio, true);

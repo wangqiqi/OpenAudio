@@ -1,0 +1,13 @@
+#pragma once
+
+// Generated from CMake project(OpenAudio VERSION …) — do not edit.
+
+namespace oa {
+
+inline constexpr int version_major() { return @OpenAudio_VERSION_MAJOR@; }
+inline constexpr int version_minor() { return @OpenAudio_VERSION_MINOR@; }
+inline constexpr int version_patch() { return @OpenAudio_VERSION_PATCH@; }
+
+inline const char* version() { return "@OpenAudio_VERSION@"; }
+
+}  // namespace oa

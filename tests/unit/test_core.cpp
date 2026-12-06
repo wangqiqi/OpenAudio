@@ -14,6 +14,12 @@ static int g_failures = 0;
   } while (0)
 
 int main() {
+  CHECK(oa::version() != nullptr);
+  CHECK(oa::version()[0] != '\0');
+  CHECK(oa::version_major() >= 0);
+  CHECK(oa::version_minor() >= 0);
+  CHECK(oa::version_patch() >= 0);
+
   oa::AudioBuffer buf(100, oa::AudioFormat{16000, 1});
   CHECK(buf.num_frames() == 100);
   CHECK(buf.num_channels() == 1);
