@@ -68,18 +68,31 @@ class AlsaBackend final : public DeviceBackend {
 
     const std::int16_t* src = tmp.data();
     long remaining = frames;
+    int soft_errors = 0;
+    constexpr int kMaxSoftErrors = 8;
     while (remaining > 0) {
       auto wrote = api.snd_pcm_writei(pcm_, src, static_cast<unsigned long>(remaining));
       if (wrote < 0) {
         if (api.snd_pcm_recover && api.snd_pcm_recover(pcm_, static_cast<int>(wrote), 1) == 0) {
           continue;
         }
-        api.snd_pcm_prepare(pcm_);
+        ++soft_errors;
+        if (soft_errors > kMaxSoftErrors) {
+          return Status::error(StatusCode::IoError,
+                               std::string("snd_pcm_writei: ") +
+                                   api.snd_strerror(static_cast<int>(wrote)));
+        }
+        const int prep = api.snd_pcm_prepare(pcm_);
+        if (prep < 0) {
+          return Status::error(StatusCode::IoError,
+                               std::string("snd_pcm_prepare: ") + api.snd_strerror(prep));
+        }
         continue;
       }
       if (wrote == 0) {
-        break;
+        return Status::error(StatusCode::IoError, "alsa: snd_pcm_writei wrote 0 frames");
       }
+      soft_errors = 0;
       src += wrote * channels;
       remaining -= wrote;
     }
