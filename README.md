@@ -1,6 +1,6 @@
 # OpenAudio
 
-MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, playback, and (later) ASR/TTS/generation.
+MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, and (later) ASR/TTS/generation.
 
 **In-tree first, cross-platform audio I/O** — no vendored miniaudio.
 
@@ -15,10 +15,11 @@ File codecs: in-tree **WAV** only for now.
 ## Quick start
 
 ```bash
-# Algorithms
-cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features
+# Algorithms + speech analysis
+cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis
 cmake --build build -j
 ./build/samples/read_mel testdata/speech/sample-speech-short.wav
+./build/samples/analyze_speech testdata/speech/sample-speech-short.wav
 
 # Desktop: native playback + Mel visualization
 cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui
@@ -42,9 +43,10 @@ See [research/comparisons/cpp_audio_libs_mit.md](research/comparisons/cpp_audio_
 | `audiocodecs` | WAV read/write |
 | `audioio` | cross-platform capture/playback |
 | `features` | Mel, MFCC |
+| `analysis` | energy VAD, speech segments, F0 (ACF) |
 | `highgui` | `play` + waveform/Mel render + PPM |
 | `dnn` | inference compat layer |
-| `analysis` / `asr` / `tts` / `generation` | stubs / thin |
+| `asr` / `tts` / `generation` | task API stubs |
 
 ## License
 
