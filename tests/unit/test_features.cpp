@@ -36,6 +36,14 @@ int main() {
   CHECK(mf->n_bins == 13);
   CHECK(mf->n_frames == mel->n_frames);
 
+  // melFromSpectrogram must reject n_bins that do not match n_fft/2+1.
+  oa::Spectrogram bad = *mel;
+  bad.n_fft = 512;
+  bad.n_bins = 64;  // should be 257 for n_fft=512
+  bad.data.assign(static_cast<std::size_t>(bad.n_frames) * bad.n_bins, 0.f);
+  auto bad_mel = oa::features::melFromSpectrogram(bad, mel_opt);
+  CHECK(!bad_mel.ok());
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;

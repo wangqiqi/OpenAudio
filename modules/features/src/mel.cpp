@@ -65,6 +65,11 @@ StatusOr<Spectrogram> melFromSpectrogram(const Spectrogram& spec, const MelOptio
   }
 
   const int n_fft = spec.n_fft > 0 ? spec.n_fft : (spec.n_bins - 1) * 2;
+  const int expected_bins = n_fft / 2 + 1;
+  if (spec.n_bins != expected_bins) {
+    return Status::error(StatusCode::InvalidArg,
+                         "mel: spectrogram n_bins does not match n_fft/2+1 filterbank width");
+  }
   const int sr = spec.source_format.sample_rate > 0 ? spec.source_format.sample_rate : 16000;
   auto fb = build_mel_filterbank(opt.n_mels, n_fft, sr, opt.fmin, opt.fmax);
   const int n_bins = spec.n_bins;
