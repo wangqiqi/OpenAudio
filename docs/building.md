@@ -50,7 +50,7 @@ See [testing.md](testing.md).
 See [samples.md](samples.md) and [`../samples/README.md`](../samples/README.md).
 
 ```bash
-./build/samples/features/read_mel testdata/speech/sample-speech-short.wav
-./build/samples/analysis/analyze_speech testdata/speech/sample-speech-short.wav
-./build/samples/highgui/play_mel testdata/synthetic/tone_440_16k_mono.wav
+./build/samples/features/read_mel samples/testdata/speech/sample-speech-short.wav
+./build/samples/analysis/analyze_speech samples/testdata/speech/sample-speech-short.wav
+./build/samples/highgui/play_mel samples/testdata/synthetic/tone_440_16k_mono.wav
 ```

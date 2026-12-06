@@ -6,7 +6,7 @@ All automated tests live here.
 |------|------|
 | `unit/` | Per-module unit tests (`oa_test_*`) |
 | `integration/` | Cross-module pipelines (`oa_itest_*`) |
-| `../testdata/` | Shared fixtures |
+| `../samples/testdata/` | Shared fixtures |
 
 ```bash
 ctest --test-dir build --output-on-failure

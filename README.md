@@ -18,7 +18,7 @@ File codecs: in-tree **WAV** only for now.
 cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-./build/samples/analysis/analyze_speech testdata/speech/sample-speech-short.wav
+./build/samples/analysis/analyze_speech samples/testdata/speech/sample-speech-short.wav
 ```
 
 Desktop playback (same `build/`):
@@ -28,7 +28,7 @@ cmake -S . -B build \
   -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui,analysis \
   -DOPENAUDIO_SAMPLES_LIST=all
 cmake --build build -j
-./build/samples/highgui/play_mel testdata/synthetic/tone_440_16k_mono.wav
+./build/samples/highgui/play_mel samples/testdata/synthetic/tone_440_16k_mono.wav
 ```
 
 Only build some example groups:
@@ -41,8 +41,8 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 
 - Documentation: [`docs/`](docs/README.md) (incl. [samples](docs/samples.md))
 - Samples: [`samples/`](samples/README.md) (per-module, on-demand)
+- Media fixtures: [`samples/testdata/`](samples/testdata/README.md)
 - Tests: [`tests/`](tests/README.md) (`unit/` + `integration/`)
-- Fixtures: [`testdata/`](testdata/README.md)
 - Dependency policy: [`research/comparisons/cpp_audio_libs_mit.md`](research/comparisons/cpp_audio_libs_mit.md)
 
 ## Modules

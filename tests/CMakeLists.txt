@@ -1,6 +1,6 @@
 # All automated tests live under tests/ (unit + integration).
 
-set(OA_TESTDATA_DIR "${CMAKE_SOURCE_DIR}/testdata")
+set(OA_TESTDATA_DIR "${CMAKE_SOURCE_DIR}/samples/testdata")
 
 function(oa_add_test name)
   cmake_parse_arguments(T "" "PREFIX" "SOURCES;LIBS" ${ARGN})

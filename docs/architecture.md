@@ -45,7 +45,7 @@ tests/unit/         Per-module unit tests
 tests/integration/  Cross-module pipelines
 docs/               User & design docs
 samples/<module>/   On-demand examples (OPENAUDIO_SAMPLES_LIST)
-testdata/           Fixtures
+samples/testdata/   Shared media fixtures (samples + tests)
 3rdparty/           Only when unavoidable (currently empty of code)
 cmake/              Module macros & options
 ```

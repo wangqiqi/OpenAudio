@@ -26,3 +26,5 @@ Binaries land in `build/samples/<group>/` (or flat under `build/samples/` depend
 | `audioio` | `play_tone` |
 | `highgui` | `play_mel` |
 | `dnn` | `session_stub` |
+
+Media: [`testdata/`](testdata/README.md) (also used by `tests/` through `OA_TESTDATA_DIR`).

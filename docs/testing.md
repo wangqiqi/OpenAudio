@@ -6,7 +6,7 @@ All automated tests are under **`tests/`** (not inside `modules/`).
 |------|------------|------|
 | `tests/unit/` | `oa_test_<module>` | Module unit tests |
 | `tests/integration/` | `oa_itest_<name>` | Cross-module pipelines |
-| `testdata/` | — | Shared audio fixtures |
+| `samples/testdata/` | — | Shared audio fixtures |
 
 ## Run
 
@@ -22,4 +22,4 @@ ctest --test-dir build --output-on-failure
 
 1. Add `tests/unit/test_<module>.cpp` or `tests/integration/test_<name>.cpp`.
 2. Register it in [`tests/CMakeLists.txt`](../tests/CMakeLists.txt) with `oa_add_test(...)`.
-3. Prefer fixtures from `testdata/` via `OA_TESTDATA_DIR`.
+3. Prefer fixtures from `samples/testdata/` via `OA_TESTDATA_DIR`.

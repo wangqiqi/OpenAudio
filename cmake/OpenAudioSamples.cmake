@@ -61,7 +61,7 @@ function(oa_add_sample name)
   )
   target_compile_features(oa_sample_${name} PRIVATE cxx_std_17)
   target_compile_definitions(oa_sample_${name} PRIVATE
-    OA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/testdata"
+    OA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/samples/testdata"
   )
   set_target_properties(oa_sample_${name} PROPERTIES OUTPUT_NAME "${name}")
   message(STATUS "OpenAudio sample: ${name} (group=${S_GROUP})")

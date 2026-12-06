@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(OpenAudio VERSION 0.5.3 LANGUAGES CXX)
+project(OpenAudio VERSION 0.5.4 LANGUAGES CXX)
 
 include(CTest)
 include(${CMAKE_SOURCE_DIR}/cmake/OpenAudioOptions.cmake)

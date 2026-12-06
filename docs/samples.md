@@ -35,9 +35,9 @@ cmake -S . -B build \
   -DOPENAUDIO_SAMPLES_LIST=all
 cmake --build build -j
 
-./build/samples/features/read_mel testdata/speech/sample-speech-short.wav
-# executable OUTPUT_NAME is the sample name; path depends on generator —
-# often: build/samples/features/read_mel  or  build/samples/read_mel
+./build/samples/features/read_mel samples/testdata/speech/sample-speech-short.wav
 ```
 
 With the Makefile generator, binaries are typically under `build/samples/<group>/`.
+
+Media fixtures live in [`../samples/testdata/`](../samples/testdata/README.md) (shared with `tests/` via `OA_TESTDATA_DIR`).
