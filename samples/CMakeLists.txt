@@ -1,0 +1,6 @@
+if(BUILD_oa_audiocodecs AND BUILD_oa_features)
+  add_executable(read_mel read_mel.cpp)
+  target_link_libraries(read_mel PRIVATE oa_features oa_audiocodecs oa_dsp oa_core)
+  target_include_directories(read_mel PRIVATE ${CMAKE_BINARY_DIR}/include)
+  target_compile_features(read_mel PRIVATE cxx_std_17)
+endif()

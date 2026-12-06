@@ -1,0 +1,152 @@
+#include <oa/highgui/highgui.hpp>
+#include <oa/audioio/audioio.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <vector>
+
+namespace oa {
+namespace highgui {
+namespace {
+
+void colormap_turbo(float t, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b) {
+  t = std::max(0.f, std::min(1.f, t));
+  // Simple blue→cyan→yellow→red ramp
+  if (t < 0.33f) {
+    const float u = t / 0.33f;
+    r = 0;
+    g = static_cast<std::uint8_t>(255 * u);
+    b = 255;
+  } else if (t < 0.66f) {
+    const float u = (t - 0.33f) / 0.33f;
+    r = static_cast<std::uint8_t>(255 * u);
+    g = 255;
+    b = static_cast<std::uint8_t>(255 * (1.f - u));
+  } else {
+    const float u = (t - 0.66f) / 0.34f;
+    r = 255;
+    g = static_cast<std::uint8_t>(255 * (1.f - u));
+    b = 0;
+  }
+}
+
+Image render_matrix(const Spectrogram& spec, Size size) {
+  if (size.width <= 0 || size.height <= 0 || spec.n_frames <= 0 || spec.n_bins <= 0) {
+    return Image(std::max(1, size.width), std::max(1, size.height), 3);
+  }
+  Image img(size.width, size.height, 3);
+
+  float vmin = spec.data[0];
+  float vmax = spec.data[0];
+  for (float v : spec.data) {
+    vmin = std::min(vmin, v);
+    vmax = std::max(vmax, v);
+  }
+  const float denom = std::max(1e-6f, vmax - vmin);
+
+  for (int y = 0; y < size.height; ++y) {
+    const int bin = (size.height - 1 - y) * spec.n_bins / size.height;
+    for (int x = 0; x < size.width; ++x) {
+      const int frame = x * spec.n_frames / size.width;
+      const float v = (spec.at(frame, std::min(bin, spec.n_bins - 1)) - vmin) / denom;
+      std::uint8_t r, g, b;
+      colormap_turbo(v, r, g, b);
+      const std::size_t idx = static_cast<std::size_t>(y * size.width + x) * 3;
+      img.data()[idx + 0] = r;
+      img.data()[idx + 1] = g;
+      img.data()[idx + 2] = b;
+    }
+  }
+  return img;
+}
+
+}  // namespace
+
+Status play(const AudioBuffer& /*buffer*/, bool /*block*/) {
+  return Status::error(StatusCode::NotImplemented,
+                       "highgui::play requires audioio device backend (not yet)");
+}
+
+Image renderWaveform(const AudioBuffer& buffer, Size size) {
+  if (size.width <= 0 || size.height <= 0) {
+    size = Size{640, 200};
+  }
+  Image img(size.width, size.height, 3);
+  img.fill(20, 20, 24);
+  if (buffer.empty()) {
+    return img;
+  }
+
+  // Mix to mono envelope
+  const int ch = buffer.num_channels();
+  const int n = buffer.num_frames();
+  const int mid = size.height / 2;
+
+  for (int x = 0; x < size.width; ++x) {
+    const int i0 = x * n / size.width;
+    const int i1 = std::min(n, (x + 1) * n / size.width);
+    float peak = 0.f;
+    for (int i = i0; i < i1; ++i) {
+      float s = 0.f;
+      for (int c = 0; c < ch; ++c) {
+        s += buffer.data()[i * ch + c];
+      }
+      s /= static_cast<float>(ch);
+      peak = std::max(peak, std::fabs(s));
+    }
+    const int h = static_cast<int>(peak * (size.height * 0.45f));
+    for (int dy = -h; dy <= h; ++dy) {
+      const int y = mid + dy;
+      if (y < 0 || y >= size.height) {
+        continue;
+      }
+      const std::size_t idx = static_cast<std::size_t>(y * size.width + x) * 3;
+      img.data()[idx + 0] = 80;
+      img.data()[idx + 1] = 200;
+      img.data()[idx + 2] = 255;
+    }
+  }
+  return img;
+}
+
+Image renderSpectrogram(const Spectrogram& spec, Size size) {
+  if (size.width <= 0 || size.height <= 0) {
+    size = Size{640, 360};
+  }
+  return render_matrix(spec, size);
+}
+
+Image renderMel(const Spectrogram& mel, Size size) {
+  if (size.width <= 0 || size.height <= 0) {
+    size = Size{640, 360};
+  }
+  return render_matrix(mel, size);
+}
+
+Status imshow(const std::string& /*win*/, const Image& /*image*/) {
+  return Status::error(StatusCode::NotImplemented, "highgui::imshow: no window backend in v0.1");
+}
+
+int waitKey(int /*delay_ms*/) { return -1; }
+
+Status imwrite(const std::string& path, const Image& image) {
+  if (image.empty() || image.channels() < 3) {
+    return Status::error(StatusCode::InvalidArg, "imwrite: empty/non-RGB image");
+  }
+  // Write binary PPM (P6) — portable, no deps
+  std::ofstream ofs(path, std::ios::binary);
+  if (!ofs) {
+    return Status::error(StatusCode::IoError, "imwrite: cannot open " + path);
+  }
+  ofs << "P6\n" << image.width() << " " << image.height() << "\n255\n";
+  ofs.write(reinterpret_cast<const char*>(image.data()),
+            static_cast<std::streamsize>(image.width() * image.height() * 3));
+  if (!ofs) {
+    return Status::error(StatusCode::IoError, "imwrite: write failed");
+  }
+  return Status::OK();
+}
+
+}  // namespace highgui
+}  // namespace oa

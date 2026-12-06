@@ -1,0 +1,6 @@
+#pragma once
+
+#include <oa/core/core.hpp>
+#include <oa/dsp/resample.hpp>
+#include <oa/dsp/stft.hpp>
+#include <oa/dsp/window.hpp>

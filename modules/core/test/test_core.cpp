@@ -1,0 +1,64 @@
+#include <oa/core/core.hpp>
+
+#include <cmath>
+#include <iostream>
+
+static int g_failures = 0;
+
+#define CHECK(cond)                                                                          \
+  do {                                                                                       \
+    if (!(cond)) {                                                                           \
+      std::cerr << "FAIL " << __FILE__ << ":" << __LINE__ << " " << #cond << std::endl;      \
+      ++g_failures;                                                                          \
+    }                                                                                        \
+  } while (0)
+
+int main() {
+  oa::AudioBuffer buf(100, oa::AudioFormat{16000, 1});
+  CHECK(buf.num_frames() == 100);
+  CHECK(buf.num_channels() == 1);
+  CHECK(buf.num_samples() == 100);
+  buf.data()[0] = 0.5f;
+  buf.apply_gain(2.f);
+  CHECK(std::fabs(buf.data()[0] - 1.f) < 1e-6f);
+
+  auto slice = buf.view(10, 20);
+  CHECK(slice.num_frames() == 20);
+
+  auto cloned = buf.clone();
+  CHECK(cloned.num_frames() == buf.num_frames());
+  cloned.data()[0] = -1.f;
+  CHECK(std::fabs(buf.data()[0] - 1.f) < 1e-6f);
+
+  oa::Status ok = oa::Status::OK();
+  CHECK(ok);
+  oa::Status err = oa::Status::error(oa::StatusCode::InvalidArg, "bad");
+  CHECK(!err);
+  CHECK(err.message() == "bad");
+
+  oa::StatusOr<int> sor(42);
+  CHECK(sor.ok());
+  CHECK(*sor == 42);
+  oa::StatusOr<int> bad(oa::Status::error(oa::StatusCode::IoError, "io"));
+  CHECK(!bad.ok());
+
+  oa::Image img(32, 16, 3);
+  CHECK(img.width() == 32);
+  CHECK(img.height() == 16);
+  img.fill(255, 0, 0);
+  CHECK(img.data()[0] == 255);
+
+  oa::Spectrogram spec;
+  spec.n_frames = 2;
+  spec.n_bins = 4;
+  spec.data.assign(8, 0.f);
+  spec.at(1, 2) = 3.5f;
+  CHECK(std::fabs(spec.at(1, 2) - 3.5f) < 1e-6f);
+
+  if (g_failures) {
+    std::cerr << g_failures << " failure(s)\n";
+    return 1;
+  }
+  std::cout << "test_core OK\n";
+  return 0;
+}

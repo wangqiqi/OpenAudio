@@ -1,0 +1,17 @@
+build/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.dylib
+*.ppm
+oa_test_*.wav
+.cache/
+.vscode/
+.idea/
+.env
+.env.*
+*.pem
+*.key
+compile_commands.json
+

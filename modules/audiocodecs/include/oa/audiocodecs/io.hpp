@@ -1,0 +1,26 @@
+#pragma once
+
+#include <oa/core/core.hpp>
+
+#include <string>
+
+namespace oa {
+namespace audiocodecs {
+
+struct EncodeParams {
+  /// For WAV: 16 or 32 (float). Default 16-bit PCM.
+  int bits_per_sample = 16;
+};
+
+/// Read audio file into float32 interleaved AudioBuffer.
+/// v0.1: WAV (PCM16 / float32). MP3/FLAC via miniaudio when vendored.
+StatusOr<AudioBuffer> read(const std::string& filename);
+
+StatusOr<AudioBuffer> decodeMemory(const std::uint8_t* data, std::size_t size,
+                                   const std::string& hint_ext = ".wav");
+
+Status write(const std::string& filename, const AudioBuffer& buffer,
+             const EncodeParams& params = {});
+
+}  // namespace audiocodecs
+}  // namespace oa

@@ -1,0 +1,71 @@
+#include <oa/core/types.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace oa {
+
+AudioBuffer::AudioBuffer(int num_frames, AudioFormat format) {
+  resize(num_frames, format);
+}
+
+void AudioBuffer::resize(int num_frames, AudioFormat format) {
+  if (num_frames < 0 || !format.valid()) {
+    throw std::invalid_argument("AudioBuffer::resize invalid args");
+  }
+  format_ = format;
+  num_frames_ = num_frames;
+  data_.assign(num_samples(), 0.f);
+}
+
+AudioBuffer AudioBuffer::clone() const {
+  AudioBuffer out;
+  out.format_ = format_;
+  out.num_frames_ = num_frames_;
+  out.data_.assign(data(), data() + num_samples());
+  return out;
+}
+
+AudioBuffer AudioBuffer::view(int start_frame, int frame_count) const {
+  if (start_frame < 0 || frame_count < 0 || start_frame + frame_count > num_frames_) {
+    throw std::invalid_argument("AudioBuffer::view out of range");
+  }
+  AudioBuffer out;
+  out.format_ = format_;
+  out.num_frames_ = frame_count;
+  const std::size_t offset =
+      static_cast<std::size_t>(start_frame) * static_cast<std::size_t>(format_.num_channels);
+  out.data_.assign(data() + offset, data() + offset + out.num_samples());
+  return out;
+}
+
+void AudioBuffer::apply_gain(float gain) {
+  for (auto& s : data_) {
+    s *= gain;
+  }
+}
+
+Image::Image(int width, int height, int channels) {
+  if (width <= 0 || height <= 0 || (channels != 1 && channels != 3 && channels != 4)) {
+    throw std::invalid_argument("Image invalid size/channels");
+  }
+  width_ = width;
+  height_ = height;
+  channels_ = channels;
+  data_.assign(static_cast<std::size_t>(width) * height * channels, 0);
+}
+
+void Image::fill(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+  if (channels_ < 3) {
+    std::fill(data_.begin(), data_.end(), r);
+    return;
+  }
+  for (int i = 0; i < width_ * height_; ++i) {
+    data_[static_cast<std::size_t>(i) * channels_ + 0] = r;
+    data_[static_cast<std::size_t>(i) * channels_ + 1] = g;
+    data_[static_cast<std::size_t>(i) * channels_ + 2] = b;
+  }
+}
+
+}  // namespace oa
