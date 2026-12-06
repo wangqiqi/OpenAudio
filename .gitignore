@@ -1,6 +1,7 @@
+# Single local build tree
 build/
-build_*/
 cmake-build-*/
+
 *.o
 *.a
 *.so
@@ -9,13 +10,7 @@ cmake-build-*/
 oa_waveform.ppm
 oa_mel.ppm
 oa_test_*.wav
-build_v02/
-build_v03/
-build_v04/
-build_v05/
-build_v051/
-build_v052/
-build_full/
+
 .cache/
 .vscode/
 .idea/
@@ -24,4 +19,3 @@ build_full/
 *.pem
 *.key
 compile_commands.json
-

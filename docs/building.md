@@ -10,13 +10,15 @@
 
 ## Configure
 
+Use a **single** out-of-tree directory named `build/` (do not create `build_v*` trees).
+
 ```bash
 cmake -S . -B build \
   -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis
 cmake --build build -j
 ```
 
-Desktop playback + visualization:
+Desktop playback + visualization (reconfigure the same `build/`):
 
 ```bash
 cmake -S . -B build \
