@@ -31,6 +31,19 @@ void colormap_turbo(float t, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b) 
   }
 }
 
+// 256-level LUT of the ramp; rendering becomes a lookup instead of
+// per-pixel branch + float ramp evaluation.
+const std::uint8_t* turbo_lut() {
+  static const std::vector<std::uint8_t> lut = [] {
+    std::vector<std::uint8_t> t(256 * 3);
+    for (int i = 0; i < 256; ++i) {
+      colormap_turbo(static_cast<float>(i) / 255.f, t[i * 3 + 0], t[i * 3 + 1], t[i * 3 + 2]);
+    }
+    return t;
+  }();
+  return lut.data();
+}
+
 Image render_matrix(const Spectrogram& spec, Size size) {
   if (size.width <= 0 || size.height <= 0 || spec.n_frames <= 0 || spec.n_bins <= 0) {
     return Image(std::max(1, size.width), std::max(1, size.height), 3);
@@ -45,17 +58,18 @@ Image render_matrix(const Spectrogram& spec, Size size) {
   }
   const float denom = std::max(1e-6f, vmax - vmin);
 
+  const std::uint8_t* lut = turbo_lut();
   for (int y = 0; y < size.height; ++y) {
     const int bin = (size.height - 1 - y) * spec.n_bins / size.height;
     for (int x = 0; x < size.width; ++x) {
       const int frame = x * spec.n_frames / size.width;
       const float v = (spec.at(frame, std::min(bin, spec.n_bins - 1)) - vmin) / denom;
-      std::uint8_t r, g, b;
-      colormap_turbo(v, r, g, b);
+      int level = static_cast<int>(v * 255.f);
+      level = std::min(std::max(level, 0), 255);
       const std::size_t idx = static_cast<std::size_t>(y * size.width + x) * 3;
-      img.data()[idx + 0] = r;
-      img.data()[idx + 1] = g;
-      img.data()[idx + 2] = b;
+      img.data()[idx + 0] = lut[level * 3 + 0];
+      img.data()[idx + 1] = lut[level * 3 + 1];
+      img.data()[idx + 2] = lut[level * 3 + 2];
     }
   }
   return img;
