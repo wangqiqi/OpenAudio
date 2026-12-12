@@ -114,12 +114,11 @@ as of `8141253`).
   ceiling next to every measurement; rows past it come out as OVER and the
   CI benchmark job surfaces them as step-summary warnings (not a gate).
 
-## v1.x — Exploration (not committed)
+## v1.x — Exploration (re-triaged after v1.1.0)
 
-Nothing here is scheduled; small items were pulled forward
-opportunistically. **Cleared as of v1.1.0** — every entry below has landed
-or resolved itself; the section awaits re-triage for the next exploration
-round.
+The first exploration round is cleared and folded above; the candidates
+below are the next round. Nothing here is scheduled; small items may be
+pulled forward opportunistically.
 
 **Landed — first exploration round (through v1.1.0)**
 
@@ -187,6 +186,33 @@ decision docs, not here.
   independently compiled FP paths is not portable (CHANGELOG Unreleased).
   Non-x86 SIMD stays out of scope — the promise is AVX2 + scalar fallback.
 
+**Next round — candidates (re-triaged 2026-12-12)**
+
+Nothing from the first round is left dangling: everything else is landed
+above; the dnn gap and the deferred vocoder are carried forward, plus one
+piece of housekeeping.
+
+- **dnn real models — headline candidate.** The ORT backend runs models,
+  but the `asr` / `tts` / `generation` task APIs still have nothing real
+  to run. Spike first, per house rules: survey models under
+  MIT/public-domain/CC0 (no GPL/LGPL, ever), pick one target task where a
+  small permissively-licensed model exists, and prototype end-to-end
+  through the existing `oa::dnn` compat layer — never a new inference
+  engine. Models stay user-fetched, never vendored. If the survey comes
+  up empty for a task, that task API keeps its null-backend behavior and
+  the finding is written down — "measured losers stay" applies to models
+  too.
+- **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
+  0.25x~3x; a vocoder stays an option behind the same signature only if
+  rates outside that range ever need to sound clean. The measured loss on
+  timbre and polyphonic material is on record
+  (`research/decisions/time-stretch.md`) — a second engine would have to
+  beat that result, not repeat it.
+- **Packaging ports follow-through — small housekeeping.** CHANGELOG
+  1.0.0 records the vcpkg/Homebrew ports as submitted upstream; the claim
+  is not independently verified. Verify both ports resolve (or resubmit),
+  and keep the `packaging/` templates in lockstep with each release.
+
 ---
 
 ## Spikes (research before committing to a design)
@@ -198,6 +224,7 @@ decision docs, not here.
 | GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see `research/decisions/imshow-backend.md` | — |
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
+| dnn real models | **Proposed**: which task first (asr/tts/generation), which permissively-licensed model (MIT/public-domain/CC0); user-fetched, never vendored; runs through the existing ORT compat layer (`oa::dnn`) — see the v1.x candidate | — |
 
 ## Non-goals (deliberate, not gaps)
 
