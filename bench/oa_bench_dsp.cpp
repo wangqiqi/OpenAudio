@@ -1,9 +1,18 @@
 // Performance harness for the hot paths (not registered with ctest).
 // Usage: oa_bench_dsp [wav]   (default: the 38.5 s speech fixture)
 //
-// Regeneration-friendly output: one "name  ms/op" row per hot path, so the
-// numbers can be diffed across builds. Run with OA_NUM_THREADS to pin the
-// worker count (defaults to 1 = deterministic serial baseline).
+// Regeneration-friendly output: one "name  ms/op  budget" row per hot path,
+// so the numbers can be diffed across builds. Run with OA_NUM_THREADS to
+// pin the worker count (defaults to 1 = deterministic serial baseline).
+//
+// Budgets: the ceiling for each path on ANY machine, set as a generous
+// multiple of the reference Release numbers on the 38.5 s fixture
+// (stft 8 ms, mel 8.6 ms, mfcc ~20 ms, pitchF0 31 ms serial, resample
+// 7.2 ms, istft 10.5 ms) — loose enough to absorb shared-runner noise,
+// tight enough that an algorithmic slowdown (a 10x regression) trips
+// every row. Rows printed with OVER are surfaced as warnings by the CI
+// benchmark job; the job still passes (runner noise is not a build
+// failure), this is a regression alarm, not a gate.
 #include <oa/analysis/analysis.hpp>
 #include <oa/audiocodecs/io.hpp>
 #include <oa/core/core.hpp>
@@ -33,8 +42,41 @@ double time_ms(F&& f, int iters) {
   return std::chrono::duration<double, std::milli>(t1 - t0).count() / iters;
 }
 
+// Budgets in ms for the default fixture on any machine.
+struct Budget {
+  const char* name;
+  double ms;
+};
+constexpr Budget kBudgets[] = {
+    {"stft", 60.0},
+    {"melSpectrogram", 60.0},
+    {"mfcc", 120.0},
+    {"pitchF0", 200.0},
+    {"resample", 50.0},
+    {"apply_biquad", 120.0},
+    {"istft", 70.0},
+};
+
+double budget_for(const char* name) {
+  for (const Budget& b : kBudgets) {
+    if (std::string(b.name) == name) {
+      return b.ms;
+    }
+  }
+  return 0.0;
+}
+
 void report(const char* name, double ms) {
-  std::printf("%-14s %9.2f ms/op\n", name, ms);
+  const double budget = budget_for(name);
+  if (budget <= 0.0) {
+    std::printf("%-14s %9.2f ms/op\n", name, ms);
+    return;
+  }
+  if (ms > budget) {
+    std::printf("%-14s %9.2f ms/op  budget %.0f  OVER\n", name, ms, budget);
+  } else {
+    std::printf("%-14s %9.2f ms/op  budget %.0f\n", name, ms, budget);
+  }
 }
 
 }  // namespace

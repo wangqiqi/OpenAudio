@@ -106,7 +106,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   bench:
-    name: benchmark (observational, not a gate)
+    name: benchmark (budgets warn, not a gate)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -137,6 +137,12 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
           cat bench.txt >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          # Budget rows printed with OVER are real-regression alarms
+          # (see bench/oa_bench_dsp.cpp); runner noise is not a failure.
+          if grep -q " OVER" bench.txt; then
+            echo "⚠️ **Performance budget exceeded** — these paths ran past their documented ceilings:" >> $GITHUB_STEP_SUMMARY
+            grep " OVER" bench.txt | sed 's/^/- /' >> $GITHUB_STEP_SUMMARY
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
