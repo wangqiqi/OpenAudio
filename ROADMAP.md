@@ -116,97 +116,76 @@ as of `8141253`).
 
 ## v1.x — Exploration (not committed)
 
-Grouped by theme; nothing here is scheduled. Small items may be pulled
-forward opportunistically. **Cleared as of v1.1.0** — every item below
-has landed or resolved itself; the section awaits re-triage for the next
-exploration round.
+Nothing here is scheduled; small items were pulled forward
+opportunistically. **Cleared as of v1.1.0** — every entry below has landed
+or resolved itself; the section awaits re-triage for the next exploration
+round.
 
-**C API surface**
+**Landed — first exploration round (through v1.1.0)**
 
-- ~~Bring the C++-only surface to C~~ **Done** (behind the established
-  options-struct pattern): the filter family, spectral descriptors +
-  `delta`, `fbank` / `power_to_db` / `cmvn` / MFCC, thread controls,
-  `oa_audio_clone`, 16/24/32-bit `oa_write_wav_bits`, mel
-  `win_length` / `window` / `center` / band options, multichannel
+Version attribution per the CHANGELOG; details live there and in the cited
+decision docs, not here.
+
+*v0.9.0 (pulled forward pre-freeze):*
+
+- **C API surface** — filter family, spectral descriptors + `delta`,
+  `fbank` / `power_to_db` / `cmvn` / MFCC, thread controls, `oa_audio_clone`,
+  16/24/32-bit `oa_write_wav_bits`, mel options, multichannel
   `oa_stft_channels` / `oa_istft_channels`, `oa_griffin_lim`,
-  `oa_time_stretch` / `oa_pitch_shift` — all C-tested with values, bound
-  in ctypes, asserted in the smoke. What remains C++-only is the
-  deprecation-free core (`StftStream` increment API surface grows only as
-  needed) and anything still moving.
+  `oa_time_stretch` / `oa_pitch_shift` — all C-tested with values, bound in
+  ctypes. The deprecation-free core (`StftStream` increment API) stays
+  C++-only and grows only as needed (CHANGELOG 0.9.0).
+- **ctypes full coverage** — the whole C API surface including the stream
+  handles, pinned by a value-asserting smoke; flushed out `Audio.data()`
+  wrapping the handle instead of the sample storage (CHANGELOG 0.9.0,
+  Added + Fixed).
+- **`pitchF0` octave robustness** — resolved as a bug, not a tuning gap:
+  `real_autocorrelation` leaked stale tail samples into its workspace
+  (`bb619e1`). The ~103 Hz speaker now sits at 0.5-1 % octave errors at the
+  default 640-frame window (0.2 % with 2048 — which would reject clips
+  shorter than 128 ms, so the default stays; the long window is one
+  `opt.frame_length` away) (CHANGELOG 0.9.0, Fixed).
+- **`parallel_for` accounting races** — the one-off `oa_test_dsp`
+  ASan+UBSan hang: chunk count incremented after enqueue, completion
+  decremented before notify; both fixed, a 20 000-call stress test pins
+  them (CHANGELOG 0.9.0, Fixed — full mechanism write-up there).
 
-**Language bindings**
+*v1.0.1:*
 
-- ~~ctypes coverage for the new C handles~~ **Done**: `oa_ops_*`, complex
-  STFT/istft and the `oa_stft_stream` / `oa_istft_stream` handles are all
-  bound (with copy / zero-copy results), alongside `oa_write_wav`,
-  `oa_audio_create` and a real `speech_segments(vad)` — pinned by a
-  value-asserting smoke, which also flushed out `Audio.data()` having
-  wrapped the handle rather than the sample storage.
+- **Palette PNGs** — `imwrite` emits a `PLTE` index stream at ≤256 colours,
+  only when it beats truecolor; mel 66 KB → 47 KB, pixel-identical
+  (CHANGELOG 1.0.1).
+- **TSM beyond the safe range** — WSOLA transient lock across the whole
+  slow-down side, monotonic analysis position, transient-aware window
+  switching; clean to 0.25x~3x (goldberg integration test), `pitch_shift`
+  spot-checked ±2 octaves. Base WSOLA landed in v0.9.0; the phase vocoder
+  lost on timbre (`research/decisions/time-stretch.md`; CHANGELOG 0.9.0 +
+  1.0.1).
+- **First AVX2 kernels** — runtime-dispatched FIR and the FFT magnitude
+  loop, scalar fallback via `OA_DISABLE_SIMD=1` (CHANGELOG 1.0.1).
+- **`imshow` X11 backend** — Xlib via `dlopen`, headless reports
+  `NotImplemented` (`research/decisions/imshow-backend.md`; CHANGELOG 1.0.1).
+- **dnn ORT backend** — ONNX Runtime behind `WITH_ONNXRUNTIME` (private
+  `.cpp`, never the default build); `Session` loads and runs ONNX models,
+  pinned by a 1x3 identity-model test. **The asr/tts/generation task APIs
+  still need real models — the one open gap, re-triaged into the next
+  round** (CHANGELOG 1.0.1).
+- **opencv_bridge A/V sync** — `frame_to_sample` / `sample_to_frame` /
+  `frame_to_microseconds` / `audio_slice_for_frames` (`sync.hpp`;
+  CHANGELOG 1.0.1).
 
-**Codecs / formats**
+*v1.1.0:*
 
-- ~~Palette PNGs from `imwrite` when the image has at most 256 colours~~
-  **Done — v1.0.1**: one index byte per pixel instead of three, with a
-  `PLTE` chunk and both filter strategies on the index rows; the indexed
-  stream is only used when it (plus the palette) beats truecolor. Gallery
-  shrinks without a pixel changing: mel 66 KB → 47 KB (CHANGELOG 1.0.1).
-
-**Signal processing**
-
-- ~~SIMD kernels~~ **Landed (AVX2 + scalar fallback)**: runtime AVX2 for
-  FIR, the FFT magnitude loop, the FFT butterflies (per-stage twiddle
-  tables, bit-identical to scalar) and mel apply; `OA_DISABLE_SIMD=1`
-  forces the scalar path everywhere. The ACF inverse unpack/power kernels
-  were measured neutral (0.95–1.02x) and stay scalar — the FFTs dominate
-  that path. Bench on the 38.5 s clip (medians of five interleaved
-  rounds): stft 1.23x, melSpectrogram 1.19x, mfcc 1.21x, pitchF0 1.23x
-  (see CHANGELOG 1.1.0). Non-x86 SIMD is out of scope — the promise
-  is AVX2 + scalar fallback.
-- ~~Time-scale modification beyond the safe 0.5-2x range and on strongly
-  polyphonic material~~ **Landed (WSOLA)**: the transient lock now covers the
-  whole slow-down side and the analysis position never rewinds into an
-  already-played attack (0.25x no longer repeats transients), and
-  transient-aware window switching keeps attacks sharp at speed-up (no more
-  dilution at an analysis-window edge). Clean to 0.25x~3x on click trains,
-  dual partials and real music (goldberg integration test); `pitch_shift`
-  spot-checked at ±2 octaves. A phase-locked vocoder stays an optional second
-  engine behind the same signature, should rates outside this range ever need
-  to sound clean.
-
-**Analysis breadth**
-
-- ~~`pitchF0` octave robustness at low F0~~ **Resolved as a bug, not a
-  tuning gap.** The 13-20 % octave-error rate recorded here was measured
-  while `real_autocorrelation` still leaked the previous call's samples
-  into its shared workspace (`bb619e1`). With that fixed, the ~103 Hz
-  speaker in `sample-speech-noisy.wav` sits at 0.5-1 % octave errors under
-  the default 640-frame window and 0.2 % with 2048 (frame-by-frame and
-  median-smoothed against a long-window reference, default and demo
-  options alike). The default stays at 640 — 2048 would start rejecting
-  clips shorter than 128 ms — and the long window remains one
-  `opt.frame_length` away.
-
-**Known issues**
-
-- ~~`oa_test_dsp` under ASan+UBSan hangs once~~ **Root-caused and fixed.**
-  Not a shutdown or nesting problem: `parallel_for` had two accounting
-  races in `core/parallel.cpp`. The chunk count was incremented after
-  enqueue (a worker snatching the only chunk before the count landed
-  dropped `pending` one short — the caller then waited forever), and the
-  completion count was decremented before `done_cv.notify_all()`, so the
-  caller could return and destroy the frame's sync objects while a worker
-  was still inside glibc's broadcast, which futex-waits for a waiter group
-  to drain — on a cv that no longer existed. Fixed by counting before
-  enqueue and notifying before the decrement; a 20 000-call stress test
-  pins both in `test_core`.
-
-**Platform backends**
-- ~~`imshow` window backend~~ **Done** (Linux): Xlib via `dlopen`, headless reports `NotImplemented` — `research/decisions/imshow-backend.md`.
-- ~~dnn backend~~ **Backend done**: ONNX Runtime behind `WITH_ONNXRUNTIME`
-  (private `.cpp`, never in the default build) — `Session` loads and runs
-  ONNX models; the asr/tts/generation task APIs still need real models.
-- ~~opencv_bridge sync~~ **Done**: `frame_to_sample` / `sample_to_frame` /
-  `frame_to_microseconds` / `audio_slice_for_frames` (`sync.hpp`).
+- **SIMD sweep completed** — real-FFT butterflies (per-stage twiddle
+  tables) and mel apply join the runtime-dispatched AVX2, `OA_DISABLE_SIMD=1`
+  still forces scalar everywhere. The ACF inverse unpack/power kernels were
+  measured neutral (0.95–1.02x) and stay scalar — measured losers stay.
+  Bench, 38.5 s clip (medians of five interleaved rounds): stft 1.23x,
+  melSpectrogram 1.19x, mfcc 1.21x, pitchF0 1.23x (CHANGELOG 1.1.0).
+  Dispatch paths agree within a tight relative tolerance (1e-12, with the
+  DFT-reference correctness gate at 1e-8) — bit-identity across
+  independently compiled FP paths is not portable (CHANGELOG Unreleased).
+  Non-x86 SIMD stays out of scope — the promise is AVX2 + scalar fallback.
 
 ---
 
