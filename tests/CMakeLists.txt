@@ -59,6 +59,15 @@ if(BUILD_oa_capi)
   oa_add_test(capi SOURCES unit/test_capi.c LIBS oa_capi)
   # Ensure C++ runtime is linked when the test TU is pure C.
   set_target_properties(oa_test_capi PROPERTIES LINKER_LANGUAGE CXX)
+  # Windows: oa_capi builds into modules/capi/Release while the test exe
+  # lands in tests/Release, so the loader cannot find oa_capi.dll and the
+  # implicit-import failure pops a hard-error dialog the runner cannot see
+  # (ctest just times out with zero output). Copy the DLL next to the exe.
+  if(WIN32 AND OPENAUDIO_CAPI_SHARED AND TARGET oa_capi)
+    add_custom_command(TARGET oa_test_capi POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+              $<TARGET_FILE:oa_capi> $<TARGET_FILE_DIR:oa_test_capi>)
+  endif()
 endif()
 
 if(BUILD_oa_opencv_bridge)
