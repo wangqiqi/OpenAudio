@@ -176,6 +176,9 @@ jobs:
   windows:
     name: build-test (Windows)
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd
     steps:
       - uses: actions/checkout@v4
 

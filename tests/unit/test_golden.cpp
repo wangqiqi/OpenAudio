@@ -61,8 +61,13 @@ oa::AudioBuffer make_tone(float freq) {
 }
 
 bool near_f(float actual, float expected) {
+  // Reference values were generated on one machine; a different CPU's FMA
+  // and rounding paths legitimately land ~1e-4 away per element (mel dB at
+  // -17.86 differed by 1.9e-3 on the CI runner). 5e-4 relative absorbs
+  // that while any convention drift (window, scaling, clamp) — an O(1)
+  // difference — still explodes.
   const double diff = std::fabs(static_cast<double>(actual) - static_cast<double>(expected));
-  return diff <= 1e-6 + 1e-4 * std::fabs(static_cast<double>(expected));
+  return diff <= 1e-6 + 5e-4 * std::fabs(static_cast<double>(expected));
 }
 
 bool near_d(double actual, double expected, double rtol) {
@@ -82,9 +87,10 @@ void check_entries(const char* name, const oa::Spectrogram& spec, const GoldenEn
 }
 
 void check_sum(const char* name, double actual, double expected) {
-  // Loose enough for float32 rounding noise accumulated over the whole map,
+  // Loose enough for float32 rounding noise accumulated over the whole map
+  // (the big sums pick up cross-CPU drift larger than a single element's),
   // tight enough that any convention drift (scaling, window, clamp) explodes.
-  if (!near_d(actual, expected, 1e-5)) {
+  if (!near_d(actual, expected, 1e-4)) {
     std::cerr << "FAIL " << name << " actual=" << actual << " expected=" << expected << std::endl;
     ++g_failures;
   }
