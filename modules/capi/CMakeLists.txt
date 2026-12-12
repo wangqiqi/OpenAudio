@@ -8,8 +8,10 @@ set(_oa_capi_srcs
   src/oa_status.cpp
   src/oa_audio.cpp
   src/oa_codecs.cpp
+  src/oa_dsp.cpp
   src/oa_features.cpp
   src/oa_analysis.cpp
+  src/oa_ops.cpp
 )
 
 add_library(oa_capi ${_oa_capi_type} ${_oa_capi_srcs})

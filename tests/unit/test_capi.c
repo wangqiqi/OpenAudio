@@ -106,6 +106,122 @@ int main(void) {
   CHECK(voiced > pitch.n_frames / 2);
   oa_pitch_result_free(&pitch);
 
+  /* Buffer ops: add + clip + reverse + convert_channels + quantize. */
+  {
+    oa_audio* b = oa_audio_create(16000, 1, 8000);
+    CHECK(b != NULL);
+    float* bd = oa_audio_data(b);
+    for (int i = 0; i < 8000; ++i) {
+      bd[i] = 0.25f;
+    }
+    oa_audio* sum = oa_ops_add(tone, b);
+    CHECK(sum != NULL);
+    CHECK(oa_audio_num_samples(sum) == 8000);
+    CHECK(fabsf(oa_audio_data_const(sum)[0] - (0.2f * sinf(0.0f) + 0.25f)) < 1e-6f);
+    CHECK(oa_ops_add(tone, NULL) == NULL);
+
+    oa_audio* clipped = oa_ops_clip(sum, -0.2f, 0.2f);
+    CHECK(clipped != NULL);
+    CHECK(fabsf(oa_audio_data_const(clipped)[0] - 0.2f) < 1e-6f);
+
+    oa_audio* mono = oa_ops_quantize(clipped, 8);
+    CHECK(mono != NULL);
+    oa_audio* rev = oa_ops_reverse(mono);
+    CHECK(rev != NULL);
+    CHECK(fabsf(oa_audio_data_const(rev)[0] - oa_audio_data_const(mono)[7999]) < 1e-6f);
+
+    oa_audio* up = oa_ops_convert_channels(mono, 2);
+    CHECK(up != NULL);
+    oa_audio_info uinfo;
+    st = oa_audio_get_info(up, &uinfo);
+    CHECK(oa_status_ok(&st));
+    CHECK(uinfo.num_channels == 2 && uinfo.num_frames == 8000);
+    CHECK(oa_ops_convert_channels(up, 3) == NULL); /* 2 -> 3 undefined */
+
+    oa_audio_destroy(sum);
+    oa_audio_destroy(clipped);
+    oa_audio_destroy(mono);
+    oa_audio_destroy(rev);
+    oa_audio_destroy(up);
+    oa_audio_destroy(b);
+  }
+
+  /* STFT -> istft round-trip through the C API. */
+  {
+    oa_stft_options sopt;
+    oa_stft_options_default(&sopt);
+    sopt.hop_length = 256;
+    oa_complex_spec cspec;
+    memset(&cspec, 0, sizeof(cspec));
+    st = oa_stft_complex(tone, &sopt, &cspec);
+    CHECK(oa_status_ok(&st));
+    CHECK(cspec.n_frames > 0 && cspec.n_bins == 257);
+    CHECK(cspec.re != NULL && cspec.im != NULL);
+
+    oa_audio* back = oa_istft(&cspec);
+    CHECK(back != NULL);
+    oa_audio_info binfo;
+    st = oa_audio_get_info(back, &binfo);
+    CHECK(oa_status_ok(&st));
+    /* hop=256 does not divide the length: output is within one hop of 8000. */
+    CHECK(binfo.num_frames > 7680 && binfo.num_frames <= 8000);
+    CHECK(fabsf(oa_audio_data_const(back)[4000] - oa_audio_data_const(tone)[4000]) < 1e-2f);
+    oa_audio_destroy(back);
+    oa_complex_spec_free(&cspec);
+  }
+
+  /* Streaming STFT must match the batch frame count exactly. */
+  {
+    oa_stft_stream* stream = oa_stft_stream_create(512, 160, 0, OA_WINDOW_HANN, 1);
+    CHECK(stream != NULL);
+    oa_spectrogram acc;
+    memset(&acc, 0, sizeof(acc));
+    int total_frames = 0;
+    int fed = 0;
+    const int chunks[] = {1, 47, 3, 257, 16};
+    int ci = 0;
+    const float* tone_data = oa_audio_data_const(tone);
+    while (fed < info.num_frames) {
+      int n = chunks[ci % 5];
+      if (n > info.num_frames - fed) {
+        n = info.num_frames - fed;
+      }
+      st = oa_stft_stream_push(stream, tone_data + fed, n, &acc);
+      CHECK(oa_status_ok(&st));
+      total_frames += acc.n_frames;
+      oa_spectrogram_free(&acc);
+      fed += n;
+      ++ci;
+    }
+    st = oa_stft_stream_flush(stream, &acc);
+    CHECK(oa_status_ok(&st));
+    total_frames += acc.n_frames;
+    oa_stft_stream_destroy(stream);
+
+    oa_stft_options bopt;
+    oa_stft_options_default(&bopt);
+    oa_spectrogram batch;
+    memset(&batch, 0, sizeof(batch));
+    st = oa_stft(tone, &bopt, &batch);
+    CHECK(oa_status_ok(&st));
+    /* Each push/flush emits only the NEW frames — accumulate across calls. */
+    CHECK(total_frames == batch.n_frames && acc.n_bins == batch.n_bins);
+    oa_spectrogram_free(&acc);
+    oa_spectrogram_free(&batch);
+  }
+
+  /* Streaming istft handle lifecycle: zero input, flush emits nothing. */
+  {
+    oa_istft_stream* stream = oa_istft_stream_create(512, 256, 512, OA_WINDOW_HANN, 16000);
+    CHECK(stream != NULL);
+    float* samples = NULL;
+    int count = 0;
+    st = oa_istft_stream_flush(stream, &samples, &count);
+    CHECK(oa_status_ok(&st));
+    CHECK(count == 0 && samples == NULL);
+    oa_istft_stream_destroy(stream);
+  }
+
   oa_audio_destroy(tone);
 
   if (g_failures) {
