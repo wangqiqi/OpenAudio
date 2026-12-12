@@ -273,7 +273,10 @@ void real_autocorrelation(const float* x, int n, int max_lag, double* c_out) {
     tls_fft_n = fft_n;
   }
 
-  // tls_padded stays zero past n, so only the frame region needs a rewrite.
+  // The padding past n must be zero for the transform to be linear rather
+  // than circular. The buffer is shared by every caller on this thread, so a
+  // previous call with a larger n would otherwise leave samples behind.
+  std::fill(tls_padded.begin() + n, tls_padded.end(), 0.f);
   std::copy(x, x + n, tls_padded.begin());
   tls_fft.forward(tls_padded.data(), tls_re.data(), tls_im.data());
   const int bins = fft_n / 2 + 1;

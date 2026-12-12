@@ -246,6 +246,40 @@ int main() {
     CHECK(!stream->push(sfx->re.data(), sfx->im.data(), &samples).ok());  // after flush
   }
 
+  // real_autocorrelation shares one zero-padded workspace per thread: a call
+  // with a smaller n right after a larger one must not see the old tail
+  // (it would turn the linear correlation into a circular one).
+  {
+    std::vector<float> long_x(640);
+    std::vector<float> short_x(512);
+    for (int i = 0; i < 640; ++i) {
+      long_x[static_cast<std::size_t>(i)] = 0.4f * std::sin(2.f * 3.14159265f * 150.f * i / sr);
+    }
+    for (int i = 0; i < 512; ++i) {
+      short_x[static_cast<std::size_t>(i)] = 0.4f * std::sin(2.f * 3.14159265f * 220.f * i / sr);
+    }
+    const int max_lag = 200;
+    std::vector<double> warm(201), got(201), want(201);
+    oa::dsp::real_autocorrelation(long_x.data(), 640, max_lag, warm.data());
+    oa::dsp::real_autocorrelation(short_x.data(), 512, max_lag, got.data());
+    // Independent reference: zero-pad to 1024 and correlate directly.
+    for (int lag = 0; lag <= max_lag; ++lag) {
+      double c = 0.0;
+      for (int i = 0; i + lag < 512; ++i) {
+        c += static_cast<double>(short_x[static_cast<std::size_t>(i)]) *
+             short_x[static_cast<std::size_t>(i + lag)];
+      }
+      want[static_cast<std::size_t>(lag)] = c;
+    }
+    double err = 0.0;
+    for (int lag = 0; lag <= max_lag; ++lag) {
+      err = std::max(err, std::fabs(got[static_cast<std::size_t>(lag)] -
+                                    want[static_cast<std::size_t>(lag)]) /
+                              want[0]);
+    }
+    CHECK(err < 1e-9);
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;

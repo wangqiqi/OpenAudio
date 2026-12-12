@@ -63,6 +63,24 @@ int main() {
   const float med = voiced[voiced.size() / 2];
   CHECK(std::fabs(med - 220.f) < 15.f);
 
+  // A shorter frame right after a longer one must not read a stale
+  // autocorrelation workspace (the padded FFT buffer is shared per thread).
+  oa::analysis::PitchOptions reuse;
+  reuse.frame_length = 640;
+  CHECK(oa::analysis::pitchF0(tone, reuse).ok());
+  reuse.frame_length = 512;
+  auto f0_short = oa::analysis::pitchF0(tone, reuse);
+  CHECK(f0_short.ok());
+  voiced.clear();
+  for (float f0 : f0_short->f0_hz) {
+    if (f0 > 0.f) {
+      voiced.push_back(f0);
+    }
+  }
+  CHECK(voiced.size() > 5);
+  std::nth_element(voiced.begin(), voiced.begin() + voiced.size() / 2, voiced.end());
+  CHECK(std::fabs(voiced[voiced.size() / 2] - 220.f) < 15.f);
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s), median_f0=" << med << "\n";
     return 1;
