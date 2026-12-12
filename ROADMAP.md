@@ -9,6 +9,10 @@ Status reference point: **v0.8.0 released** — the v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics) are fully merged;
 see the landed list under v0.8. Next stop: v1.0 (API freeze).
 
+Pending release actions (no schedule — awaiting a go): push `main` (the
+release commit and everything before it) plus the annotated `v0.8.0` tag,
+then publish the GitHub Release page from the CHANGELOG section.
+
 ---
 
 ## Principles (stable across versions)
@@ -30,7 +34,7 @@ see the landed list under v0.8. Next stop: v1.0 (API freeze).
 
 ---
 
-## v0.8 — Performance & streaming (landed in tree, to be released)
+## v0.8 — Performance & streaming (released as v0.8.0)
 
 The post-v0.7 optimization wave; releasing it documents the new baseline.
 
@@ -95,27 +99,50 @@ Theme: make downstreams able to commit.
 
 ## v1.x — Exploration (not committed)
 
-- **dnn backends**: ONNX Runtime behind `WITH_ORT` (asr/tts/generation
-  modules come alive); never in the default build.
-- **SIMD kernels**: compile-time-dispatched SSE4/AVX2 for FFT, ACF,
-  convolution, mel apply.
-- **Spectral reconstruction**: Griffin-Lim and vocoder frontends on top of
+Grouped by theme; nothing here is scheduled. Small items may be pulled
+forward opportunistically.
+
+**Language bindings**
+
+- ctypes coverage for the new C handles: `oa_ops_*`, complex STFT/istft and
+  the `oa_stft_stream` / `oa_istft_stream` handles (small — C API stable).
+
+**Codecs / formats**
+
+- Compressing deflate stage for the PNG writer, only if file size becomes a
+  real concern (stored blocks are correct today).
+
+**Signal processing**
+
+- Time-stretch and pitch-shift (WSOLA or phase vocoder — design spike first).
+- SIMD kernels: compile-time-dispatched SSE4/AVX2 for FFT, ACF, convolution
+  and mel apply.
+- Spectral reconstruction: Griffin-Lim and vocoder frontends on top of
   `istft`.
-- **Broader analysis**: spectral VAD, SNR estimation, onset/energy
-  segmentation beyond RMS.
-- **opencv_bridge sync**: audio/video alignment primitives once capture
+
+**Analysis breadth**
+
+- Spectral VAD, SNR estimation, onset/energy segmentation beyond RMS.
+
+**Platform backends**
+
+- `imshow` window backend (see Spikes: X11 via dlopen vs headless-first).
+- dnn backend: ONNX Runtime behind `WITH_ORT` (asr/tts/generation modules
+  come alive); never in the default build.
+- opencv_bridge sync: audio/video alignment primitives now that capture
   exists.
 
 ---
 
 ## Spikes (research before committing to a design)
 
-| Question | Options | Blocks |
-|----------|---------|--------|
-| PNG encoder | miniz (MIT) vs stb_image_write (MIT/PD) vs hand-rolled inflate | v0.9 imwrite |
-| GUI backend for `imshow` | X11 via dlopen (in-tree) vs headless-first (render + PNG, no window) | v0.9/v1.0 highgui |
-| Multi-channel STFT | stay mono-mixdown vs per-channel spectra API | v0.9 dsp |
-| Thread pool vs fork-join | pool scope (process-wide?) and nested-parallel policy | v0.9 core |
+| Question | Status / Options | Blocks |
+|----------|------------------|--------|
+| PNG encoder | **Resolved**: in-tree stored-deflate writer (`highgui/png_writer.cpp`); add a compressing stage only if size matters | — |
+| Thread pool vs fork-join | **Resolved**: persistent pool shipped; default serial, nested parallel degenerates gracefully | — |
+| GUI backend for `imshow` | X11 via dlopen (in-tree) vs headless-first (render + PNG, no window) | v1.x highgui |
+| Multi-channel STFT | stay mono-mixdown vs per-channel spectra API | v1.x dsp |
+| Time-stretch / pitch-shift | WSOLA vs phase vocoder | v1.x dsp |
 
 ## Non-goals (deliberate, not gaps)
 
