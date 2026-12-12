@@ -5,6 +5,7 @@ All automated tests live here.
 | Path | Role |
 |------|------|
 | `unit/` | Per-module unit tests (`oa_test_*`) |
+| `unit/test_golden.cpp` | Numerical baselines for stft/mel/pitch (regenerate via `unit/gen_golden.py`, numpy required) |
 | `integration/` | Cross-module pipelines (`oa_itest_*`) |
 | `../samples/testdata/` | Shared fixtures |
 

@@ -1,9 +1,12 @@
 #include <oa/audiocodecs/audiocodecs.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #ifndef OA_TESTDATA_DIR
 #define OA_TESTDATA_DIR ""
@@ -17,6 +20,157 @@ static int g_failures = 0;
       ++g_failures;                                                                          \
     }                                                                                        \
   } while (0)
+
+namespace {
+
+// Build a minimal in-memory RIFF/WAVE file for decode tests.
+std::vector<std::uint8_t> make_wav_bytes(std::uint16_t audio_format, std::uint32_t fmt_size,
+                                         std::uint16_t bits_per_sample,
+                                         const std::vector<std::uint8_t>& pcm) {
+  std::vector<std::uint8_t> out;
+  const std::uint32_t riff_size = 4 + (8 + fmt_size) + (8 + static_cast<std::uint32_t>(pcm.size()));
+  out.reserve(12 + 8 + fmt_size + 8 + pcm.size());
+  const char riff_id[4] = {'R', 'I', 'F', 'F'};
+  const char wave_id[4] = {'W', 'A', 'V', 'E'};
+  const char fmt_id[4] = {'f', 'm', 't', ' '};
+  const char data_id[4] = {'d', 'a', 't', 'a'};
+  out.insert(out.end(), riff_id, riff_id + 4);
+  out.push_back(static_cast<std::uint8_t>(riff_size));
+  out.push_back(static_cast<std::uint8_t>(riff_size >> 8));
+  out.push_back(static_cast<std::uint8_t>(riff_size >> 16));
+  out.push_back(static_cast<std::uint8_t>(riff_size >> 24));
+  out.insert(out.end(), wave_id, wave_id + 4);
+  out.insert(out.end(), fmt_id, fmt_id + 4);
+  for (int i = 0; i < 4; ++i) {
+    out.push_back(static_cast<std::uint8_t>((fmt_size >> (8 * i)) & 0xFF));
+  }
+  // Base 16-byte fmt fields (little-endian assembly).
+  const std::uint16_t channels = 1;
+  const std::uint32_t rate = 8000;
+  const std::uint16_t block_align = static_cast<std::uint16_t>(channels * (bits_per_sample / 8));
+  const std::uint32_t byte_rate = rate * block_align;
+  auto u16 = [&](std::uint16_t v) {
+    out.push_back(static_cast<std::uint8_t>(v));
+    out.push_back(static_cast<std::uint8_t>(v >> 8));
+  };
+  auto u32 = [&](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+      out.push_back(static_cast<std::uint8_t>((v >> (8 * i)) & 0xFF));
+    }
+  };
+  u16(audio_format);
+  u16(channels);
+  u32(rate);
+  u32(byte_rate);
+  u16(block_align);
+  u16(bits_per_sample);
+  if (fmt_size == 40) {
+    // WAVE_FORMAT_EXTENSIBLE extension: cbSize=22, valid bits, channel mask,
+    // SubFormat GUID (first two bytes carry the effective format code).
+    u16(22);               // cbSize
+    u16(bits_per_sample);  // valid bits
+    u32(4);                // channel mask (mono)
+    u16(1);                // SubFormat placeholder — patch via patch_subformat_code
+    const std::uint8_t guid_tail[14] = {0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80,
+                                        0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71};
+    out.insert(out.end(), guid_tail, guid_tail + 14);
+  }
+  out.insert(out.end(), data_id, data_id + 4);
+  const std::uint32_t data_size = static_cast<std::uint32_t>(pcm.size());
+  for (int i = 0; i < 4; ++i) {
+    out.push_back(static_cast<std::uint8_t>((data_size >> (8 * i)) & 0xFF));
+  }
+  out.insert(out.end(), pcm.begin(), pcm.end());
+  return out;
+}
+
+void patch_subformat_code(std::vector<std::uint8_t>& wav, std::uint16_t code) {
+  // SubFormat code sits at offset 12 (RIFF) + 8 (fmt hdr) + 16 (base) + 2+2+4 = 44.
+  wav[44] = static_cast<std::uint8_t>(code & 0xFF);
+  wav[45] = static_cast<std::uint8_t>(code >> 8);
+}
+
+void put_u24(std::vector<std::uint8_t>& v, std::int32_t x) {
+  const std::uint32_t u = static_cast<std::uint32_t>(x) & 0xFFFFFFu;
+  v.push_back(static_cast<std::uint8_t>(u));
+  v.push_back(static_cast<std::uint8_t>(u >> 8));
+  v.push_back(static_cast<std::uint8_t>(u >> 16));
+}
+
+void test_wav_24bit() {
+  std::vector<std::uint8_t> pcm;
+  put_u24(pcm, 0);
+  put_u24(pcm, 8388607);    // max positive
+  put_u24(pcm, -8388608);   // min negative
+  put_u24(pcm, 12345);
+  const auto wav = make_wav_bytes(1, 16, 24, pcm);
+  auto buf = oa::audiocodecs::decodeMemory(wav.data(), wav.size(), ".wav");
+  CHECK(buf.ok());
+  if (!buf.ok()) {
+    return;
+  }
+  CHECK(buf->num_frames() == 4);
+  CHECK(buf->sample_rate() == 8000);
+  CHECK(std::fabs(buf->data()[0]) < 1e-9f);
+  CHECK(std::fabs(buf->data()[1] - 8388607.f / 8388608.f) < 1e-6f);
+  CHECK(std::fabs(buf->data()[2] + 1.f) < 1e-6f);
+  CHECK(std::fabs(buf->data()[3] - 12345.f / 8388608.f) < 1e-6f);
+}
+
+void test_wav_extensible_pcm16() {
+  std::vector<std::uint8_t> pcm;
+  const std::int16_t s0 = 3276;
+  const std::int16_t s1 = -3276;
+  pcm.push_back(static_cast<std::uint8_t>(s0 & 0xFF));
+  pcm.push_back(static_cast<std::uint8_t>((s0 >> 8) & 0xFF));
+  pcm.push_back(static_cast<std::uint8_t>(s1 & 0xFF));
+  pcm.push_back(static_cast<std::uint8_t>((s1 >> 8) & 0xFF));
+  auto wav = make_wav_bytes(0xFFFE, 40, 16, pcm);
+  patch_subformat_code(wav, 1);  // PCM
+  auto buf = oa::audiocodecs::decodeMemory(wav.data(), wav.size(), ".wav");
+  CHECK(buf.ok());
+  if (!buf.ok()) {
+    return;
+  }
+  CHECK(buf->num_frames() == 2);
+  CHECK(std::fabs(buf->data()[0] - 3276.f / 32768.f) < 1e-6f);
+  CHECK(std::fabs(buf->data()[1] + 3276.f / 32768.f) < 1e-6f);
+}
+
+void test_wav_extensible_float32() {
+  std::vector<std::uint8_t> pcm(8);
+  const float v0 = 0.25f;
+  const float v1 = -0.5f;
+  std::memcpy(pcm.data(), &v0, 4);
+  std::memcpy(pcm.data() + 4, &v1, 4);
+  auto wav = make_wav_bytes(0xFFFE, 40, 32, pcm);
+  patch_subformat_code(wav, 3);  // IEEE float
+  auto buf = oa::audiocodecs::decodeMemory(wav.data(), wav.size(), ".wav");
+  CHECK(buf.ok());
+  if (!buf.ok()) {
+    return;
+  }
+  CHECK(buf->num_frames() == 2);
+  CHECK(buf->data()[0] == 0.25f);
+  CHECK(buf->data()[1] == -0.5f);
+}
+
+void test_wav_extensible_rejects() {
+  std::vector<std::uint8_t> pcm = {0x00, 0x00, 0x00, 0x00};
+
+  // Unknown SubFormat code must be rejected.
+  auto wav_bad_code = make_wav_bytes(0xFFFE, 40, 16, pcm);
+  patch_subformat_code(wav_bad_code, 0x0055);  // not PCM/float
+  auto buf1 = oa::audiocodecs::decodeMemory(wav_bad_code.data(), wav_bad_code.size(), ".wav");
+  CHECK(!buf1.ok());
+
+  // EXTENSIBLE with a truncated (16-byte) fmt chunk must be rejected.
+  auto wav_bad_size = make_wav_bytes(0xFFFE, 16, 16, pcm);
+  auto buf2 = oa::audiocodecs::decodeMemory(wav_bad_size.data(), wav_bad_size.size(), ".wav");
+  CHECK(!buf2.ok());
+}
+
+}  // namespace
 
 int main() {
   oa::AudioBuffer buf(320, oa::AudioFormat{16000, 1});
@@ -41,6 +195,28 @@ int main() {
   err /= buf.num_frames();
   CHECK(err < 1e-3);
   std::remove(path.c_str());
+
+  // 24-bit PCM write + read roundtrip (max quantization error is 1 LSB).
+  {
+    const std::string path24 = "oa_test_roundtrip24.wav";
+    auto st24 = oa::audiocodecs::write(path24, buf, oa::audiocodecs::EncodeParams{24});
+    CHECK(st24.ok());
+    auto loaded24 = oa::audiocodecs::read(path24);
+    CHECK(loaded24.ok());
+    double err24 = 0.0;
+    for (int i = 0; i < buf.num_frames(); ++i) {
+      err24 += std::fabs(loaded24->data()[i] - buf.data()[i]);
+    }
+    err24 /= buf.num_frames();
+    CHECK(err24 < 2e-7);
+    std::remove(path24.c_str());
+  }
+
+  // In-memory decode paths: 24-bit PCM + WAVE_FORMAT_EXTENSIBLE.
+  test_wav_24bit();
+  test_wav_extensible_pcm16();
+  test_wav_extensible_float32();
+  test_wav_extensible_rejects();
 
   if (OA_TESTDATA_DIR[0] != '\0') {
     const std::string tone = std::string(OA_TESTDATA_DIR) + "/synthetic/tone_440_16k_mono.wav";

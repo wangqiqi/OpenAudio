@@ -42,6 +42,11 @@ if(BUILD_oa_features)
   oa_add_test(features SOURCES unit/test_features.cpp LIBS oa_features oa_dsp oa_core)
 endif()
 
+# Golden numerical baselines (stft/mel/pitch) — see tests/unit/gen_golden.py.
+if(BUILD_oa_dsp AND BUILD_oa_features AND BUILD_oa_analysis)
+  oa_add_test(golden SOURCES unit/test_golden.cpp LIBS oa_analysis oa_features oa_dsp oa_core)
+endif()
+
 if(BUILD_oa_highgui)
   oa_add_test(highgui SOURCES unit/test_highgui.cpp LIBS oa_highgui oa_features oa_dsp oa_audioio oa_core)
 endif()

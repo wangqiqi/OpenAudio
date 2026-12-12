@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 static int g_failures = 0;
 
@@ -64,6 +65,23 @@ int main() {
   spec.data.assign(8, 0.f);
   spec.at(1, 2) = 3.5f;
   CHECK(std::fabs(spec.at(1, 2) - 3.5f) < 1e-6f);
+
+  // parallel_for: identical coverage serial vs parallel.
+  CHECK(oa::getNumThreads() == 1);  // deterministic default
+  std::vector<long long> cells(1000, 0);
+  auto fill = [&cells](int b, int e) {
+    for (int i = b; i < e; ++i) {
+      cells[i] = i * 3 + 1;
+    }
+  };
+  oa::parallel_for(0, 1000, 7, fill);
+  const std::vector<long long> serial = cells;
+  std::fill(cells.begin(), cells.end(), 0LL);
+  oa::setNumThreads(4);
+  oa::parallel_for(0, 1000, 7, fill);
+  CHECK(cells == serial);
+  oa::setNumThreads(-3);  // clamped to 1
+  CHECK(oa::getNumThreads() == 1);
 
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
