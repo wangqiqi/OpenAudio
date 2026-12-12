@@ -27,8 +27,8 @@ T expect(oa::StatusOr<T> result, const char* what) {
 }
 
 // Median voiced F0 in Hz (0 when nothing is voiced). Uses 128 ms frames:
-// this speaker's F0 sits near 100 Hz, where pitchF0's default 40 ms window
-// lets an octave error through on about one voiced frame in five, which
+// this speaker's F0 sits near 100 Hz, and the long window keeps the track
+// steady where a 40 ms window lets occasional octave slips through — which
 // would hide what the stretch itself does to the pitch.
 float median_f0(const oa::AudioBuffer& audio) {
   oa::analysis::PitchOptions opt;
