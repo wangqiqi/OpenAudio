@@ -142,15 +142,25 @@ void parallel_for(int begin, int end, int grain_size, const std::function<void(i
         first_error = std::current_exception();
       }
     }
-    if (pending.fetch_sub(1) == 1) {
-      done_cv.notify_all();
-    }
+    // Notify before decrementing: `pending` hitting 0 is the caller's green
+    // light to return — and to destroy these frame locals, cv included. The
+    // decrement is a worker's last touch of anything owned by this frame,
+    // so once it has run for every chunk, no one here can be inside
+    // notify_all() on a cv the caller has already torn down. (Notifying
+    // with the decrement after it cost exactly that race: the caller saw 0
+    // and returned while a worker was still mid-notify, and glibc's
+    // broadcast futex-waited forever on the dead cv. With no waiter a
+    // notify_all is only an atomic check, so the extra cost is negligible.)
+    done_cv.notify_all();
+    pending.fetch_sub(1);
   };
 
   for (int b = begin; b < end; b += grain_size) {
     const int e = std::min(b + grain_size, end);
-    Pool::instance().enqueue([&run_chunk, b, e] { run_chunk(b, e); });
+    // Count first: a chunk must never run before it is counted, or its
+    // completion drops `pending` one short and nobody signals the caller.
     pending.fetch_add(1);
+    Pool::instance().enqueue([&run_chunk, b, e] { run_chunk(b, e); });
   }
   // The calling thread participates: drain the queue without ever blocking
   // on it, then wait for chunks still held by pool workers. The timeout

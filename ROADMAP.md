@@ -125,20 +125,30 @@ forward opportunistically.
 
 **Analysis breadth**
 
-- `pitchF0` octave robustness at low F0: with the default 640-frame window
-  the speaker in `sample-speech-noisy.wav` (F0 ~103 Hz) gets an octave error
-  on 13-20 % of voiced frames; a 2048-frame window brings that to 3-7 %
-  (measured on 3-5 s). Changing the default moves golden values, so it
-  needs a regenerated baseline in the same PR.
+- ~~`pitchF0` octave robustness at low F0~~ **Resolved as a bug, not a
+  tuning gap.** The 13-20 % octave-error rate recorded here was measured
+  while `real_autocorrelation` still leaked the previous call's samples
+  into its shared workspace (`bb619e1`). With that fixed, the ~103 Hz
+  speaker in `sample-speech-noisy.wav` sits at 0.5-1 % octave errors under
+  the default 640-frame window and 0.2 % with 2048 (frame-by-frame and
+  median-smoothed against a long-window reference, default and demo
+  options alike). The default stays at 640 — 2048 would start rejecting
+  clips shorter than 128 ms — and the long window remains one
+  `opt.frame_length` away.
 
-**Known issue to reproduce**
+**Known issues**
 
-- `oa_test_dsp` under ASan+UBSan (Debug build) hung once on 2026-12-12, in a
-  ctest run right after a fresh build: about 11.6 s of CPU, then the main
-  thread in a futex wait with one pool worker left. 13 later runs (12 of the
-  test alone, one full ctest) passed. The thread pool in `core/parallel.cpp`
-  is the suspect (shutdown or a nested `parallel_for`); it needs a backtrace
-  from `gdb --args` when it shows up again.
+- ~~`oa_test_dsp` under ASan+UBSan hangs once~~ **Root-caused and fixed.**
+  Not a shutdown or nesting problem: `parallel_for` had two accounting
+  races in `core/parallel.cpp`. The chunk count was incremented after
+  enqueue (a worker snatching the only chunk before the count landed
+  dropped `pending` one short — the caller then waited forever), and the
+  completion count was decremented before `done_cv.notify_all()`, so the
+  caller could return and destroy the frame's sync objects while a worker
+  was still inside glibc's broadcast, which futex-waits for a waiter group
+  to drain — on a cv that no longer existed. Fixed by counting before
+  enqueue and notifying before the decrement; a 20 000-call stress test
+  pins both in `test_core`.
 
 **Platform backends**
 - `imshow` window backend (see Spikes: X11 via dlopen vs headless-first).

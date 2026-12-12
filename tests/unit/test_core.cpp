@@ -1,5 +1,6 @@
 #include <oa/core/core.hpp>
 
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -103,6 +104,26 @@ int main() {
   oa::parallel_for(0, 1000, 7, fill);
   CHECK(cells == serial);
   oa::setNumThreads(-3);  // clamped to 1
+  CHECK(oa::getNumThreads() == 1);
+
+  // Completion accounting under a snatching worker: with a single chunk a
+  // pool worker can take it off the queue the instant it is enqueued.
+  // (Regression: the pending count was incremented after enqueue, so such a
+  // snatch decremented one short of the expected and the caller, seeing a
+  // nonzero count with an empty queue, never woke up.) Hangs here mean the
+  // race came back.
+  oa::setNumThreads(4);
+  {
+    std::atomic<int> ran{0};
+    for (int i = 0; i < 20000; ++i) {
+      oa::parallel_for(0, 8, 8, [&ran](int b, int e) { ran.fetch_add(e - b); });
+    }
+    for (int i = 0; i < 2000; ++i) {
+      oa::parallel_for(0, 64, 7, [&ran](int b, int e) { ran.fetch_add(e - b); });
+    }
+    CHECK(ran.load() == 20000 * 8 + 2000 * 64);
+  }
+  oa::setNumThreads(1);  // back to the deterministic default
   CHECK(oa::getNumThreads() == 1);
 
   // Buffer ops: arithmetic, composition, channel transforms.
