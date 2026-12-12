@@ -194,5 +194,8 @@ jobs:
       - name: Build
         run: cmake --build build --config Release -j
 
+      # -V streams test output live: ctest hides it on timeout, and a hang
+      # here (DLL-DETACH thread join) is exactly what this job catches.
+      # --timeout keeps a hang from burning 25 minutes of runner time.
       - name: Test
-        run: ctest --test-dir build --output-on-failure -C Release
+        run: ctest --test-dir build --output-on-failure --timeout 300 -V -C Release

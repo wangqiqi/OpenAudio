@@ -31,10 +31,22 @@ std::atomic<int> g_num_threads{1};
 class Pool {
  public:
   static Pool& instance() {
-    static Pool pool;
-    return pool;
+    // Process-lifetime singleton, deliberately never destroyed. A
+    // function-local static would run ~Pool during process exit; on
+    // Windows that is DLL_PROCESS_DETACH, where joining a worker deadlocks:
+    // thread exit wants the loader lock the detach handler still holds.
+    // The symptom is a process that hangs right after the last test
+    // passed — oa_test_capi burned ctest's 1500 s timeout on the Windows
+    // CI job with no failing check. The OS reaps the idle workers at
+    // process exit, and the static pointer keeps the pool reachable, so
+    // LeakSanitizer reports nothing.
+    static Pool* pool = new Pool();
+    return *pool;
   }
 
+  /// Not reached in normal use — instance() intentionally leaks the pool
+  /// so no destructor runs under the Windows loader lock. Kept for an
+  /// explicit shutdown should one ever be needed.
   ~Pool() {
     {
       const std::lock_guard<std::mutex> lock(mu_);
