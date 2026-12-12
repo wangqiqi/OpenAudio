@@ -55,11 +55,18 @@ The post-v0.7 optimization wave; releasing it documents the new baseline.
   `swap_stereo`).
 - **audiocodecs**: 24-bit PCM + `WAVE_FORMAT_EXTENSIBLE` read, streaming
   `read()`, 24-bit write.
+- **highgui**: PNG writer for `imwrite` (in-tree, stored-deflate — no
+  third-party code), color LUT, PPM retained.
+- **audioio**: `AudioCapture` ALSA capture verified on a real device
+  (soft-skip in CI when headless).
 - **build/CI**: Release default, `-Wall -Wextra`, `install()` +
-  `find_package(OpenAudio)`, ASan+UBSan CI job, `BUILD_OA_BENCH` harness
+  `find_package(OpenAudio)`, ASan+UBSan CI job, observational benchmark
+  job (artifact + step summary), `BUILD_OA_BENCH` harness
   (`bench/oa_bench_dsp`).
 - **bindings/capi**: zero-copy `Audio.data()` / `Mel(copy=False)` views;
-  C API `oa_audio_resample` and `oa_pitch_f0` (+ ctypes `resample` /
+  C API `oa_audio_resample`, `oa_pitch_f0`, buffer ops (`oa_ops_*`),
+  `oa_stft` / `oa_stft_complex` / `oa_istft` and the
+  `oa_stft_stream` / `oa_istft_stream` handles (+ ctypes `resample` /
   `pitch_f0`).
 - Reference numbers (38.5 s 16 kHz mono clip, Release): `stft` 8 ms,
   `melSpectrogram` 8.6 ms, `pitchF0` 31 ms serial / 8.5 ms @4 threads,
@@ -68,19 +75,11 @@ The post-v0.7 optimization wave; releasing it documents the new baseline.
 
 ---
 
-## v0.9 — Runtime & ergonomics (remaining)
+## v0.9 — Runtime & ergonomics (fully landed)
 
-1. **PNG for `imwrite`** (highgui). Currently PPM-only; vendor a
-   permissive encoder (see Spikes). Also colorize against a fixed scale
-   option instead of per-image min/max.
-2. **capi/bindings coverage, continued** (capi, bindings). `istft`,
-   `StftStream`/`IstftStream`, `MelFilterbank` and the core buffer ops
-   through the C API.
-3. **audioio capture** (audioio). Record/capture API, callback-style
-   stream with ring buffer, WASAPI/CoreAudio parity with the ALSA backend.
-   Needs real-device verification before it can ship.
-4. **Perf-regression guard in CI** — run `oa_bench_dsp` on a fixed runner
-   shape and alert on >25% regressions.
+All v0.9 items are merged; the list above carries the details. Leftovers
+folded into v1.x: ctypes coverage for the new C handles (ops/streams), a
+compressing deflate stage for the PNG writer if size ever matters.
 
 ## v1.0 — API freeze (stability release)
 

@@ -100,3 +100,40 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  bench:
+    name: benchmark (observational, not a gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build libasound2
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis \
+            -DBUILD_OA_BENCH=ON \
+            -DBUILD_OA_TESTS=OFF \
+            -DBUILD_OA_SAMPLES=OFF
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Run benchmark
+        run: |
+          ./build/bench/oa_bench_dsp | tee bench.txt
+          echo "### oa_bench_dsp (ubuntu-latest, 1 thread)" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat bench.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: bench.txt
