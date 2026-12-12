@@ -12,6 +12,9 @@
 
 Use a **single** out-of-tree directory named `build/` (do not create `build_v*` trees).
 
+If `CMAKE_BUILD_TYPE` is not given it defaults to `Release` (and GCC/Clang builds
+get `-Wall -Wextra`); pass `-DCMAKE_BUILD_TYPE=Debug` explicitly for a debug build.
+
 ```bash
 cmake -S . -B build \
   -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis
@@ -38,6 +41,20 @@ cmake -S . -B build \
 | `BUILD_oa_world` | `OFF` | Aggregate INTERFACE target |
 | `WITH_OPENCV` | `OFF` | Build `opencv_bridge` (`Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat`) |
 | `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
+
+## Install
+
+```bash
+cmake --install build --prefix /usr/local  # or any staging prefix
+```
+
+Installs headers (incl. the generated `oa/oa.hpp` umbrella), the built
+module libraries, and CMake package metadata, so downstream projects can use:
+
+```cmake
+find_package(OpenAudio CONFIG REQUIRED)
+target_link_libraries(app PRIVATE OpenAudio::OpenAudio)  # or OpenAudio::dsp, OpenAudio::features, ...
+```
 
 ## Run tests
 

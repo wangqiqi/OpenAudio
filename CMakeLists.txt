@@ -11,6 +11,17 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Default to an optimized build when the user did not pick a type
+# (a bare `cmake -S . -B build` used to produce an unoptimized -O0 tree).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING
+      "Build type (Debug/Release/RelWithDebInfo/MinSizeRel)" FORCE)
+endif()
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra)
+endif()
+
 # --- modules (order: deps first) ---
 add_subdirectory(modules/core)
 
@@ -60,6 +71,7 @@ oa_generate_umbrella_header()
 add_library(openaudio_interface INTERFACE)
 target_include_directories(openaudio_interface INTERFACE
   $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include>
+  $<INSTALL_INTERFACE:include>
 )
 foreach(m ${OA_ENABLED_MODULES})
   if(TARGET oa_${m})
@@ -79,9 +91,61 @@ if(BUILD_oa_world)
   endforeach()
   target_include_directories(openaudio_world INTERFACE
     $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include>
+    $<INSTALL_INTERFACE:include>
   )
   add_library(OpenAudio::world ALIAS openaudio_world)
 endif()
+
+# --- install / export: enables find_package(OpenAudio) downstream ---
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+set(OA_INSTALL_TARGETS openaudio_interface)
+set_target_properties(openaudio_interface PROPERTIES EXPORT_NAME OpenAudio)
+if(BUILD_oa_world)
+  list(APPEND OA_INSTALL_TARGETS openaudio_world)
+  set_target_properties(openaudio_world PROPERTIES EXPORT_NAME world)
+endif()
+foreach(m ${OA_ENABLED_MODULES})
+  if(TARGET oa_${m})
+    list(APPEND OA_INSTALL_TARGETS oa_${m})
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/modules/${m}/include/oa/
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/oa
+            FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
+  endif()
+endforeach()
+
+install(TARGETS ${OA_INSTALL_TARGETS} EXPORT OpenAudioTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+install(FILES ${CMAKE_BINARY_DIR}/include/oa/oa.hpp
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/oa)
+if(EXISTS ${CMAKE_BINARY_DIR}/include/oa/core/version.hpp)
+  install(FILES ${CMAKE_BINARY_DIR}/include/oa/core/version.hpp
+          DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/oa/core)
+endif()
+install(EXPORT OpenAudioTargets
+  FILE OpenAudioTargets.cmake NAMESPACE OpenAudio::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenAudio
+)
+configure_package_config_file(
+  ${CMAKE_SOURCE_DIR}/cmake/OpenAudioConfig.cmake.in
+  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenAudio
+)
+write_basic_package_version_file(
+  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMajorVersion
+)
+install(FILES
+  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfig.cmake
+  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenAudio
+)
 
 if(BUILD_OA_SAMPLES)
   add_subdirectory(samples)
