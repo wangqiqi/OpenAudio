@@ -13,8 +13,10 @@ All notable changes to OpenAudio are documented in this file.
   preprocessing (Slaney mel filterbank, `log10`, dynamic-range normalization),
   encoder/decoder inference, BPE tokenizer, and greedy decoding with
   `begin_suppress_tokens`. On the CC0 test clip whisper-tiny now transcribes
-  exactly. Test harness soft-skips when the model bundle is absent (see
-  `research/decisions/dnn-real-models.md` for full findings).
+  exactly. A `transcribe_wav` sample (`samples/asr`) demonstrates the same
+  end-to-end flow. Test harness and sample skip / report clearly when the
+  model bundle is absent (see `research/decisions/dnn-real-models.md` for
+  full findings).
 
 ### Fixed
 
