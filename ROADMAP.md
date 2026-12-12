@@ -205,10 +205,13 @@ deferred vocoder plus one piece of housekeeping.
   timbre and polyphonic material is on record
   (`research/decisions/time-stretch.md`) — a second engine would have to
   beat that result, not repeat it.
-- **Packaging ports follow-through — small housekeeping.** CHANGELOG
-  1.0.0 records the vcpkg/Homebrew ports as submitted upstream; the claim
-  is not independently verified. Verify both ports resolve (or resubmit),
-  and keep the `packaging/` templates in lockstep with each release.
+- **Packaging ports follow-through — claim verified, bump pending.**
+  CHANGELOG 1.0.0's "submitted upstream" is confirmed: the vcpkg port is an
+  open (unmerged) PR `microsoft/vcpkg#55684`, and the Homebrew formula lives
+  at `wangqiqi/homebrew-tap/Formula/openaudio.rb`. Both upstream copies still
+  pin **v1.0.0**, while `packaging/` templates already target **v1.1.0**
+  (tag and release tarball resolve on origin). At the next release, bump the
+  tap formula and the vcpkg PR to the new version to keep them in lockstep.
 
 ---
 
