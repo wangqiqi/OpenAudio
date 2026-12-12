@@ -23,6 +23,32 @@ inline float at(const AudioBuffer& in, long i, int c) {
              : 0.f;
 }
 
+// Mean energy of `len` frames starting at `start` (zero outside the input).
+double block_energy(const AudioBuffer& in, long start, long len) {
+  if (len <= 0) {
+    return 0.0;
+  }
+  const int ch = in.num_channels();
+  double sum = 0.0;
+  for (long i = start; i < start + len; ++i) {
+    for (int c = 0; c < ch; ++c) {
+      const double v = at(in, i, c);
+      sum += v * v;
+    }
+  }
+  return sum / (static_cast<double>(len) * ch);
+}
+
+// A transient if the window's energy jumps an order of magnitude over the
+// preceding window of the same length. WSOLA must not slide these: the
+// correlation search happily trades a click's position for smoother pitch,
+// which reads as a smeared attack.
+bool has_transient(const AudioBuffer& in, long start, int len) {
+  const double after = block_energy(in, start, len);
+  const double before = block_energy(in, start - len, len);
+  return after > 9.0 * before + 1e-6 && after > 1e-3;
+}
+
 // Normalized cross-correlation between the natural continuation of the
 // previous segment (starting at `natural`, `overlap` frames long) and the
 // candidate segment at `p`, summed over channels.
@@ -119,6 +145,14 @@ StatusOr<AudioBuffer> time_stretch(const AudioBuffer& input, double rate,
     // parallel; ties keep the natural continuation.
     const long natural = p + hop;
     const double target = static_cast<double>(k + 1) * rate * hop;
+    // Slow-down keeps attacks where they naturally fall: the search would
+    // otherwise trade a transient's position for smoother pitch. (Speed-up
+    // already tiles analysis windows with less than a frame of overlap, so
+    // there is no better continuation to snap to; see ROADMAP.)
+    if (rate <= 1.0 && rate >= 0.5 && has_transient(input, natural, hop)) {
+      p = natural;
+      continue;
+    }
     const long lo = std::max(0L, std::lround(target - tolerance));
     const long hi = std::min<long>(std::lround(target + tolerance), n);
     long best = std::min<long>(std::max<long>(std::lround(target), 0), n);

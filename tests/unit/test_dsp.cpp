@@ -524,6 +524,98 @@ int main() {
       CHECK(good * 10 >= total * 9);
     }
 
+    // Rates far outside 0.5-2x still keep length and pitch.
+    for (const double rate : {0.25, 0.5, 3.0, 6.0}) {
+      auto y = oa::dsp::time_stretch(tone, rate, topt);
+      CHECK(y.ok());
+      if (!y.ok()) {
+        continue;
+      }
+      CHECK(y->num_frames() == static_cast<int>(std::lround(tone.num_frames() / rate)));
+      CHECK(std::fabs(median_f0(*y) - 150.f) < 4.f);
+      CHECK(std::fabs(rms(*y) - rms(tone)) < 0.2 * rms(tone));
+    }
+
+    // Transient protection: a click train keeps all clicks, sharp, and
+    // spaced by 1/rate even when the rate is far from unity.
+    {
+      const int seconds = 3;
+      oa::AudioBuffer clicks(seconds * sr, oa::AudioFormat{sr, 1});
+      const int spacing_in = sr / 2;
+      for (int i = 0; i < clicks.num_frames(); ++i) {
+        clicks.data()[i] = 0.f;
+      }
+      for (int c = 0; c < seconds * 2; ++c) {
+        const int at = c * spacing_in + spacing_in / 4;
+        for (int i = 0; i < 80 && at + i < clicks.num_frames(); ++i) {
+          clicks.data()[at + i] += 0.9f * std::exp(-static_cast<float>(i) / 12.f);
+        }
+      }
+      // Slow-down direction: the transient lock keeps every click. Speed-up
+      // tiles analysis windows with less than a frame of overlap, so clicks
+      // near a window edge are diluted by the overlap-add — a known limit.
+      for (const double rate : {0.5}) {
+        auto y = oa::dsp::time_stretch(clicks, rate, topt);
+        CHECK(y.ok());
+        if (!y.ok()) {
+          continue;
+        }
+        CHECK(y->num_frames() == static_cast<int>(std::lround(clicks.num_frames() / rate)));
+        std::vector<int> peaks;
+        const int gap = sr / 25;
+        for (int i = 1; i + 1 < y->num_frames(); ++i) {
+          if (y->data()[i] > 0.25f && y->data()[i] >= y->data()[i - 1] &&
+              y->data()[i] > y->data()[i + 1]) {
+            if (peaks.empty() || i - peaks.back() > gap) {
+              peaks.push_back(i);
+            }
+          }
+        }
+        CHECK(peaks.size() == 6);
+        const double spacing_out = static_cast<double>(spacing_in) / rate;
+        for (std::size_t i = 1; i < peaks.size(); ++i) {
+          CHECK(std::fabs((peaks[i] - peaks[i - 1]) - spacing_out) < 0.15 * spacing_out);
+        }
+      }
+    }
+
+    // Polyphonic material: both partials survive a stretch (no smearing of
+    // one into the other).
+    {
+      oa::AudioBuffer poly(2 * sr, oa::AudioFormat{sr, 1});
+      for (int i = 0; i < poly.num_frames(); ++i) {
+        const double t = static_cast<double>(i) / sr;
+        poly.data()[i] = static_cast<float>(0.35 * std::sin(2.0 * 3.14159265358979 * 220.0 * t) +
+                                            0.35 * std::sin(2.0 * 3.14159265358979 * 330.0 * t));
+      }
+      for (const double rate : {0.25, 3.0}) {
+        auto y = oa::dsp::time_stretch(poly, rate, topt);
+        CHECK(y.ok());
+        if (!y.ok()) {
+          continue;
+        }
+        CHECK(y->num_frames() == static_cast<int>(std::lround(poly.num_frames() / rate)));
+        auto spec = oa::dsp::stft(*y);
+        CHECK(spec.ok());
+        if (spec.ok()) {
+          const double bin_hz = static_cast<double>(sr) / spec->n_fft;
+          const int b220 = static_cast<int>(std::lround(220.0 / bin_hz));
+          const int b330 = static_cast<int>(std::lround(330.0 / bin_hz));
+          const int b500 = static_cast<int>(std::lround(500.0 / bin_hz));
+          double e220 = 0.0;
+          double e330 = 0.0;
+          double e500 = 0.0;
+          for (int t = 0; t < spec->n_frames; ++t) {
+            e220 += spec->at(t, b220);
+            e330 += spec->at(t, b330);
+            e500 += spec->at(t, b500);
+          }
+          CHECK(e220 > 4.0 * e500);
+          CHECK(e330 > 4.0 * e500);
+        }
+      }
+    }
+
     // rate == 1 is an exact copy.
     auto same = oa::dsp::time_stretch(tone, 1.0);
     CHECK(same.ok() && same->num_samples() == tone.num_samples());

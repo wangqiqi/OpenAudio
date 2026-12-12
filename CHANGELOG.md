@@ -33,6 +33,14 @@ All notable changes to OpenAudio are documented in this file.
   ms, mel 8.57 → 8.35 ms. FFT butterflies, the ACF inverse and mel apply are
   still scalar (see ROADMAP).
 
+- **dsp**: `time_stretch` keeps attacks in place on slow-down (0.5-1x): an
+  energy-onset detector locks the natural continuation instead of letting
+  the similarity search slide the transient. Tests cover 0.25-6x for exact
+  length, pitch and level, a click train at 0.5x (all six clicks sharp and
+  evenly spaced) and a 220+330 Hz pair at 0.25x/3x (both partials survive).
+  Known limits: at 0.25x WSOLA repeats a transient, and at 2x an attack on
+  an analysis-window edge is diluted by the overlap-add.
+
 ## [1.0.0] - 2026-12-12
 
 First stable release: the public API is frozen for 1.x. No library code
