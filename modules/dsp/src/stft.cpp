@@ -1,5 +1,10 @@
 #include <oa/dsp/stft.hpp>
 
+#include <oa/core/parallel.hpp>
+#include <oa/dsp/mono.hpp>
+
+#include "fft.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -7,26 +12,6 @@
 namespace oa {
 namespace dsp {
 namespace {
-
-constexpr float kPi = 3.14159265358979323846f;
-
-void dft_magnitude(const float* time, int n, float* mag_out) {
-  // Real DFT magnitudes for bins 0..n/2
-  const int n_bins = n / 2 + 1;
-  for (int k = 0; k < n_bins; ++k) {
-    double re = 0.0;
-    double im = 0.0;
-    for (int t = 0; t < n; ++t) {
-      const double angle = -2.0 * 3.14159265358979323846 * static_cast<double>(k) *
-                           static_cast<double>(t) / static_cast<double>(n);
-      re += static_cast<double>(time[t]) * std::cos(angle);
-      im += static_cast<double>(time[t]) * std::sin(angle);
-    }
-    mag_out[k] = static_cast<float>(std::sqrt(re * re + im * im));
-  }
-  (void)kPi;
-}
-
 }  // namespace
 
 StatusOr<Spectrogram> stft(const AudioBuffer& input, const StftOptions& opt) {
@@ -44,27 +29,14 @@ StatusOr<Spectrogram> stft(const AudioBuffer& input, const StftOptions& opt) {
 
   auto window = make_window(win_length, opt.window);
 
-  // Mix to mono
-  std::vector<float> mono(static_cast<std::size_t>(input.num_frames()), 0.f);
-  const int ch = input.num_channels();
-  const float* in = input.data();
-  for (int i = 0; i < input.num_frames(); ++i) {
-    float s = 0.f;
-    for (int c = 0; c < ch; ++c) {
-      s += in[i * ch + c];
-    }
-    mono[static_cast<std::size_t>(i)] = s / static_cast<float>(ch);
-  }
+  // Mono mixdown and (optional) center padding share a single buffer, written
+  // straight into its padded position — no intermediate mono copy.
+  const int pad = opt.center ? opt.n_fft / 2 : 0;
+  const int total = input.num_frames() + 2 * pad;
+  std::vector<float> mono(static_cast<std::size_t>(total), 0.f);
+  mix_to_mono_into(input, mono.data() + pad);
 
-  int pad = 0;
-  if (opt.center) {
-    pad = opt.n_fft / 2;
-    std::vector<float> padded(mono.size() + static_cast<std::size_t>(2 * pad), 0.f);
-    std::copy(mono.begin(), mono.end(), padded.begin() + pad);
-    mono.swap(padded);
-  }
-
-  const int n = static_cast<int>(mono.size());
+  const int n = total;
   if (n < win_length) {
     return Status::error(StatusCode::InvalidArg, "stft: signal shorter than window");
   }
@@ -81,21 +53,34 @@ StatusOr<Spectrogram> stft(const AudioBuffer& input, const StftOptions& opt) {
   spec.source_format.num_channels = 1;
   spec.data.assign(static_cast<std::size_t>(n_frames) * n_bins, 0.f);
 
-  std::vector<float> frame(static_cast<std::size_t>(opt.n_fft), 0.f);
-  std::vector<float> mag(static_cast<std::size_t>(n_bins), 0.f);
-
-  for (int f = 0; f < n_frames; ++f) {
-    const int start = f * opt.hop_length;
-    std::fill(frame.begin(), frame.end(), 0.f);
-    for (int i = 0; i < win_length; ++i) {
-      frame[static_cast<std::size_t>(i)] =
-          mono[static_cast<std::size_t>(start + i)] * window[static_cast<std::size_t>(i)];
+  // Frames are independent, so they run in parallel; each worker reuses its
+  // own FFT workspace and frame buffer via thread-local storage.
+  oa::parallel_for(0, n_frames, 8, [&](int fbegin, int fend) {
+    static thread_local internal::RealFft tls_fft;
+    static thread_local int tls_n = 0;
+    static thread_local bool tls_use_dft = true;
+    static thread_local std::vector<float> tls_frame;
+    if (tls_n != opt.n_fft) {
+      tls_use_dft = !tls_fft.setup(opt.n_fft);
+      tls_frame.assign(static_cast<std::size_t>(opt.n_fft), 0.f);
+      tls_n = opt.n_fft;
     }
-    dft_magnitude(frame.data(), opt.n_fft, mag.data());
-    for (int b = 0; b < n_bins; ++b) {
-      spec.at(f, b) = mag[static_cast<std::size_t>(b)];
+    for (int f = fbegin; f < fend; ++f) {
+      const int start = f * opt.hop_length;
+      std::fill(tls_frame.begin(), tls_frame.end(), 0.f);
+      for (int i = 0; i < win_length; ++i) {
+        tls_frame[static_cast<std::size_t>(i)] =
+            mono[static_cast<std::size_t>(start + i)] * window[static_cast<std::size_t>(i)];
+      }
+      // The transform writes straight into this frame's output row.
+      float* row = spec.ptr() + static_cast<std::size_t>(f) * n_bins;
+      if (tls_use_dft) {
+        internal::dft_magnitude(tls_frame.data(), opt.n_fft, row);
+      } else {
+        tls_fft.magnitude(tls_frame.data(), row);
+      }
     }
-  }
+  });
   return spec;
 }
 
