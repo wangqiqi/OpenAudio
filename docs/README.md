@@ -9,4 +9,14 @@
 | [samples.md](samples.md) | Per-module examples and `OPENAUDIO_SAMPLES_LIST` |
 | [capi.md](capi.md) | C API + Python ctypes bindings |
 
-Design notes and license comparisons also live under [`../research/`](../research/).
+Design notes live under [`../research/`](../research/) — the decision
+records behind shipped features:
+
+| Decision record | Feature |
+|-----------------|---------|
+| [in-tree-dsp.md](../research/decisions/in-tree-dsp.md) | owning the DSP stack in-tree (no vendored FFT/dsp) |
+| [multichannel-stft.md](../research/decisions/multichannel-stft.md) | per-channel `stft_channels` / `istft_channels` |
+| [time-stretch.md](../research/decisions/time-stretch.md) | WSOLA `time_stretch` / `pitch_shift` (the phase vocoder lost) |
+| [png-filter-selection.md](../research/decisions/png-filter-selection.md) | PNG filters chosen per image, not per row |
+
+License comparisons live under [`../research/comparisons/`](../research/comparisons/).
