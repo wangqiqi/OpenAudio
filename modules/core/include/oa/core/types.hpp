@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace oa {
@@ -22,6 +23,9 @@ struct AudioFormat {
 };
 
 /// Contiguous float32 interleaved PCM in approximately [-1, 1].
+///
+/// Copying mirrors cv::Mat: copies share storage (a Mat-style ROI); use
+/// clone() for an explicit deep copy and view_shared() for a slice.
 class AudioBuffer {
  public:
   AudioBuffer() = default;
@@ -36,18 +40,22 @@ class AudioBuffer {
     return static_cast<std::size_t>(num_frames_) * static_cast<std::size_t>(format_.num_channels);
   }
 
-  float* data() { return data_.empty() ? nullptr : data_.data(); }
-  const float* data() const { return data_.empty() ? nullptr : data_.data(); }
+  float* data() { return data_ ? data_->data() + offset_ : nullptr; }
+  const float* data() const { return data_ ? data_->data() + offset_ : nullptr; }
 
-  bool empty() const { return num_frames_ <= 0 || data_.empty(); }
+  bool empty() const { return num_frames_ <= 0 || !data_ || data_->empty(); }
 
   /// Deep copy of the full buffer.
   AudioBuffer clone() const;
 
   /// Deep-copied slice of [start_frame, start_frame + frame_count).
-  /// Independent storage — mutating the result does not affect the parent
-  /// (shared-storage ROI may come later; v0.x keeps ownership simple).
+  /// Independent storage — mutating the result does not affect the parent.
   AudioBuffer view(int start_frame, int frame_count) const;
+
+  /// Shared-storage slice of [start_frame, start_frame + frame_count) —
+  /// a Mat-style ROI: writes through the view are visible to the parent
+  /// and vice versa.
+  AudioBuffer view_shared(int start_frame, int frame_count) const;
 
   void set_format(AudioFormat format) { format_ = format; }
   void resize(int num_frames, AudioFormat format);
@@ -58,7 +66,8 @@ class AudioBuffer {
  private:
   AudioFormat format_{};
   int num_frames_ = 0;
-  std::vector<float> data_;
+  std::size_t offset_ = 0;
+  std::shared_ptr<std::vector<float>> data_;
 };
 
 /// Row-major spectrogram / feature map [n_frames, n_bins].

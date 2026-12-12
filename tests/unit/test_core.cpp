@@ -41,6 +41,28 @@ int main() {
   cloned.data()[0] = -1.f;
   CHECK(std::fabs(buf.data()[0] - 1.f) < 1e-6f);
 
+  // Shared-storage ROI (Mat-style): view_shared and plain copies alias.
+  {
+    auto roi = buf.view_shared(10, 20);
+    CHECK(roi.num_frames() == 20);
+    roi.data()[0] = 7.f;
+    CHECK(std::fabs(buf.data()[10] - 7.f) < 1e-6f);
+    buf.data()[11] = -3.f;
+    CHECK(std::fabs(roi.data()[1] - (-3.f)) < 1e-6f);
+
+    auto copied = roi;  // plain copy shares storage too
+    copied.data()[1] = 9.f;
+    CHECK(std::fabs(buf.data()[11] - 9.f) < 1e-6f);
+
+    auto deep = roi.clone();
+    deep.data()[1] = 0.f;
+    CHECK(std::fabs(buf.data()[11] - 9.f) < 1e-6f);  // clone is independent
+
+    auto deep_view = buf.view(10, 20);  // view() stays a deep copy
+    deep_view.data()[2] = 5.f;
+    CHECK(std::fabs(buf.data()[12]) < 1e-6f);  // parent unaffected
+  }
+
   oa::Status ok = oa::Status::OK();
   CHECK(ok);
   oa::Status err = oa::Status::error(oa::StatusCode::InvalidArg, "bad");

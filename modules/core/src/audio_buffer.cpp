@@ -16,14 +16,16 @@ void AudioBuffer::resize(int num_frames, AudioFormat format) {
   }
   format_ = format;
   num_frames_ = num_frames;
-  data_.assign(num_samples(), 0.f);
+  offset_ = 0;
+  data_ = std::make_shared<std::vector<float>>(num_samples(), 0.f);
 }
 
 AudioBuffer AudioBuffer::clone() const {
   AudioBuffer out;
   out.format_ = format_;
   out.num_frames_ = num_frames_;
-  out.data_.assign(data(), data() + num_samples());
+  out.offset_ = 0;
+  out.data_ = std::make_shared<std::vector<float>>(data(), data() + num_samples());
   return out;
 }
 
@@ -36,13 +38,29 @@ AudioBuffer AudioBuffer::view(int start_frame, int frame_count) const {
   out.num_frames_ = frame_count;
   const std::size_t offset =
       static_cast<std::size_t>(start_frame) * static_cast<std::size_t>(format_.num_channels);
-  out.data_.assign(data() + offset, data() + offset + out.num_samples());
+  out.offset_ = 0;
+  out.data_ = std::make_shared<std::vector<float>>(data() + offset, data() + offset + out.num_samples());
+  return out;
+}
+
+AudioBuffer AudioBuffer::view_shared(int start_frame, int frame_count) const {
+  if (start_frame < 0 || frame_count < 0 || start_frame + frame_count > num_frames_) {
+    throw std::invalid_argument("AudioBuffer::view_shared out of range");
+  }
+  AudioBuffer out;
+  out.format_ = format_;
+  out.num_frames_ = frame_count;
+  out.offset_ = offset_ + static_cast<std::size_t>(start_frame) *
+                               static_cast<std::size_t>(format_.num_channels);
+  out.data_ = data_;
   return out;
 }
 
 void AudioBuffer::apply_gain(float gain) {
-  for (auto& s : data_) {
-    s *= gain;
+  float* p = data();
+  const std::size_t n = num_samples();
+  for (std::size_t i = 0; i < n; ++i) {
+    p[i] *= gain;
   }
 }
 
