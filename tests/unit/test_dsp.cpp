@@ -1,6 +1,7 @@
 #include <oa/analysis/analysis.hpp>
 #include <oa/dsp/dsp.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstring>

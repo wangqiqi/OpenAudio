@@ -5,7 +5,9 @@
 - CMake ≥ 3.16
 - C++17 compiler (GCC / Clang / MSVC)
 - Optional runtime:
-  - **Linux**: `libasound2` for `audioio`
+  - **Linux**: ALSA runtime for `audioio` — Debian/Ubuntu package
+    `libasound2` (renamed `libasound2t64` from 24.04 on); loaded via
+    `dlopen`, so its absence only disables device playback
   - **Windows / macOS**: system audio frameworks (linked automatically)
 
 ## Configure

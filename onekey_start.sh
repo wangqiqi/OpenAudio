@@ -170,7 +170,7 @@ cmd_check() {
          ldconfig -p 2>/dev/null | grep -q 'libasound\.so\.2'; then
         ok "libasound.so.2 (audioio ALSA runtime)"
       else
-        warn "未检测到 libasound.so.2 — audioio/highgui 播放可能不可用（apt: libasound2）"
+        warn "未检测到 libasound.so.2 — audioio/highgui 播放可能不可用（apt: libasound2 / libasound2t64）"
       fi
       ;;
     macos)
@@ -204,8 +204,13 @@ cmd_deps() {
         die "需要 sudo 安装 apt 包"
       fi
       local pkgs=(build-essential cmake)
-      # runtime for dlopen ALSA; ninja optional
-      pkgs+=(libasound2)
+      # runtime for dlopen ALSA; ninja optional. libasound2 was renamed
+      # libasound2t64 (time64 transition) on Debian/Ubuntu >= 24.04.
+      if apt-cache show libasound2 >/dev/null 2>&1; then
+        pkgs+=(libasound2)
+      else
+        pkgs+=(libasound2t64)
+      fi
       if apt-cache show ninja-build >/dev/null 2>&1; then
         pkgs+=(ninja-build)
       fi

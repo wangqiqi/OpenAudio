@@ -19,8 +19,12 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update -qq
+          # No libasound2 here on purpose: audioio talks to ALSA through
+          # dlopen at runtime, and none of the built modules need it. (The
+          # package was renamed libasound2t64 on newer runners, which broke
+          # this step in 2026-12.)
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build libasound2
+            build-essential cmake ninja-build
 
       - name: Configure
         run: |
@@ -90,7 +94,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
             -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined" \
-            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,highgui \
             -DOPENAUDIO_CAPI_SHARED=OFF \
             -DBUILD_OA_TESTS=ON \
             -DBUILD_OA_SAMPLES=OFF
@@ -110,8 +114,9 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update -qq
+          # See the default job: no libasound2 on purpose.
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build libasound2
+            build-essential cmake ninja-build
 
       - name: Configure
         run: |
