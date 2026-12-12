@@ -38,6 +38,14 @@ class RealFft {
   /// for lag = 0..n/2-1 into time_out. Exact for a zero-padded input.
   void inverse_power(const double* power, double* time_out);
 
+  /// Inverse real transform: given the complex spectrum bins X[0..n/2]
+  /// (re_out/im_out of forward()), writes the n real samples back.
+  /// The half-length spectrum is recovered by solving
+  ///   X[k] = (1-iW)*Z[k] + (1+iW)*conj(Z[m-k])
+  ///   conj(X[m-k]) = (1+iW)*Z[k] + (1-iW)*conj(Z[m-k])
+  /// with W = e^{-2*pi*i*k/n} (Cramer: det = A^2 - B^2 = -4iW, never zero).
+  void inverse(const double* xre, const double* xim, double* time_out);
+
  private:
   void transform(const float* time, double* re_out, double* im_out);
 

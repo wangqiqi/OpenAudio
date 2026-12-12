@@ -1,6 +1,7 @@
 #include <oa/dsp/dsp.hpp>
 
 #include <cmath>
+#include <complex>
 #include <iostream>
 #include <vector>
 
@@ -131,6 +132,95 @@ int main() {
     CHECK(stream2->flush(&acc2));
     CHECK(acc2.n_frames == batch2->n_frames);
     CHECK(acc2.data == batch2->data);
+  }
+
+  // Filter family: transfer-function spot checks + application.
+  {
+    auto lp = oa::dsp::biquad_lowpass(16000.0, 500.0);
+    CHECK(lp.ok());
+    const double dc = (lp->b0 + lp->b1 + lp->b2) / (1.0 + lp->a1 + lp->a2);
+    CHECK(std::fabs(dc - 1.0) < 1e-6);
+    auto hp = oa::dsp::biquad_highpass(16000.0, 500.0);
+    CHECK(hp.ok());
+    const double dc_hp = (hp->b0 + hp->b1 + hp->b2) / (1.0 + hp->a1 + hp->a2);
+    CHECK(std::fabs(dc_hp) < 1e-6);
+    CHECK(!oa::dsp::biquad_lowpass(16000.0, 9000.0).ok());  // beyond nyquist
+
+    auto pk = oa::dsp::biquad_peaking(16000.0, 1000.0, 1.0, 12.0);
+    CHECK(pk.ok());
+    const double w0 = 2.0 * 3.14159265 * 1000.0 / 16000.0;
+    const std::complex<double> z(std::cos(w0), -std::sin(w0));
+    const std::complex<double> num(pk->b0 + pk->b1 * z + pk->b2 * (z * z));
+    const std::complex<double> den(1.0 + pk->a1 * z + pk->a2 * (z * z));
+    CHECK(std::fabs(std::abs(num / den) - std::pow(10.0, 12.0 / 20.0)) < 0.05);
+
+    oa::AudioBuffer tone5k(8000, oa::AudioFormat{16000, 1});
+    for (int i = 0; i < 8000; ++i) {
+      tone5k.data()[i] = 0.5f * std::sin(2.f * 3.14159265f * 5000.f * static_cast<float>(i) / 16000.f);
+    }
+    auto filtered = oa::dsp::apply_biquad(tone5k, *lp, 2);
+    CHECK(filtered.ok());
+    double energy = 0.0;
+    for (int i = 4000; i < 7900; ++i) {
+      energy += static_cast<double>(filtered->data()[i]) * filtered->data()[i];
+    }
+    CHECK(std::sqrt(energy / 3900.0) < 0.02);  // tone far above cutoff dies
+
+    auto fir = oa::dsp::apply_fir(tone5k, {1.f, 1.f, 1.f, 1.f});
+    CHECK(fir.ok());
+    CHECK(fir->num_frames() == tone5k.num_frames());
+
+    oa::AudioBuffer sig(1000, oa::AudioFormat{16000, 1});
+    for (int i = 0; i < 1000; ++i) {
+      sig.data()[i] = std::sin(static_cast<float>(i) * 0.1f);
+    }
+    auto conv_id = oa::dsp::fft_convolve(sig, {1.f});
+    CHECK(conv_id.ok());
+    double d_id = 0.0;
+    for (int i = 0; i < 1000; ++i) {
+      d_id = std::max(d_id, static_cast<double>(std::fabs(conv_id->data()[i] - sig.data()[i])));
+    }
+    CHECK(d_id < 1e-3);
+    auto c3 = oa::dsp::fft_convolve(sig, {1.f, 1.f, 1.f});
+    auto f3 = oa::dsp::apply_fir(sig, {1.f, 1.f, 1.f});
+    CHECK(c3.ok() && f3.ok());
+    double d3 = 0.0;
+    for (int i = 0; i < 1000; ++i) {
+      d3 = std::max(d3, static_cast<double>(std::fabs(c3->data()[i] - f3->data()[i])));
+    }
+    CHECK(d3 < 1e-3);
+  }
+
+  // istft round-trip: x -> stft_complex -> istft ≈ x.
+  {
+    oa::dsp::StftOptions copt;
+    auto cs = oa::dsp::stft_complex(buf, copt);
+    CHECK(cs.ok());
+    auto back = oa::dsp::istft(*cs);
+    CHECK(back.ok());
+    CHECK(back->num_frames() == buf.num_frames());
+    double maxd = 0.0;
+    for (int i = 1024; i < buf.num_frames() - 1024; ++i) {
+      maxd = std::max(maxd, static_cast<double>(std::fabs(back->data()[i] - buf.data()[i])));
+    }
+    CHECK(maxd <= 2e-3);
+
+    oa::dsp::StftOptions nopt;
+    nopt.center = false;
+    nopt.win_length = 400;
+    nopt.window = oa::dsp::WindowType::Hamming;
+    nopt.hop_length = 256;
+    auto cs2 = oa::dsp::stft_complex(buf, nopt);
+    CHECK(cs2.ok());
+    auto back2 = oa::dsp::istft(*cs2);
+    CHECK(back2.ok());
+    CHECK(back2->num_frames() == (cs2->n_frames - 1) * 256 + 400);
+    double maxd2 = 0.0;
+    const int len2 = back2->num_frames();
+    for (int i = 512; i < len2 - 512; ++i) {
+      maxd2 = std::max(maxd2, static_cast<double>(std::fabs(back2->data()[i] - buf.data()[i])));
+    }
+    CHECK(maxd2 <= 2e-3);
   }
 
   if (g_failures) {

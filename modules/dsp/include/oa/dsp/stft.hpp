@@ -20,6 +20,37 @@ struct StftOptions {
 /// Magnitude STFT for mono (or mixes down to mono). Output bins = n_fft/2+1.
 StatusOr<Spectrogram> stft(const AudioBuffer& input, const StftOptions& opt = {});
 
+/// Complex-valued STFT: keeps phase so the transform is invertible via
+/// istft(). Same framing/mono-mixdown conventions as stft().
+struct ComplexSpectrogram {
+  std::vector<float> re;  // [n_frames, n_bins] row-major
+  std::vector<float> im;  // [n_frames, n_bins] row-major
+  int n_frames = 0;
+  int n_bins = 0;
+  AudioFormat source_format{};
+  int hop_length = 0;
+  int n_fft = 0;
+  int win_length = 0;  // 0 => n_fft
+  WindowType window = WindowType::Hann;
+  bool center = true;
+
+  float& re_at(int frame, int bin) { return re[static_cast<std::size_t>(frame) * n_bins + bin]; }
+  float re_at(int frame, int bin) const {
+    return re[static_cast<std::size_t>(frame) * n_bins + bin];
+  }
+  float& im_at(int frame, int bin) { return im[static_cast<std::size_t>(frame) * n_bins + bin]; }
+  float im_at(int frame, int bin) const {
+    return im[static_cast<std::size_t>(frame) * n_bins + bin];
+  }
+};
+
+StatusOr<ComplexSpectrogram> stft_complex(const AudioBuffer& input, const StftOptions& opt = {});
+
+/// Overlap-add inverse of stft_complex(): synthesizes a mono signal of
+/// (n_frames-1)*hop + win_length samples (center padding trimmed when
+/// center=true). Serial by design — adjacent frames share OLA taps.
+StatusOr<AudioBuffer> istft(const ComplexSpectrogram& spec);
+
 /// Incremental STFT: push arbitrary-size mono chunks and receive frames as
 /// soon as their window is fully available; flush() applies the same tail
 /// padding as batch stft(), so emitted frames match the batch output exactly.

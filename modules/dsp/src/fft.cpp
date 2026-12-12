@@ -210,6 +210,44 @@ void RealFft::inverse_power(const double* power, double* time_out) {
   }
 }
 
+void RealFft::inverse(const double* xre, const double* xim, double* time_out) {
+  // Recover the half-length spectrum Z[0..m-1] from the full-spectrum bins
+  // X[0..m] by solving, per k,
+  //   (1-iW) * Z[k]      + (1+iW) * conj(Z[m-k]) =  2*X[k]
+  //   (1+iW) * Z[k]      + (1-iW) * conj(Z[m-k]) =  2*conj(X[m-k])
+  // with W = e^{-2*pi*i*k/n}; det = (1-iW)^2 - (1+iW)^2 = -4iW (never 0).
+  for (int k = 0; k < m_; ++k) {
+    const std::size_t kk = static_cast<std::size_t>(k);
+    const std::size_t km = static_cast<std::size_t>(m_ - k);
+    const double wr = unpack_cos_[kk], wi = -unpack_sin_[kk];  // W
+    const double Ar = 1.0 + wi, Ai = -wr;                      // A = 1 - iW
+    const double Br = 1.0 - wi, Bi = wr;                       // B = 1 + iW
+    const double xr = xre[kk], xi = xim[kk];
+    const double yr = xre[km], yi = xim[km];
+    const double cyr = yr, cyi = -yi;  // conj(X[m-k])
+
+    const double xar = xr * Ar - xi * Ai, xai = xr * Ai + xi * Ar;
+    const double ybr = cyr * Br - cyi * Bi, ybi = cyr * Bi + cyi * Br;
+    const double nr = 2.0 * (xar - ybr), ni = 2.0 * (xai - ybi);
+    const double dr = Ar * Ar - Ai * Ai - (Br * Br - Bi * Bi);
+    const double di = 2.0 * (Ar * Ai) - 2.0 * (Br * Bi);
+    const double d2 = dr * dr + di * di;
+    re_[kk] = (nr * dr + ni * di) / d2;
+    im_[kk] = (ni * dr - nr * di) / d2;
+  }
+
+  // Inverse m-point complex FFT of Z: conjugate, forward FFT, conjugate, /m.
+  for (int i = 0; i < m_; ++i) {
+    im_[static_cast<std::size_t>(i)] = -im_[static_cast<std::size_t>(i)];
+  }
+  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_);
+  const double inv_m = 1.0 / static_cast<double>(m_);
+  for (int i = 0; i < m_; ++i) {
+    time_out[2 * i] = re_[static_cast<std::size_t>(i)] * inv_m;
+    time_out[2 * i + 1] = -im_[static_cast<std::size_t>(i)] * inv_m;
+  }
+}
+
 }  // namespace internal
 
 void real_autocorrelation(const float* x, int n, int max_lag, double* c_out) {
