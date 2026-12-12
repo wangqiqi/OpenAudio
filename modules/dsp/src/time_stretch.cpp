@@ -146,10 +146,13 @@ StatusOr<AudioBuffer> time_stretch(const AudioBuffer& input, double rate,
     const long natural = p + hop;
     const double target = static_cast<double>(k + 1) * rate * hop;
     // Slow-down keeps attacks where they naturally fall: the search would
-    // otherwise trade a transient's position for smoother pitch. (Speed-up
-    // already tiles analysis windows with less than a frame of overlap, so
-    // there is no better continuation to snap to; see ROADMAP.)
-    if (rate <= 1.0 && rate >= 0.5 && has_transient(input, natural, hop)) {
+    // otherwise trade a transient's position for smoother pitch — and at
+    // slow rates it re-covers the same transient region, duplicating the
+    // attack (SPRINT-01: 0.25x repetition). The lock therefore covers the
+    // whole slow-down side, not just 0.5-1x. (Speed-up already tiles
+    // analysis windows with less than a frame of overlap, so there is no
+    // better continuation to snap to; see ROADMAP.)
+    if (rate < 1.0 && has_transient(input, natural, hop)) {
       p = natural;
       continue;
     }
@@ -184,7 +187,12 @@ StatusOr<AudioBuffer> time_stretch(const AudioBuffer& input, double rate,
         }
       }
     }
-    p = best;
+    // Monotonicity: the analysis position never retreats. Re-covering an
+    // already-played region is what duplicates attacks at slow rates
+    // (SPRINT-01): the transient lock may run `p` a full hop ahead of the
+    // slow-moving target; the search then stalls (advances by one sample)
+    // until it catches back up instead of rewinding into the transient.
+    p = std::max(best, p + 1);
   }
 
   for (std::size_t i = 0; i < static_cast<std::size_t>(n_out); ++i) {
