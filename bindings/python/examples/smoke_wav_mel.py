@@ -128,6 +128,23 @@ def main() -> int:
     print(f"dsp: tone lowpass rms {rms(kept):.3f}->{rms(muted):.4f}, stretch {half.num_frames} fr, "
           f"multichannel {len(specs)} ch -> {rebuilt.num_frames} fr")
 
+    # features breadth: mfcc, descriptors, dB round trip, CMVN.
+    coef = oa.mfcc(audio, n_mfcc=20)
+    assert coef.n_bins == 20 and coef.n_frames > 0
+    mag = oa.stft(audio)
+    cent = oa.spectral_centroid(mag)
+    assert len(cent) == mag.n_frames and 100.0 < cent[len(cent) // 2] < 8000.0
+    db = oa.power_to_db(mag)
+    back = oa.db_to_power(db)
+    assert back.n_bins == mag.n_bins
+    norm = oa.cmvn(coef)
+    # CMVN zeroes the mean of every bin over the WHOLE track; the mean over
+    # a prefix (the first frames) need not be anywhere near zero.
+    mean = sum(norm.data[i] for i in range(0, norm.n_frames * norm.n_bins, norm.n_bins)) / norm.n_frames
+    assert abs(mean) < 1e-4, mean
+    print(f"features: mfcc {coef.n_frames}x{coef.n_bins}, centroid "
+          f"{cent[len(cent) // 2]:.0f} Hz, cmvn mean {mean:.1e}")
+
     # WAV write via create_audio + data(); the written tone must read back.
     tone = oa.create_audio(16000, 1, 16000)
     tone_data = tone.data()

@@ -446,6 +446,141 @@ int main(void) {
     CHECK(oa_get_num_threads() == 1);
   }
 
+  /* features breadth: mel extended options, MFCC, descriptors, delta,
+   * fbank, dB round trip, CMVN. */
+  {
+    const int sr = 16000;
+    oa_audio* ftone = oa_audio_create(sr, 1, sr / 2);
+    CHECK(ftone != NULL);
+    float* td = oa_audio_data(ftone);
+    for (int i = 0; i < sr / 2; ++i) {
+      td[i] = 0.4f * sinf(2.f * 3.14159265f * 440.f * (float)i / sr);
+    }
+
+    /* Mel extended options: no center padding shifts the frame count. */
+    oa_mel_options mopt;
+    oa_mel_options_default(&mopt);
+    oa_mel mel;
+    memset(&mel, 0, sizeof(mel));
+    st = oa_mel_spectrogram(ftone, &mopt, &mel);
+    CHECK(oa_status_ok(&st));
+    CHECK(mel.n_frames > 0);
+    const int centered_frames = mel.n_frames;
+    oa_mel_free(&mel);
+    mopt.center = 0;
+    st = oa_mel_spectrogram(ftone, &mopt, &mel);
+    CHECK(oa_status_ok(&st));
+    CHECK(mel.n_frames == 1 + (sr / 2 - mopt.n_fft) / mopt.hop_length);
+    CHECK(mel.n_frames < centered_frames); /* no padding, fewer frames */
+    oa_mel_free(&mel);
+
+    /* MFCC: n_bins == n_mfcc, finite values. */
+    oa_mfcc_options fopt;
+    oa_mfcc_options_default(&fopt);
+    fopt.n_mfcc = 20;
+    oa_spectrogram mfcc;
+    memset(&mfcc, 0, sizeof(mfcc));
+    st = oa_mfcc(ftone, &fopt, &mfcc);
+    CHECK(oa_status_ok(&st));
+    CHECK(mfcc.data != NULL && mfcc.n_frames > 0 && mfcc.n_bins == 20);
+    float mfcc_peak = 0.f;
+    for (int i = 0; i < mfcc.n_frames * mfcc.n_bins; ++i) {
+      mfcc_peak = fmaxf(mfcc_peak, fabsf(mfcc.data[i]));
+    }
+    CHECK(mfcc_peak > 0.f && mfcc_peak < 1e6f);
+
+    /* Descriptors on the tone: centroid near 440 Hz, finite everything. */
+    oa_stft_options sopt;
+    oa_stft_options_default(&sopt);
+    oa_spectrogram mag;
+    memset(&mag, 0, sizeof(mag));
+    st = oa_stft(ftone, &sopt, &mag);
+    CHECK(oa_status_ok(&st));
+    float* cent = NULL;
+    int ncent = 0;
+    st = oa_spectral_centroid(&mag, &cent, &ncent);
+    CHECK(oa_status_ok(&st));
+    CHECK(ncent == mag.n_frames && cent != NULL);
+    double csum = 0.0;
+    for (int i = 0; i < ncent; ++i) {
+      csum += cent[i];
+    }
+    const double cmean = csum / ncent;
+    CHECK(cmean > 300.0 && cmean < 600.0); /* the 440 Hz carrier */
+    oa_free(cent);
+    float* band = NULL;
+    int nband = 0;
+    st = oa_spectral_bandwidth(&mag, &band, &nband);
+    CHECK(oa_status_ok(&st) && nband == mag.n_frames && band != NULL);
+    oa_free(band);
+    float* roll = NULL;
+    int nroll = 0;
+    st = oa_spectral_rolloff(&mag, 0.9f, &roll, &nroll);
+    CHECK(oa_status_ok(&st) && nroll == mag.n_frames && roll != NULL);
+    oa_free(roll);
+    float* flat = NULL;
+    int nflat = 0;
+    st = oa_spectral_flatness(&mag, &flat, &nflat);
+    CHECK(oa_status_ok(&st) && nflat == mag.n_frames && flat != NULL);
+    oa_free(flat);
+    float* flux = NULL;
+    int nflux = 0;
+    st = oa_spectral_flux(&mag, &flux, &nflux);
+    CHECK(oa_status_ok(&st) && nflux == mag.n_frames);
+    CHECK(flux[0] == 0.0f); /* first frame has no previous */
+    oa_free(flux);
+    st = oa_spectral_rolloff(&mag, 0.0f, &roll, &nroll);
+    CHECK(!oa_status_ok(&st)); /* percent out of range rejected */
+
+    /* delta: same shape as the input. */
+    oa_spectrogram d;
+    memset(&d, 0, sizeof(d));
+    st = oa_delta(&mfcc, 2, &d);
+    CHECK(oa_status_ok(&st));
+    CHECK(d.n_frames == mfcc.n_frames && d.n_bins == mfcc.n_bins);
+    oa_spectrogram_free(&d);
+
+    /* fbank: requested filter count comes back as n_bins. */
+    oa_spectrogram fb;
+    memset(&fb, 0, sizeof(fb));
+    st = oa_fbank_from_spectrogram(&mag, 30, 80.f, 4000.f, &fb);
+    CHECK(oa_status_ok(&st));
+    CHECK(fb.n_bins == 30 && fb.n_frames == mag.n_frames);
+    oa_spectrogram_free(&fb);
+
+    /* dB round trip: shapes preserved, both directions produce values. */
+    oa_spectrogram db;
+    memset(&db, 0, sizeof(db));
+    st = oa_power_to_db(&mag, 1e-10f, 80.f, &db);
+    CHECK(oa_status_ok(&st) && db.data != NULL);
+    oa_spectrogram back;
+    memset(&back, 0, sizeof(back));
+    st = oa_db_to_power(&db, &back);
+    CHECK(oa_status_ok(&st) && back.data != NULL);
+    CHECK(back.n_bins == mag.n_bins && back.n_frames == mag.n_frames);
+    oa_spectrogram_free(&db);
+    oa_spectrogram_free(&back);
+
+    /* CMVN: per-bin means drop near zero. */
+    oa_spectrogram norm;
+    memset(&norm, 0, sizeof(norm));
+    st = oa_cmvn(&mfcc, 1, &norm);
+    CHECK(oa_status_ok(&st) && norm.data != NULL);
+    {
+      double mean = 0.0;
+      const int n = norm.n_frames * norm.n_bins;
+      for (int i = 0; i < n; ++i) {
+        mean += norm.data[i];
+      }
+      CHECK(fabs(mean) / n < 1e-3);
+    }
+    oa_spectrogram_free(&norm);
+
+    oa_spectrogram_free(&mfcc);
+    oa_spectrogram_free(&mag);
+    oa_audio_destroy(ftone);
+  }
+
   /* Analysis breadth: spectral VAD + segments, blind SNR, non-silence
    * spans, onsets — driven on a click train in silence so the expected
    * answers are known by construction. */

@@ -25,12 +25,25 @@ class _OaAudioInfo(ctypes.Structure):
 
 
 class _OaMelOptions(ctypes.Structure):
+    # Append-only ABI: the tail fields were added later; oa_mel_options_default
+    # fills them, a zeroed struct means n_fft-sized Hann windows, no center
+    # padding, full band, power off.
     _fields_ = [
         ("n_fft", ctypes.c_int),
         ("hop_length", ctypes.c_int),
         ("n_mels", ctypes.c_int),
         ("log_mel", ctypes.c_int),
+        ("win_length", ctypes.c_int),
+        ("window", ctypes.c_int),
+        ("center", ctypes.c_int),
+        ("fmin", ctypes.c_float),
+        ("fmax", ctypes.c_float),
+        ("power", ctypes.c_int),
     ]
+
+
+class _OaMfccOptions(ctypes.Structure):
+    _fields_ = [("mel", _OaMelOptions), ("n_mfcc", ctypes.c_int)]
 
 
 class _OaMel(ctypes.Structure):
@@ -543,6 +556,42 @@ def _bind(lib: ctypes.CDLL) -> None:
 
     lib.oa_write_wav_bits.restype = _OaStatus
     lib.oa_write_wav_bits.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int]
+
+    # features breadth: MFCC, descriptors, delta, fbank, dB, CMVN.
+    lib.oa_mfcc_options_default.restype = None
+    lib.oa_mfcc_options_default.argtypes = [ctypes.POINTER(_OaMfccOptions)]
+    lib.oa_mfcc.restype = _OaStatus
+    lib.oa_mfcc.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(_OaMfccOptions), ctypes.POINTER(_OaSpectrogram)]
+
+    for _d in ("oa_spectral_centroid", "oa_spectral_bandwidth", "oa_spectral_flatness",
+               "oa_spectral_flux"):
+        getattr(lib, _d).restype = _OaStatus
+        getattr(lib, _d).argtypes = [
+            ctypes.POINTER(_OaSpectrogram), ctypes.POINTER(ctypes.POINTER(ctypes.c_float)),
+            ctypes.POINTER(ctypes.c_int)]
+    lib.oa_spectral_rolloff.restype = _OaStatus
+    lib.oa_spectral_rolloff.argtypes = [
+        ctypes.POINTER(_OaSpectrogram), ctypes.c_float,
+        ctypes.POINTER(ctypes.POINTER(ctypes.c_float)), ctypes.POINTER(ctypes.c_int)]
+
+    lib.oa_delta.restype = _OaStatus
+    lib.oa_delta.argtypes = [
+        ctypes.POINTER(_OaSpectrogram), ctypes.c_int, ctypes.POINTER(_OaSpectrogram)]
+    lib.oa_fbank_from_spectrogram.restype = _OaStatus
+    lib.oa_fbank_from_spectrogram.argtypes = [
+        ctypes.POINTER(_OaSpectrogram), ctypes.c_int, ctypes.c_float, ctypes.c_float,
+        ctypes.POINTER(_OaSpectrogram)]
+    lib.oa_power_to_db.restype = _OaStatus
+    lib.oa_power_to_db.argtypes = [
+        ctypes.POINTER(_OaSpectrogram), ctypes.c_float, ctypes.c_float,
+        ctypes.POINTER(_OaSpectrogram)]
+    lib.oa_db_to_power.restype = _OaStatus
+    lib.oa_db_to_power.argtypes = [
+        ctypes.POINTER(_OaSpectrogram), ctypes.POINTER(_OaSpectrogram)]
+    lib.oa_cmvn.restype = _OaStatus
+    lib.oa_cmvn.argtypes = [
+        ctypes.POINTER(_OaSpectrogram), ctypes.c_int, ctypes.POINTER(_OaSpectrogram)]
 
 
 def _check(st: _OaStatus) -> None:
@@ -1608,3 +1657,176 @@ def write_wav_bits(path: str | os.PathLike[str], audio: Audio, bits: int) -> Non
     """Write WAV at an explicit width: 16 / 24 (PCM) or 32 (float)."""
     lib = load_library()
     _check(lib.oa_write_wav_bits(str(path).encode("utf-8"), audio._ptr, int(bits)))
+
+
+# --- features breadth: mfcc / descriptors / frontend --------------------------
+
+
+def mfcc(
+    audio: Audio,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    n_mels: int = 80,
+    n_mfcc: int = 13,
+    win_length: int = 0,
+    window: int = OA_WINDOW_HANN,
+    center: bool = True,
+    fmin: float = 0.0,
+    fmax: float = 0.0,
+    power: bool = True,
+) -> Spectrogram:
+    """MFCC: mel -> log -> DCT; n_bins of the result is n_mfcc."""
+    lib = load_library()
+    opt = _OaMfccOptions()
+    lib.oa_mfcc_options_default(ctypes.byref(opt))
+    opt.mel.n_fft = n_fft
+    opt.mel.hop_length = hop_length
+    opt.mel.n_mels = n_mels
+    opt.mel.log_mel = 1
+    opt.mel.win_length = win_length
+    opt.mel.window = window
+    opt.mel.center = 1 if center else 0
+    opt.mel.fmin = fmin
+    opt.mel.fmax = fmax
+    opt.mel.power = 1 if power else 0
+    opt.n_mfcc = n_mfcc
+    spec = _OaSpectrogram()
+    _check(lib.oa_mfcc(audio._ptr, ctypes.byref(opt), ctypes.byref(spec)))
+    return _spectrogram_from_c(spec, copy=True)
+
+
+def _descriptor(spec: Spectrogram, name: str, *args) -> List[float]:
+    lib = load_library()
+    c = _OaSpectrogram()
+    n = spec.n_frames * spec.n_bins
+    arr = (ctypes.c_float * n)(*spec.data) if n else None
+    c.data = ctypes.cast(arr, ctypes.POINTER(ctypes.c_float))
+    c.n_frames = spec.n_frames
+    c.n_bins = spec.n_bins
+    c.hop_length = spec.hop_length
+    c.n_fft = spec.n_fft
+    c.sample_rate = spec.sample_rate
+    out = ctypes.POINTER(ctypes.c_float)()
+    count = ctypes.c_int(0)
+    fn = getattr(lib, name)
+    _check(fn(ctypes.byref(c), *args, ctypes.byref(out), ctypes.byref(count)))
+    try:
+        return _take_floats(out, count.value)
+    finally:
+        if out:
+            lib.oa_free(out)
+
+
+def spectral_centroid(spec: Spectrogram) -> List[float]:
+    """Per-frame centroid in Hz."""
+    return _descriptor(spec, "oa_spectral_centroid")
+
+
+def spectral_bandwidth(spec: Spectrogram) -> List[float]:
+    """Per-frame bandwidth in Hz (pinned at the centroid)."""
+    return _descriptor(spec, "oa_spectral_bandwidth")
+
+
+def spectral_rolloff(spec: Spectrogram, percent: float = 0.85) -> List[float]:
+    """Per-frame rolloff frequency at `percent` of the energy."""
+    return _descriptor(spec, "oa_spectral_rolloff", ctypes.c_float(percent))
+
+
+def spectral_flatness(spec: Spectrogram) -> List[float]:
+    """Per-frame geometric/arithmetic mean ratio (0..1)."""
+    return _descriptor(spec, "oa_spectral_flatness")
+
+
+def spectral_flux(spec: Spectrogram) -> List[float]:
+    """Per-frame positive spectral flux (first frame 0)."""
+    return _descriptor(spec, "oa_spectral_flux")
+
+
+def delta(feats: Spectrogram, width: int = 2) -> Spectrogram:
+    """First differences along time, ±width frames."""
+    lib = load_library()
+    c = _OaSpectrogram()
+    n = feats.n_frames * feats.n_bins
+    arr = (ctypes.c_float * n)(*feats.data) if n else None
+    c.data = ctypes.cast(arr, ctypes.POINTER(ctypes.c_float))
+    c.n_frames = feats.n_frames
+    c.n_bins = feats.n_bins
+    c.hop_length = feats.hop_length
+    c.n_fft = feats.n_fft
+    c.sample_rate = feats.sample_rate
+    out = _OaSpectrogram()
+    _check(lib.oa_delta(ctypes.byref(c), int(width), ctypes.byref(out)))
+    return _spectrogram_from_c(out, copy=True)
+
+
+def fbank_from_spectrogram(
+    spec: Spectrogram, n_filters: int, fmin: float = 0.0, fmax: float = 0.0
+) -> Spectrogram:
+    """Linear triangular filterbank over the bins (the non-mel sibling)."""
+    lib = load_library()
+    c = _OaSpectrogram()
+    n = spec.n_frames * spec.n_bins
+    arr = (ctypes.c_float * n)(*spec.data) if n else None
+    c.data = ctypes.cast(arr, ctypes.POINTER(ctypes.c_float))
+    c.n_frames = spec.n_frames
+    c.n_bins = spec.n_bins
+    c.hop_length = spec.hop_length
+    c.n_fft = spec.n_fft
+    c.sample_rate = spec.sample_rate
+    out = _OaSpectrogram()
+    _check(lib.oa_fbank_from_spectrogram(
+        ctypes.byref(c), int(n_filters), float(fmin), float(fmax), ctypes.byref(out)))
+    return _spectrogram_from_c(out, copy=True)
+
+
+def power_to_db(spec: Spectrogram, amin: float = 1e-10, top_db: float = 80.0) -> Spectrogram:
+    """10*log10(max(v, amin)) referenced to the map max, clamped to top_db."""
+    lib = load_library()
+    c = _OaSpectrogram()
+    n = spec.n_frames * spec.n_bins
+    arr = (ctypes.c_float * n)(*spec.data) if n else None
+    c.data = ctypes.cast(arr, ctypes.POINTER(ctypes.c_float))
+    c.n_frames = spec.n_frames
+    c.n_bins = spec.n_bins
+    c.hop_length = spec.hop_length
+    c.n_fft = spec.n_fft
+    c.sample_rate = spec.sample_rate
+    out = _OaSpectrogram()
+    _check(lib.oa_power_to_db(
+        ctypes.byref(c), float(amin), float(top_db), ctypes.byref(out)))
+    return _spectrogram_from_c(out, copy=True)
+
+
+def db_to_power(spec: Spectrogram) -> Spectrogram:
+    """10^(db/10)."""
+    lib = load_library()
+    c = _OaSpectrogram()
+    n = spec.n_frames * spec.n_bins
+    arr = (ctypes.c_float * n)(*spec.data) if n else None
+    c.data = ctypes.cast(arr, ctypes.POINTER(ctypes.c_float))
+    c.n_frames = spec.n_frames
+    c.n_bins = spec.n_bins
+    c.hop_length = spec.hop_length
+    c.n_fft = spec.n_fft
+    c.sample_rate = spec.sample_rate
+    out = _OaSpectrogram()
+    _check(lib.oa_db_to_power(ctypes.byref(c), ctypes.byref(out)))
+    return _spectrogram_from_c(out, copy=True)
+
+
+def cmvn(feats: Spectrogram, variance_normalize: bool = True) -> Spectrogram:
+    """Per-bin mean/variance normalization over time."""
+    lib = load_library()
+    c = _OaSpectrogram()
+    n = feats.n_frames * feats.n_bins
+    arr = (ctypes.c_float * n)(*feats.data) if n else None
+    c.data = ctypes.cast(arr, ctypes.POINTER(ctypes.c_float))
+    c.n_frames = feats.n_frames
+    c.n_bins = feats.n_bins
+    c.hop_length = feats.hop_length
+    c.n_fft = feats.n_fft
+    c.sample_rate = feats.sample_rate
+    out = _OaSpectrogram()
+    _check(lib.oa_cmvn(ctypes.byref(c), 1 if variance_normalize else 0, ctypes.byref(out)))
+    return _spectrogram_from_c(out, copy=True)
