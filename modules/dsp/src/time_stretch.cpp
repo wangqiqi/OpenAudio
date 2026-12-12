@@ -149,9 +149,8 @@ StatusOr<AudioBuffer> time_stretch(const AudioBuffer& input, double rate,
     // otherwise trade a transient's position for smoother pitch — and at
     // slow rates it re-covers the same transient region, duplicating the
     // attack (SPRINT-01: 0.25x repetition). The lock therefore covers the
-    // whole slow-down side, not just 0.5-1x. (Speed-up already tiles
-    // analysis windows with less than a frame of overlap, so there is no
-    // better continuation to snap to; see ROADMAP.)
+    // whole slow-down side, not just 0.5-1x. (Speed-up protects attacks
+    // with transient-aware window switching below instead.)
     if (rate < 1.0 && has_transient(input, natural, hop)) {
       p = natural;
       continue;
@@ -184,6 +183,38 @@ StatusOr<AudioBuffer> time_stretch(const AudioBuffer& input, double rate,
         if (scores[static_cast<std::size_t>(j)] > best_score) {
           best_score = scores[static_cast<std::size_t>(j)];
           best = lo + j;
+        }
+      }
+    }
+    // Transient-aware window switching (speed-up side, SPRINT-01): here the
+    // analysis windows tile with little or no overlap, so an attack landing
+    // near a window edge is attenuated by the Hann taper — or lost outright
+    // where the taper reaches zero. Slide the chosen window by whole hops
+    // (within the search range) until the next attack sits in the middle of
+    // the window, where the weight is maximal.
+    if (rate > 1.0) {
+      long attack = -1;
+      const long scan_to = std::min<long>(std::lround(target) + tolerance + frame, n);
+      for (long s = std::max(p + 1, best - hop + 1); s < scan_to && attack < 0; ++s) {
+        if (has_transient(input, s, hop)) {
+          // A short attack makes the detector fire as the window first
+          // catches it, so the attack itself sits near the end of
+          // [s, s + hop).
+          const long est = s + hop;
+          if (est >= best && est < best + frame) {
+            attack = est;
+          }
+        }
+      }
+      if (attack >= 0) {
+        long off = attack - best;  // attack offset inside the window
+        while (off < frame / 3 && best - hop >= p + 1) {
+          best -= hop;
+          off += hop;
+        }
+        while (off > 2 * frame / 3 && best + hop <= hi) {
+          best += hop;
+          off -= hop;
         }
       }
     }
