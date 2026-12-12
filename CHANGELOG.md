@@ -4,6 +4,33 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+
+First stable release: the public API is frozen for 1.x. No library code
+changed between 0.9.0 and this tag — 0.9.0 carried the last of the
+pre-freeze work; 1.0.0 is the commitment.
+
+### Stability
+
+- The C++ public API under `modules/*/include/oa/**` follows semver from
+  here: additive within 1.x, breaking changes only at 2.0.
+- The C ABI is version 1 — `OA_CAPI_ABI_VERSION`, `OA_CAPI_ABI_AT_LEAST(n)`
+  and `oa_abi_version()` — and grows append-only through the options
+  structs.
+- The semantics downstreams rely on (errors, units, sample-rate/channel
+  propagation, framing, determinism, naming, header hygiene) are collected
+  in `docs/api-conventions.md`.
+
+### Packaging & CI
+
+- `examples/consumer` pins the `FetchContent` / `find_package` consumption
+  flow end to end.
+- `packaging/vcpkg` and `packaging/homebrew` now target the `v1.0.0`
+  archive; the REF/SHA512/sha256 are filled from it and the ports
+  submitted upstream.
+- CI covers Linux (default, `WITH_OPENCV`, ASan+UBSan, benchmark) plus
+  macOS and Windows build-test jobs.
+
 ## [0.9.0] - 2026-12-12
 
 ### Added

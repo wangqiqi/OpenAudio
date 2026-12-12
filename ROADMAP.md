@@ -5,11 +5,11 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v0.9.0 released** (with `v0.8.0` published
-alongside it) — the v0.8 and v0.9 themes (performance, streaming,
-primitives, runtime ergonomics) are fully merged and tagged; see the
-landed list under v0.8 and the v0.9.0 CHANGELOG section. Next stop:
-v1.0 (API freeze) — the pre-freeze work is done, the bump awaits a go.
+Status reference point: **v1.0.0 released** — the API freeze is cut. The
+v0.8 and v0.9 themes (performance, streaming, primitives, runtime
+ergonomics) and the v1.0 pre-freeze work are all merged and tagged; see
+the landed lists below and the 1.0.0 CHANGELOG section. Next stop: v1.x —
+exploration, pulled forward opportunistically (see the v1.x section).
 
 ---
 
@@ -83,10 +83,11 @@ All v0.9 items are merged; the list above carries the details. The one
 leftover (ctypes coverage of the new handles) has since landed — see the
 bindings note under v1.x.
 
-## v1.0 — API freeze (stability release)
+## v1.0 — API freeze (released as v1.0.0)
 
-Theme: make downstreams able to commit. All five items are in place;
-the release itself (bump, tag, notes) awaits a go.
+Theme: make downstreams able to commit. All five items are in place and
+the tag is cut; the remaining follow-up is filling the vcpkg/Homebrew
+checksums from the release archive and submitting the ports upstream.
 
 - ~~Full public-API audit~~ **Done**: `docs/api-conventions.md` collects
   the semantics (errors, units, sample-rate/channel propagation, framing,
@@ -98,8 +99,8 @@ the release itself (bump, tag, notes) awaits a go.
 - ~~Packaging~~: `examples/consumer` verifies the `FetchContent` /
   `find_package` flow end to end (and flushed out the CMAKE_SOURCE_DIR
   anchoring that broke subproject consumption — fixed); vcpkg and Homebrew
-  templates under `packaging/` wait for the release tarball to fill
-  REF/sha256 and be submitted upstream.
+  templates under `packaging/` target the v1.0.0 archive; REF/sha256 are
+  filled from it and the ports submitted upstream.
 - ~~`capi` ABI versioning~~ **Done**: `OA_CAPI_ABI_VERSION` (currently 1),
   `OA_CAPI_ABI_AT_LEAST(n)`, `oa_abi_version()` at runtime; append-only
   contract documented in the status header and docs/capi.md.
