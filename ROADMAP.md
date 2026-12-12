@@ -111,7 +111,9 @@ checksums from the release archive and submitting the ports upstream.
 ## v1.x — Exploration (not committed)
 
 Grouped by theme; nothing here is scheduled. Small items may be pulled
-forward opportunistically.
+forward opportunistically. **Cleared as of v1.1.0** — every item below
+has landed or resolved itself; the section awaits re-triage for the next
+exploration round.
 
 **C API surface**
 

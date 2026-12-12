@@ -4,6 +4,14 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
+Performance release: completes the runtime-dispatched AVX2 sweep started
+in 1.0.1 — real-FFT butterflies and mel apply join FIR and the FFT
+magnitude loop, all behind the same `OA_DISABLE_SIMD=1` scalar fallback.
+No public API signature changed. The ACF inverse kernels were measured
+neutral and stay scalar (measured losers stay — see entry).
+
 ### Performance
 
 - **dsp / features**: the SIMD sweep is complete — the last three scalar
