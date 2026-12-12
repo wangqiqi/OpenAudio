@@ -7,6 +7,7 @@ configure_file(
 oa_add_module(core
   SOURCES
     src/audio_buffer.cpp
+    src/parallel.cpp
 )
 
 # Generated oa/core/version.hpp lives in the build tree.
