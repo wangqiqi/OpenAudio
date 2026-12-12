@@ -74,21 +74,22 @@ int main() {
   // Basic sanity checks
   CHECK(!transcript.text.empty());
   
-  // The test audio should contain "This sample voice recording"
-  // (from sample-speech-transcript.txt)
-  // Check for a substring (whisper might not be perfect on first try)
+  // The test audio says "This sample voice recording is used for testing speech
+  // recognition systems." (see samples/testdata/speech/sample-speech-transcript.txt).
+  // With the pinned whisper-tiny bundle greedy decoding is deterministic, so a
+  // missing keyword means the preprocessing/decode pipeline regressed — fail loudly.
   std::string lower_text = transcript.text;
   std::transform(lower_text.begin(), lower_text.end(), lower_text.begin(), ::tolower);
-  
+
   bool found_keyword = lower_text.find("sample") != std::string::npos ||
                        lower_text.find("voice") != std::string::npos ||
                        lower_text.find("recording") != std::string::npos ||
                        lower_text.find("testing") != std::string::npos;
-  
+
   if (!found_keyword) {
-    std::cerr << "test_asr: WARNING: transcript doesn't contain expected keywords" << std::endl;
-    // Don't fail — whisper-tiny might not be perfect, just warn
+    std::cerr << "test_asr: transcript missing expected keywords: " << transcript.text << std::endl;
   }
+  CHECK(found_keyword);
 
   std::cout << "test_asr OK" << std::endl;
   return 0;

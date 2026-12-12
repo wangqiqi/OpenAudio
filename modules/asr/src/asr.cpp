@@ -1,6 +1,6 @@
 #include <oa/asr/asr.hpp>
 #include <oa/dnn/dnn.hpp>
-#include <oa/features/mel.hpp>
+#include <oa/dsp/stft.hpp>
 #include <oa/dsp/resample.hpp>
 #include <oa/dsp/mono.hpp>
 
@@ -8,8 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
-#include <iostream>
-#include <sstream>
+#include <limits>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -134,6 +133,61 @@ std::unordered_map<std::string, int> kLanguageTokens = {
 std::unordered_set<int> kBeginSuppressTokens = {220, 50257};
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Slaney mel filterbank (whisper / HF transformers / librosa "slaney" scale)
+// ─────────────────────────────────────────────────────────────────────────────
+// The in-tree features::mel uses the HTK mel scale. Whisper was trained with the
+// Slaney scale plus area (enorm) normalization, so we build that filterbank here
+// to keep the encoder input in-distribution.
+
+// Moore–Glasberg / Slaney mel scale: linear below 1 kHz, logarithmic above.
+double hzToMelSlaney(double f) {
+  constexpr double kMinLogHz = 1000.0;
+  constexpr double kMinLogMel = 15.0;
+  constexpr double kLogStep = 27.0 / std::log(6.4);
+  if (f < kMinLogHz) return 3.0 * f / 200.0;
+  return kMinLogMel + std::log(f / kMinLogHz) * kLogStep;
+}
+
+double melToHzSlaney(double m) {
+  constexpr double kMinLogHz = 1000.0;
+  constexpr double kMinLogMel = 15.0;
+  constexpr double kLogStep = std::log(6.4) / 27.0;
+  if (m < kMinLogMel) return 200.0 * m / 3.0;
+  return kMinLogHz * std::exp(kLogStep * (m - kMinLogMel));
+}
+
+/// Dense [n_mels][n_bins] Slaney mel filterbank with area (enorm) normalization.
+/// Bin k sits at sample_rate * k / n_fft Hz, matching the STFT bin centers.
+std::vector<float> slaneyMelFilterbank(int n_mels, int n_fft, int sample_rate,
+                                       double fmin, double fmax) {
+  const int n_bins = n_fft / 2 + 1;
+  const double mel_min = hzToMelSlaney(fmin);
+  const double mel_max = hzToMelSlaney(fmax);
+
+  std::vector<double> filter_freqs(static_cast<std::size_t>(n_mels + 2));
+  for (int i = 0; i < n_mels + 2; ++i) {
+    const double mel = mel_min + (mel_max - mel_min) * i / (n_mels + 1);
+    filter_freqs[static_cast<std::size_t>(i)] = melToHzSlaney(mel);
+  }
+
+  std::vector<float> fb(static_cast<std::size_t>(n_mels) * n_bins, 0.0f);
+  for (int m = 0; m < n_mels; ++m) {
+    const double left = filter_freqs[static_cast<std::size_t>(m)];
+    const double center = filter_freqs[static_cast<std::size_t>(m + 1)];
+    const double right = filter_freqs[static_cast<std::size_t>(m + 2)];
+    const double enorm = 2.0 / (right - left);
+    for (int k = 0; k < n_bins; ++k) {
+      const double f = static_cast<double>(sample_rate) * k / n_fft;
+      const double down = (f - left) / (center - left);
+      const double up = (right - f) / (right - center);
+      const double tri = std::max(0.0, std::min(down, up));
+      fb[static_cast<std::size_t>(m) * n_bins + k] = static_cast<float>(tri * enorm);
+    }
+  }
+  return fb;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Audio preprocessing
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -164,50 +218,71 @@ StatusOr<dnn::Tensor> preprocessAudio(const AudioBuffer& audio) {
   AudioBuffer audio_for_mel(kMaxAudioSamples, fmt);
   std::copy(padded.begin(), padded.end(), audio_for_mel.data());
 
-  features::MelOptions mel_opt;
-  mel_opt.n_fft = kNfft;
-  mel_opt.hop_length = kHopLength;
-  mel_opt.win_length = kWinLength;
-  mel_opt.n_mels = kNmel;
-  mel_opt.fmin = 0.0f;
-  mel_opt.fmax = 8000.0f;
-  mel_opt.power = true;
-  mel_opt.log_mel = true;
-  mel_opt.center = true;
+  // Whisper log-mel: magnitude STFT -> Slaney mel filterbank -> log10 ->
+  // dynamic-range clamp against the max -> (x + 4) / 4. This matches
+  // openai-whisper / HF transformers (feature_extraction_whisper.py) so the ONNX
+  // encoder sees in-distribution features. Center padding here is zero (dsp::stft);
+  // whisper uses reflect, but the tail is silence and the head is a single frame,
+  // so the transcript is unaffected (verified against a numpy + ORT reference).
+  dsp::StftOptions stft_opt;
+  stft_opt.n_fft = kNfft;
+  stft_opt.hop_length = kHopLength;
+  stft_opt.win_length = kWinLength;
+  stft_opt.window = dsp::WindowType::Hann;
+  stft_opt.center = true;
+  auto spec = dsp::stft(audio_for_mel, stft_opt);
+  if (!spec.ok()) {
+    return Status::error(StatusCode::InvalidArg, "asr: stft failed: " + spec.status().message());
+  }
+  const auto& mag = spec.value();
+  const int n_frames = mag.n_frames;  // 3001 for a 30 s input
+  const int n_bins = mag.n_bins;      // n_fft / 2 + 1 = 201
 
-  auto mel_result = features::melSpectrogram(audio_for_mel, mel_opt);
-  if (!mel_result.ok()) {
-    return Status::error(StatusCode::InvalidArg, "asr: mel spectrogram failed: " + mel_result.status().message());
+  // Power spectrum (magnitude^2), computed once.
+  std::vector<float> power(static_cast<std::size_t>(n_frames) * n_bins);
+  for (int i = 0; i < n_frames * n_bins; ++i) {
+    const float v = mag.data[static_cast<std::size_t>(i)];
+    power[static_cast<std::size_t>(i)] = v * v;
   }
 
-  const auto& mel = mel_result.value();
-  
-  // DEBUG
-  float mel_min = mel.data.empty() ? 0.0f : mel.data[0];
-  float mel_max = mel_min;
-  double mel_sum = 0.0;
-  for (float v : mel.data) {
-    mel_min = std::min(mel_min, v);
-    mel_max = std::max(mel_max, v);
-    mel_sum += v;
+  // Slaney mel filterbank, [n_mels][n_bins].
+  const std::vector<float> fb = slaneyMelFilterbank(kNmel, kNfft, kSampleRate, 0.0, 8000.0);
+
+  // Log-mel, [n_mels][n_frames], floored at 1e-10 (log10 -> -10).
+  std::vector<float> log_mel(static_cast<std::size_t>(kNmel) * n_frames, 0.0f);
+  for (int t = 0; t < n_frames; ++t) {
+    const float* prow = power.data() + static_cast<std::size_t>(t) * n_bins;
+    for (int m = 0; m < kNmel; ++m) {
+      const float* fbrow = fb.data() + static_cast<std::size_t>(m) * n_bins;
+      double acc = 0.0;
+      for (int k = 0; k < n_bins; ++k) {
+        acc += static_cast<double>(fbrow[k]) * static_cast<double>(prow[k]);
+      }
+      log_mel[static_cast<std::size_t>(m) * n_frames + t] =
+          static_cast<float>(std::log10(std::max(acc, 1e-10)));
+    }
   }
-  std::cerr << "DEBUG mel: shape=[" << mel.n_frames << "," << mel.n_bins << "] "
-            << "min=" << mel_min << " max=" << mel_max 
-            << " mean=" << (mel.data.empty() ? 0.0 : mel_sum / mel.data.size()) << std::endl;
-  
+
+  // Dynamic-range clamp against the max over the frames we keep, then (x+4)/4.
+  // The final STFT frame is dropped (whisper emits L/hop frames, not L/hop+1).
+  const int keep_frames = std::min(n_frames - 1, kMaxTimeFrames);
+  float log_max = -std::numeric_limits<float>::max();
+  for (int t = 0; t < keep_frames; ++t) {
+    for (int m = 0; m < kNmel; ++m) {
+      log_max = std::max(log_max, log_mel[static_cast<std::size_t>(m) * n_frames + t]);
+    }
+  }
+  const float log_floor = log_max - 8.0f;
+
   dnn::Tensor tensor;
   tensor.type = dnn::DataType::Float32;
   tensor.shape = {1, kNmel, kMaxTimeFrames};
-  tensor.data.assign(kNmel * kMaxTimeFrames, 0.0f);
-
-  int frames_to_copy = std::min(mel.n_frames, kMaxTimeFrames);
-  for (int t = 0; t < frames_to_copy; ++t) {
+  tensor.data.assign(static_cast<std::size_t>(kNmel) * kMaxTimeFrames, 0.0f);
+  for (int t = 0; t < keep_frames; ++t) {
     for (int m = 0; m < kNmel; ++m) {
-      int src_idx = t * mel.n_bins + m;
-      int dst_idx = m * kMaxTimeFrames + t;
-      if (src_idx < static_cast<int>(mel.data.size())) {
-        tensor.data[dst_idx] = mel.data[src_idx];
-      }
+      float v = std::max(log_mel[static_cast<std::size_t>(m) * n_frames + t], log_floor);
+      v = (v + 4.0f) / 4.0f;
+      tensor.data[static_cast<std::size_t>(m) * kMaxTimeFrames + t] = v;
     }
   }
 
@@ -250,8 +325,9 @@ StatusOr<std::vector<int>> greedyDecode(dnn::Session& decoder,
     int seq_len = logits.shape.size() >= 2 ? static_cast<int>(logits.shape[1]) : 1;
     const float* last_logits = logits.data.data() + (seq_len - 1) * kVocabSize;
 
-    // Apply token suppression for early steps
-    bool should_suppress = (step < 4);  // Suppress at beginning (first few generated tokens)
+    // Suppress begin_suppress_tokens only at the first generated step (matches
+    // HF generate's begin_suppress_tokens handling).
+    bool should_suppress = (step == 0);
     
     // Find argmax with suppression
     int next_token = -1;
@@ -268,12 +344,6 @@ StatusOr<std::vector<int>> greedyDecode(dnn::Session& decoder,
 
     if (next_token == -1) {
       return Status::error(StatusCode::BackendError, "asr: no valid token after suppression");
-    }
-
-    // DEBUG
-    if (step < 5) {
-      std::cerr << "DEBUG step " << step << ": selected token=" << next_token 
-                << " logit=" << max_val << std::endl;
     }
 
     tokens.push_back(next_token);
@@ -335,11 +405,6 @@ StatusOr<Transcript> transcribe(const AudioBuffer& audio, const Options& options
   }
 
   const auto& encoder_hidden = encoder_outputs.value()[0];
-  
-  // DEBUG
-  std::cerr << "DEBUG encoder output: shape=[";
-  for (auto d : encoder_hidden.shape) std::cerr << d << ",";
-  std::cerr << "] data_size=" << encoder_hidden.data.size() << std::endl;
 
   std::vector<int> prefix = {kStartOfTranscript};
   std::string lang = options.language.empty() ? "en" : options.language;
@@ -363,9 +428,22 @@ StatusOr<Transcript> transcribe(const AudioBuffer& audio, const Options& options
   std::string vocab_path = options.model_path + "/vocab.json";
   std::string merges_path = options.model_path + "/merges.txt";
   
+  // Drop special tokens (decoder prefix + EOS are all >= 50257); keep BPE content
+  // only, then trim the leading/trailing whitespace whisper leaves behind.
+  std::vector<int> content;
+  content.reserve(tokens.size());
+  for (int t : tokens) {
+    if (t < kEndOfText) content.push_back(t);
+  }
+
   Transcript result;
   if (tokenizer.load(vocab_path, merges_path)) {
-    result.text = tokenizer.decode_tokens(tokens);
+    result.text = tokenizer.decode_tokens(content);
+    auto is_ws = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+    std::size_t b = 0, e = result.text.size();
+    while (b < e && is_ws(result.text[b])) ++b;
+    while (e > b && is_ws(result.text[e - 1])) --e;
+    result.text = result.text.substr(b, e - b);
   } else {
     result.text = "decoded " + std::to_string(tokens.size()) + " tokens";
   }
