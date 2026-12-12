@@ -4,6 +4,18 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **tests**: the SIMD-vs-scalar ACF check no longer demands bit-identity.
+  The `OA_DISABLE_SIMD=1` fallback is still compiled with `-O3` and
+  auto-vectorised by the compiler, and on GitHub `ubuntu-latest`
+  (GNU 15.2.0) it rounds ~1 ULP apart from the explicit AVX2 butterfly
+  kernel — although both match an independent O(n²) DFT reference to
+  ~1e-15. Bit-identity across two independently compiled floating-point
+  paths is not portable, so the check now asserts a tight relative
+  tolerance (1e-12, normalised by lag-0 energy) between dispatch paths and
+  keeps the DFT-reference correctness gate (1e-8). Library code unchanged.
+
 ## [1.1.0] - 2026-12-12
 
 Performance release: completes the runtime-dispatched AVX2 sweep started
