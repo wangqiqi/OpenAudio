@@ -1,5 +1,8 @@
 #include <oa/analysis/analysis.hpp>
 
+#include <oa/dsp/acf.hpp>
+#include <oa/dsp/mono.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -7,21 +10,6 @@
 namespace oa {
 namespace analysis {
 namespace {
-
-std::vector<float> to_mono(const AudioBuffer& input) {
-  const int ch = input.num_channels();
-  const int n = input.num_frames();
-  std::vector<float> mono(static_cast<std::size_t>(n), 0.f);
-  const float* in = input.data();
-  for (int i = 0; i < n; ++i) {
-    float s = 0.f;
-    for (int c = 0; c < ch; ++c) {
-      s += in[i * ch + c];
-    }
-    mono[static_cast<std::size_t>(i)] = s / static_cast<float>(ch);
-  }
-  return mono;
-}
 
 float frame_rms(const float* x, int n) {
   double e = 0.0;
@@ -55,7 +43,7 @@ StatusOr<VadResult> vadEnergy(const AudioBuffer& input, const VadOptions& opt) {
     return Status::error(StatusCode::InvalidArg, "vadEnergy: too short");
   }
 
-  auto mono = to_mono(input);
+  std::vector<float> mono = dsp::mix_to_mono(input);
   const int n_frames = 1 + (n - opt.frame_length) / opt.hop_length;
 
   VadResult out;
@@ -67,10 +55,14 @@ StatusOr<VadResult> vadEnergy(const AudioBuffer& input, const VadOptions& opt) {
   out.zcr.assign(static_cast<std::size_t>(n_frames), 0.f);
 
   float emax = 0.f;
+  oa::parallel_for(0, n_frames, 32, [&](int fb, int fe) {
+    for (int f = fb; f < fe; ++f) {
+      const float* frame = mono.data() + static_cast<std::size_t>(f * opt.hop_length);
+      out.energy[static_cast<std::size_t>(f)] = frame_rms(frame, opt.frame_length);
+      out.zcr[static_cast<std::size_t>(f)] = frame_zcr(frame, opt.frame_length);
+    }
+  });
   for (int f = 0; f < n_frames; ++f) {
-    const float* frame = mono.data() + static_cast<std::size_t>(f * opt.hop_length);
-    out.energy[static_cast<std::size_t>(f)] = frame_rms(frame, opt.frame_length);
-    out.zcr[static_cast<std::size_t>(f)] = frame_zcr(frame, opt.frame_length);
     emax = std::max(emax, out.energy[static_cast<std::size_t>(f)]);
   }
 
@@ -146,7 +138,7 @@ StatusOr<PitchResult> pitchF0(const AudioBuffer& input, const PitchOptions& opt)
     return Status::error(StatusCode::InvalidArg, "pitchF0: lag range empty");
   }
 
-  auto mono = to_mono(input);
+  std::vector<float> mono = dsp::mix_to_mono(input);
   // Remove DC
   double mean = 0.0;
   for (float v : mono) {
@@ -172,73 +164,74 @@ StatusOr<PitchResult> pitchF0(const AudioBuffer& input, const PitchOptions& opt)
                                static_cast<float>(opt.frame_length - 1));
   }
 
-  for (int f = 0; f < n_frames; ++f) {
-    const float* src = mono.data() + static_cast<std::size_t>(f * opt.hop_length);
-    std::vector<float> frame(static_cast<std::size_t>(opt.frame_length));
-    double energy = 0.0;
-    for (int i = 0; i < opt.frame_length; ++i) {
-      frame[static_cast<std::size_t>(i)] = src[i] * window[static_cast<std::size_t>(i)];
-      energy += frame[static_cast<std::size_t>(i)] * frame[static_cast<std::size_t>(i)];
-    }
-    if (energy < 1e-12) {
-      continue;
-    }
+  // Per-frame state lives in thread-local storage so frames can be processed
+  // in parallel; the ACF itself runs on dsp's zero-padded FFT via
+  // real_autocorrelation (exact, no circular wraparound by construction).
+  const int frame_len = opt.frame_length;
+  oa::parallel_for(0, n_frames, 1, [&](int fb, int fe) {
+    static thread_local std::vector<float> tframe;
+    static thread_local std::vector<double> tprefix;
+    static thread_local std::vector<double> tacf;
+    static thread_local std::vector<double> tcorr;
+    tframe.resize(static_cast<std::size_t>(frame_len));
+    tprefix.resize(static_cast<std::size_t>(frame_len) + 1);
+    tcorr.resize(static_cast<std::size_t>(max_lag - min_lag + 1));
 
-    int best_lag = min_lag;
-    double best_corr = -1.0;
-    for (int lag = min_lag; lag <= max_lag; ++lag) {
-      double num = 0.0;
-      double d1 = 0.0;
-      double d2 = 0.0;
-      const int count = opt.frame_length - lag;
-      for (int i = 0; i < count; ++i) {
-        const double a = frame[static_cast<std::size_t>(i)];
-        const double b = frame[static_cast<std::size_t>(i + lag)];
-        num += a * b;
-        d1 += a * a;
-        d2 += b * b;
+    for (int f = fb; f < fe; ++f) {
+      const float* src = mono.data() + static_cast<std::size_t>(f * opt.hop_length);
+      tprefix[0] = 0.0;
+      for (int i = 0; i < frame_len; ++i) {
+        tframe[static_cast<std::size_t>(i)] = src[i] * window[static_cast<std::size_t>(i)];
+        tprefix[static_cast<std::size_t>(i) + 1] =
+            tprefix[static_cast<std::size_t>(i)] +
+            static_cast<double>(tframe[static_cast<std::size_t>(i)]) *
+                tframe[static_cast<std::size_t>(i)];
       }
-      const double den = std::sqrt(d1 * d2) + 1e-12;
-      const double corr = num / den;
-      if (corr > best_corr) {
-        best_corr = corr;
-        best_lag = lag;
+      const double energy = tprefix[static_cast<std::size_t>(frame_len)];
+      if (energy < 1e-12) {
+        continue;
       }
-    }
 
-    // Parabolic interpolation around peak for sub-sample lag
-    double lag_f = static_cast<double>(best_lag);
-    if (best_lag > min_lag && best_lag < max_lag) {
-      auto corr_at = [&](int lag) {
-        double num = 0.0, d1 = 0.0, d2 = 0.0;
-        const int count = opt.frame_length - lag;
-        for (int i = 0; i < count; ++i) {
-          const double a = frame[static_cast<std::size_t>(i)];
-          const double b = frame[static_cast<std::size_t>(i + lag)];
-          num += a * b;
-          d1 += a * a;
-          d2 += b * b;
-        }
-        return num / (std::sqrt(d1 * d2) + 1e-12);
-      };
-      const double c0 = corr_at(best_lag - 1);
-      const double c1 = best_corr;
-      const double c2 = corr_at(best_lag + 1);
-      const double denom = (c0 - 2.0 * c1 + c2);
-      if (std::fabs(denom) > 1e-12) {
-        const double delta = 0.5 * (c0 - c2) / denom;
-        if (delta > -1.0 && delta < 1.0) {
-          lag_f += delta;
+      tacf.resize(static_cast<std::size_t>(max_lag + 1));
+      dsp::real_autocorrelation(tframe.data(), frame_len, max_lag, tacf.data());
+
+      int best_lag = min_lag;
+      double best_corr = -1.0;
+      for (int lag = min_lag; lag <= max_lag; ++lag) {
+        const double num = tacf[static_cast<std::size_t>(lag)];
+        const double d1 = tprefix[static_cast<std::size_t>(frame_len - lag)];
+        const double d2 = energy - tprefix[static_cast<std::size_t>(lag)];
+        const double den = std::sqrt(d1 * d2) + 1e-12;
+        const double corr = num / den;
+        tcorr[static_cast<std::size_t>(lag - min_lag)] = corr;
+        if (corr > best_corr) {
+          best_corr = corr;
+          best_lag = lag;
         }
       }
-    }
 
-    const float clarity = static_cast<float>(std::max(0.0, std::min(1.0, best_corr)));
-    out.clarity[static_cast<std::size_t>(f)] = clarity;
-    if (clarity >= opt.clarity_threshold) {
-      out.f0_hz[static_cast<std::size_t>(f)] = static_cast<float>(sr / lag_f);
+      // Parabolic interpolation around peak for sub-sample lag
+      double lag_f = static_cast<double>(best_lag);
+      if (best_lag > min_lag && best_lag < max_lag) {
+        const double c0 = tcorr[static_cast<std::size_t>(best_lag - 1 - min_lag)];
+        const double c1 = best_corr;
+        const double c2 = tcorr[static_cast<std::size_t>(best_lag + 1 - min_lag)];
+        const double denom = (c0 - 2.0 * c1 + c2);
+        if (std::fabs(denom) > 1e-12) {
+          const double delta = 0.5 * (c0 - c2) / denom;
+          if (delta > -1.0 && delta < 1.0) {
+            lag_f += delta;
+          }
+        }
+      }
+
+      const float clarity = static_cast<float>(std::max(0.0, std::min(1.0, best_corr)));
+      out.clarity[static_cast<std::size_t>(f)] = clarity;
+      if (clarity >= opt.clarity_threshold) {
+        out.f0_hz[static_cast<std::size_t>(f)] = static_cast<float>(sr / lag_f);
+      }
     }
-  }
+  });
   return out;
 }
 
