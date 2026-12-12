@@ -4,3 +4,17 @@ oa_add_sample(resample_stft
   SOURCES resample_stft.cpp
   LIBS oa_dsp oa_core
 )
+
+oa_add_sample(filters_demo
+  GROUP dsp
+  REQUIRES dsp core
+  SOURCES filters_demo.cpp
+  LIBS oa_dsp oa_core
+)
+
+oa_add_sample(stream_roundtrip
+  GROUP dsp
+  REQUIRES dsp core
+  SOURCES stream_roundtrip.cpp
+  LIBS oa_dsp oa_core
+)

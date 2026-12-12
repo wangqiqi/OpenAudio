@@ -11,3 +11,10 @@ oa_add_sample(mfcc_print
   SOURCES mfcc_print.cpp
   LIBS oa_features oa_dsp oa_core
 )
+
+oa_add_sample(spectral_features
+  GROUP features
+  REQUIRES features audiocodecs dsp core
+  SOURCES spectral_features.cpp
+  LIBS oa_features oa_audiocodecs oa_dsp oa_core
+)

@@ -18,14 +18,14 @@ Binaries land in `build/samples/<group>/` (or flat under `build/samples/` depend
 
 | Group | Samples |
 |-------|---------|
-| `core` | `buffer_basics` |
-| `dsp` | `resample_stft` |
-| `audiocodecs` | `wav_roundtrip` |
-| `features` | `read_mel`, `mfcc_print` |
+| `core` | `buffer_basics`, `buffer_ops` (arithmetic, channels, ROI, parallel) |
+| `dsp` | `resample_stft`, `filters_demo` (biquad/FIR/FFT conv, ACF), `stream_roundtrip` (stft_complex→istft, streaming) |
+| `audiocodecs` | `wav_roundtrip`, `wav_formats` (16/24/32-bit roundtrip) |
+| `features` | `read_mel`, `mfcc_print`, `spectral_features` (descriptors, fbank/dB/CMVN) |
 | `analysis` | `analyze_speech` |
-| `audioio` | `play_tone` |
-| `highgui` | `play_mel` |
+| `audioio` | `play_tone`, `capture_playback` (record → playback; soft-skip headless) |
+| `highgui` | `play_mel` (renders + PPM/PNG) |
 | `dnn` | `session_stub` |
-| `capi` | `hello_c` |
+| `capi` | `hello_c`, `hello_dsp` (ops, stft→istft, streaming handle) |
 
 Media: [`testdata/`](testdata/README.md) (also used by `tests/` through `OA_TESTDATA_DIR`).

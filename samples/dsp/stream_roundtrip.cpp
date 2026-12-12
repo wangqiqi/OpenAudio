@@ -1,0 +1,98 @@
+// Invertible spectral processing: batch stft_complex -> istft round-trip,
+// streaming STFT matching batch bit-for-bit, and frame-by-frame streaming
+// istft.
+#include <oa/dsp/dsp.hpp>
+
+#include "common/sample_utils.hpp"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <utility>
+#include <vector>
+
+namespace {
+
+template <typename T>
+T expect(oa::StatusOr<T> result, const char* what) {
+  if (!result.ok()) {
+    std::cerr << what << ": " << result.status().message() << "\n";
+    std::exit(1);
+  }
+  return std::move(*result);
+}
+
+}  // namespace
+
+int main() {
+  using namespace oa;
+  auto buf = samples::make_tone(16000, 0.5, 440.f, 0.3f);
+
+  dsp::StftOptions opt;
+  opt.n_fft = 512;
+  opt.hop_length = 160;
+
+  // Batch complex round-trip (interior samples; the edges fade in/out).
+  auto cspec = expect(dsp::stft_complex(buf, opt), "stft_complex");
+  auto back = expect(dsp::istft(cspec), "istft");
+  double max_err = 0.0;
+  for (int i = 512; i < buf.num_frames() - 512; ++i) {
+    max_err = std::max(max_err, static_cast<double>(std::fabs(back.data()[i] - buf.data()[i])));
+  }
+  std::cout << "batch stft_complex -> istft interior max err = " << max_err << "\n";
+
+  // Streaming STFT with odd chunk sizes reproduces the batch output
+  // bit-for-bit.
+  auto stream = expect(dsp::StftStream::create(opt), "StftStream::create");
+  oa::Spectrogram acc;
+  int fed = 0;
+  int ci = 0;
+  const int chunks[] = {1, 137, 3, 251, 64};
+  while (fed < buf.num_frames()) {
+    int n = std::min(chunks[ci % 5], buf.num_frames() - fed);
+    if (auto st = stream.push(buf.data() + fed, n, &acc); !st.ok()) {
+      std::cerr << st.message() << "\n";
+      return 1;
+    }
+    fed += n;
+    ++ci;
+  }
+  if (auto st = stream.flush(&acc); !st.ok()) {
+    std::cerr << st.message() << "\n";
+    return 1;
+  }
+  auto batch = expect(dsp::stft(buf, opt), "stft");
+  const bool identical = acc.data == batch.data && acc.n_frames == batch.n_frames;
+  std::cout << "streaming stft == batch: " << (identical ? "yes" : "no")
+            << " (frames=" << acc.n_frames << ")\n";
+
+  // Frame-by-frame streaming istft equals the batch inverse (center=false
+  // framing — the streaming inverse has no head padding to model).
+  dsp::StftOptions fopt = opt;
+  fopt.center = false;
+  auto fbatch = expect(dsp::stft_complex(buf, fopt), "stft_complex(nc)");
+  auto fback = expect(dsp::istft(fbatch), "istft(nc)");
+  auto istream = expect(dsp::IstftStream::create(512, 160, 512, dsp::WindowType::Hann, 16000),
+                        "IstftStream::create");
+  std::vector<float> samples;
+  for (int f = 0; f < fbatch.n_frames; ++f) {
+    if (auto st = istream.push(&fbatch.re_at(f, 0), &fbatch.im_at(f, 0), &samples);
+        !st.ok()) {
+      std::cerr << st.message() << "\n";
+      return 1;
+    }
+  }
+  if (auto st = istream.flush(&samples); !st.ok()) {
+    std::cerr << st.message() << "\n";
+    return 1;
+  }
+  double sdiff = 0.0;
+  const std::size_t comparable = std::min(samples.size(),
+                                          static_cast<std::size_t>(fback.num_frames()));
+  for (std::size_t i = 0; i < comparable; ++i) {
+    sdiff = std::max(sdiff, static_cast<double>(std::fabs(samples[i] - fback.data()[i])));
+  }
+  std::cout << "streaming istft vs batch: " << samples.size() << " samples, max diff = "
+            << sdiff << "\n";
+  return 0;
+}
