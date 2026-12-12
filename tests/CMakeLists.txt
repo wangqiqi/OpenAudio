@@ -70,6 +70,16 @@ if(BUILD_oa_capi)
   endif()
 endif()
 
+if(BUILD_oa_dnn)
+  oa_add_test(dnn SOURCES unit/test_dnn.cpp LIBS oa_dnn)
+  if(WITH_ONNXRUNTIME)
+    target_compile_definitions(oa_test_dnn PRIVATE OA_WITH_ONNXRUNTIME=1)
+    # oa_dnn keeps onnxruntime PRIVATE; the link directory does not propagate
+    # to consumers, so the test carries it too.
+    target_link_directories(oa_test_dnn PRIVATE "${ONNXRUNTIME_ROOT}/lib")
+  endif()
+endif()
+
 if(BUILD_oa_opencv_bridge)
   oa_add_test(opencv_bridge SOURCES unit/test_opencv_bridge.cpp LIBS oa_opencv_bridge oa_core)
 endif()

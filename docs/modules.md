@@ -11,7 +11,7 @@ Headers live under `modules/<name>/include/oa/<name>/`.
 | `features` | `oa::features` | `melSpectrogram`, `mfcc`, spectral descriptors, linear fbank, dB/CMVN helpers, `MelFilterbank` |
 | `analysis` | `oa::analysis` | `vadEnergy`, `vadSpectral` (level + periodicity), `speechSegments`, `pitchF0` (FFT-ACF), `estimateSnr`, `nonsilentSegments`, `detectOnsets` |
 | `highgui` | `oa::highgui` | `play`, `renderWaveform` / Mel, `imwrite` (PNG/PPM) |
-| `dnn` | `oa::dnn` | `Session`, `InferenceBackend` (null until ORT) |
+| `dnn` | `oa::dnn` | `Session`, `InferenceBackend`; ONNX Runtime backend behind `WITH_ONNXRUNTIME`, null backend otherwise |
 | `asr` / `tts` / `generation` | `oa::asr` … | Task stubs (`NotImplemented`) |
 
 Enable with `OPENAUDIO_BUILD_LIST` or `BUILD_oa_<name>=ON`. Dependencies are expanded automatically (e.g. `features` ⇒ `dsp` + `core`).

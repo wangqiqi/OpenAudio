@@ -41,6 +41,10 @@ option(BUILD_OA_SAMPLES "Build samples under samples/<module>/" ON)
 option(BUILD_OA_BENCH "Build bench/ performance executables" OFF)
 
 option(WITH_OPENCV "Build optional oa_opencv_bridge (Image/Spectrogram/AudioBuffer ↔ cv::Mat)" OFF)
+# Optional inference backend: ONNX Runtime stays out of the default build and
+# behind a private .cpp. Point ONNXRUNTIME_ROOT at an extracted ORT release.
+option(WITH_ONNXRUNTIME "Build the onnxruntime dnn backend (needs ONNXRUNTIME_ROOT)" OFF)
+set(ONNXRUNTIME_ROOT "" CACHE PATH "Extracted onnxruntime release (include/ + lib/)")
 # audioio uses in-tree ALSA via dlopen(libasound.so.2); no vendored audio stack.
 
 # WITH_OPENCV implies listing opencv_bridge if the user did not already.

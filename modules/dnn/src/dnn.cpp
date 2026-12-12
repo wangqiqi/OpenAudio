@@ -1,5 +1,9 @@
 #include <oa/dnn/dnn.hpp>
 
+#if defined(OA_WITH_ONNXRUNTIME)
+#include "ort_backend.hpp"
+#endif
+
 #include <cstdint>
 
 namespace oa {
@@ -58,7 +62,11 @@ std::unique_ptr<InferenceBackend> createBackend(const std::string& name) {
   if (name == "null" || name.empty()) {
     return std::unique_ptr<InferenceBackend>(new NullBackend());
   }
-  // Future: if (name == "onnxruntime") return makeOrtBackend();
+#if defined(OA_WITH_ONNXRUNTIME)
+  if (name == "onnxruntime") {
+    return internal::createOrtBackend();
+  }
+#endif
   return std::unique_ptr<InferenceBackend>(new NullBackend());
 }
 

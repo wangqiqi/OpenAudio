@@ -181,8 +181,9 @@ forward opportunistically.
 
 **Platform backends**
 - ~~`imshow` window backend~~ **Done** (Linux): Xlib via `dlopen`, headless reports `NotImplemented` — `research/decisions/imshow-backend.md`.
-- dnn backend: ONNX Runtime behind `WITH_ORT` (asr/tts/generation modules
-  come alive); never in the default build.
+- ~~dnn backend~~ **Backend done**: ONNX Runtime behind `WITH_ONNXRUNTIME`
+  (private `.cpp`, never in the default build) — `Session` loads and runs
+  ONNX models; the asr/tts/generation task APIs still need real models.
 - opencv_bridge sync: audio/video alignment primitives now that capture
   exists.
 

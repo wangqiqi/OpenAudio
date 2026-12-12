@@ -43,6 +43,7 @@ cmake -S . -B build \
 | `BUILD_oa_world` | `OFF` | Aggregate INTERFACE target |
 | `BUILD_OA_BENCH` | `OFF` | Build `bench/oa_bench_dsp` performance harness |
 | `WITH_OPENCV` | `OFF` | Build `opencv_bridge` (`Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat`) |
+| `WITH_ONNXRUNTIME` | `OFF` | Build the `dnn` ONNX Runtime backend; set `ONNXRUNTIME_ROOT` to an extracted ORT release (`include/` + `lib/`) |
 | `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
 
 ## Install

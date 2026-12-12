@@ -20,6 +20,12 @@ All notable changes to OpenAudio are documented in this file.
   `NotImplemented` so headless CI and the macOS/Windows builds soft-skip.
   See `research/decisions/imshow-backend.md`.
 
+- **dnn**: ONNX Runtime backend behind `-DWITH_ONNXRUNTIME=ON` and
+  `ONNXRUNTIME_ROOT=<extracted ORT release>`, so `Session` loads and runs
+  ONNX models instead of only the null backend. ORT types stay in a private
+  `.cpp`; the default build is unchanged. Tests pin a 1x3 identity model
+  (`samples/testdata/models/identity.onnx`) round-trip.
+
 ## [1.0.0] - 2026-12-12
 
 First stable release: the public API is frozen for 1.x. No library code
