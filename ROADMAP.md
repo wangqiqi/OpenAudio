@@ -5,13 +5,11 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v0.8.0 released** — the v0.8 and v0.9 themes
-(performance, streaming, primitives, runtime ergonomics) are fully merged;
-see the landed list under v0.8. Next stop: v1.0 (API freeze).
-
-Pending release actions (no schedule — awaiting a go): push `main` (the
-release commit and everything before it) plus the annotated `v0.8.0` tag,
-then publish the GitHub Release page from the CHANGELOG section.
+Status reference point: **v0.9.0 released** (with `v0.8.0` published
+alongside it) — the v0.8 and v0.9 themes (performance, streaming,
+primitives, runtime ergonomics) are fully merged and tagged; see the
+landed list under v0.8 and the v0.9.0 CHANGELOG section. Next stop:
+v1.0 (API freeze) — the pre-freeze work is done, the bump awaits a go.
 
 ---
 

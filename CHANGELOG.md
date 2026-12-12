@@ -4,6 +4,8 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
 ### Added
 
 - **analysis**: `vadSpectral` — VAD on level plus spectral periodicity (the normalized autocorrelation peak, read through the FFT); the gate sits on the noise floor read from the quietest frames and a frame must also be periodic, so loud noise-like frames are rejected. `estimateSnr` — blind SNR from the spread of short-time frame levels. `nonsilentSegments` — spans within `top_db` of the loudest frame. `detectOnsets` — onset times from peaks of the per-band level rise in the log-power mel spectrogram (mel pooling keeps a steady tone steady; a rising-level rule keeps decays and window-truncated file ends silent). `speechSegments` overload for `vadSpectral` results. `analyze_speech` demo covers all four.
