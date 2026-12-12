@@ -83,6 +83,77 @@ int main() {
   oa::setNumThreads(-3);  // clamped to 1
   CHECK(oa::getNumThreads() == 1);
 
+  // Buffer ops: arithmetic, composition, channel transforms.
+  {
+    oa::AudioBuffer a(100, oa::AudioFormat{16000, 2});
+    oa::AudioBuffer b(100, oa::AudioFormat{16000, 2});
+    for (int i = 0; i < 100; ++i) {
+      a.data()[i * 2] = 0.5f;
+      a.data()[i * 2 + 1] = -0.25f;
+      b.data()[i * 2] = 0.25f;
+      b.data()[i * 2 + 1] = 0.25f;
+    }
+    auto s = oa::add(a, b);
+    CHECK(s.ok());
+    CHECK(std::fabs(s->data()[0] - 0.75f) < 1e-6f);
+    auto mw = oa::mix_weighted(a, 0.6f, b, 0.4f);
+    CHECK(mw.ok());
+    CHECK(std::fabs(mw->data()[0] - 0.4f) < 1e-6f);
+    oa::AudioBuffer shortb(50, oa::AudioFormat{16000, 2});
+    CHECK(!oa::add(a, shortb).ok());  // layout mismatch
+
+    auto cc = oa::concat(a, b);
+    CHECK(cc.ok());
+    CHECK(cc->num_frames() == 200);
+    CHECK(std::fabs(cc->data()[200] - 0.25f) < 1e-6f);
+
+    auto rev = oa::reverse(a);
+    CHECK(std::fabs(rev.data()[0] - a.data()[98 * 2]) < 1e-6f);
+
+    auto pd = oa::pad(a, 5, 7);
+    CHECK(pd.ok());
+    CHECK(pd->num_frames() == 112);
+    CHECK(std::fabs(pd->data()[5 * 2] - 0.5f) < 1e-6f);
+
+    auto cl = oa::clip(*s, -0.5f, 0.5f);
+    CHECK(std::fabs(cl.data()[0] - 0.5f) < 1e-6f);
+
+    auto np = oa::normalize_peak(a, 1.f);
+    CHECK(np.ok());
+    CHECK(std::fabs(np->data()[0] - 1.f) < 1e-6f);
+    oa::AudioBuffer silence(10, oa::AudioFormat{16000, 1});
+    CHECK(!oa::normalize_rms(silence, 0.1f).ok());
+    auto nr = oa::normalize_rms(a, 0.2f);
+    CHECK(nr.ok());
+
+    auto q8 = oa::quantize(a, 8);
+    CHECK(q8.ok());
+    CHECK(std::fabs(q8->data()[1] - (-32.0 / 127.0)) < 1e-6f);
+    CHECK(!oa::quantize(a, 12).ok());
+
+    auto sp = oa::split_channels(a);
+    CHECK(sp.ok());
+    CHECK(sp->size() == 2);
+    CHECK(std::fabs((*sp)[0].data()[0] - 0.5f) < 1e-6f);
+    auto mg = oa::merge_channels(*sp);
+    CHECK(mg.ok());
+    CHECK(mg->num_channels() == 2);
+    CHECK(mg->data()[0] == a.data()[0] && mg->data()[1] == a.data()[1]);
+
+    auto cv1 = oa::convert_channels(a, 1);
+    CHECK(cv1.ok());
+    CHECK(std::fabs(cv1->data()[0] - 0.125f) < 1e-6f);
+    auto cv4 = oa::convert_channels(*cv1, 4);
+    CHECK(cv4.ok());
+    CHECK(cv4->num_channels() == 4);
+    CHECK(!oa::convert_channels(a, 3).ok());  // 2 -> 3 is undefined
+
+    auto sw = oa::swap_stereo(a);
+    CHECK(sw.ok());
+    CHECK(std::fabs(sw->data()[0] - (-0.25f)) < 1e-6f);
+    CHECK(!oa::swap_stereo(*cv1).ok());  // mono rejected
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;
