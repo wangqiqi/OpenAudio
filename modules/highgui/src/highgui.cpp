@@ -1,9 +1,13 @@
 #include <oa/highgui/highgui.hpp>
 #include <oa/audioio/audioio.hpp>
 
+#include "png_writer.hpp"
+
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
+#include <string>
 #include <vector>
 
 namespace oa {
@@ -144,6 +148,17 @@ int waitKey(int /*delay_ms*/) { return -1; }
 Status imwrite(const std::string& path, const Image& image) {
   if (image.empty() || image.channels() < 3) {
     return Status::error(StatusCode::InvalidArg, "imwrite: empty/non-RGB image");
+  }
+  // .png -> in-tree PNG writer (stored-deflate); anything else keeps the
+  // portable binary PPM (P6) path.
+  std::string ext = path;
+  const auto dot = ext.find_last_of('.');
+  ext = dot == std::string::npos ? std::string() : ext.substr(dot);
+  for (auto& c : ext) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  if (ext == ".png") {
+    return internal::write_png_rgb8(path, image.data(), image.width(), image.height());
   }
   // Write binary PPM (P6) — portable, no deps
   std::ofstream ofs(path, std::ios::binary);
