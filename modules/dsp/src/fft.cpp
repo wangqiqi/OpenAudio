@@ -190,6 +190,7 @@ __attribute__((target("avx2"))) void magnitude_avx2(const double* re, const doub
     out[k] = static_cast<float>(std::sqrt(re[k] * re[k] + im[k] * im[k]));
   }
 }
+
 }  // namespace
 #endif
 
@@ -217,6 +218,13 @@ void RealFft::inverse_power(const double* power, double* time_out) {
   // c[q] = Re(G[q]) / n for q = 0..m-1.
   const int n = n_;
   const int m = m_;
+  // Strided (2i / 2i+1) reads with a reversed wrap-around past m/2: gather
+  // or deinterleave shuffles cost more than they save, so this prepass stays
+  // scalar. The unpack below was tried with AVX2 too (reverse Z[m-q] into a
+  // forward-read buffer, then a 4-lane kernel): measured 0.95-1.02x vs scalar
+  // at n_fft 512/1024/2048 — the FFTs dominate this path and the extra pass
+  // plus dispatch ate the kernel gain, so it stays scalar (SPRINT-02
+  // retro, TASK-002).
   for (int i = 0; i < m; ++i) {
     const std::size_t ii = static_cast<std::size_t>(i);
     const int e_idx = 2 * i;
@@ -230,7 +238,8 @@ void RealFft::inverse_power(const double* power, double* time_out) {
 
   for (int q = 0; q < m; ++q) {
     const std::size_t qq = static_cast<std::size_t>(q);
-    const std::size_t qm = static_cast<std::size_t>((m - q) % m);
+    // (m - q) % m without the runtime modulus: q == 0 maps to itself.
+    const std::size_t qm = (q == 0) ? 0 : static_cast<std::size_t>(m - q);
     const double a = re_[qq], b = im_[qq];  // Z[q]
     const double c = re_[qm], d = im_[qm];  // Z[m-q]
     const double e_re = 0.5 * (a + c);
