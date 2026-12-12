@@ -1,6 +1,7 @@
 """OpenAudio Python bindings (ctypes over liboa_capi)."""
 
 from .capi import (  # noqa: F401
+    OA_CAPI_ABI_VERSION,
     Audio,
     ComplexSpec,
     IstftStream,
@@ -11,6 +12,7 @@ from .capi import (  # noqa: F401
     Spectrogram,
     StftStream,
     VadResult,
+    abi_version,
     add,
     apply_biquad,
     apply_fir,
@@ -76,6 +78,8 @@ from .capi import (  # noqa: F401
 )
 
 __all__ = [
+    "OA_CAPI_ABI_VERSION",
+    "abi_version",
     "Audio",
     "ComplexSpec",
     "IstftStream",

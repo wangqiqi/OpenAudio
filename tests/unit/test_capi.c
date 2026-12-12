@@ -17,6 +17,8 @@ static int g_failures = 0;
 int main(void) {
   CHECK(oa_version() != NULL);
   CHECK(oa_version()[0] != '\0');
+  CHECK(oa_abi_version() == OA_CAPI_ABI_VERSION);
+  CHECK(OA_CAPI_ABI_AT_LEAST(1));
 
   oa_audio* tone = oa_audio_create(16000, 1, 8000);
   CHECK(tone != NULL);

@@ -278,6 +278,9 @@ def _bind(lib: ctypes.CDLL) -> None:
     lib.oa_version.restype = ctypes.c_char_p
     lib.oa_version.argtypes = []
 
+    lib.oa_abi_version.restype = ctypes.c_int
+    lib.oa_abi_version.argtypes = []
+
     lib.oa_status_ok.restype = ctypes.c_int
     lib.oa_status_ok.argtypes = [ctypes.POINTER(_OaStatus)]
 
@@ -603,6 +606,14 @@ def _check(st: _OaStatus) -> None:
 def version() -> str:
     lib = load_library()
     return lib.oa_version().decode("utf-8")
+
+
+OA_CAPI_ABI_VERSION = 1  # keep in step with oa_status.h
+
+
+def abi_version() -> int:
+    """ABI version of the loaded library; must match OA_CAPI_ABI_VERSION."""
+    return int(load_library().oa_abi_version())
 
 
 def _float_view(ctypes_arr, n: int) -> memoryview:

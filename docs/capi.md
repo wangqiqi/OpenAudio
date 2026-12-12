@@ -49,6 +49,20 @@ pcm = audio.data()          # zero-copy float32 memoryview over the C buffer
 
 Override library path with `OA_CAPI_LIB` if auto-discovery fails.
 
+## ABI versioning
+
+The C headers carry `OA_CAPI_ABI_VERSION` (currently **1**) and the runtime
+query `oa_abi_version()`; Python mirrors both as `openaudio.OA_CAPI_ABI_VERSION`
+and `openaudio.abi_version()`. The contract within one version:
+
+- The surface only grows **append-only** — new functions, and new fields at
+  the **tail** of options/result structs. Existing fields keep their order
+  and type; existing functions keep their signatures.
+- Anything else is a breaking change and bumps the version.
+- Bindings compiled against a newer header should call `oa_abi_version()`
+  before using anything newer than the loaded library provides
+  (`OA_CAPI_ABI_AT_LEAST(n)` helps at compile time).
+
 ## OpenCV
 
 Unrelated to C API. Optional C++ bridge: `-DWITH_OPENCV=ON` (see [architecture.md](architecture.md)).
