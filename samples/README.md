@@ -19,7 +19,7 @@ Binaries land in `build/samples/<group>/` (or flat under `build/samples/` depend
 | Group | Samples |
 |-------|---------|
 | `core` | `buffer_basics`, `buffer_ops` (arithmetic, channels, ROI, parallel) |
-| `dsp` | `resample_stft`, `filters_demo` (biquad/FIR/FFT conv, ACF), `stream_roundtrip` (stft_complex→istft, streaming) |
+| `dsp` | `resample_stft`, `filters_demo` (biquad/FIR/FFT conv, ACF), `stream_roundtrip` (stft_complex→istft, streaming, per-channel stereo) |
 | `audiocodecs` | `wav_roundtrip`, `wav_formats` (16/24/32-bit roundtrip) |
 | `features` | `read_mel`, `mfcc_print`, `spectral_features` (descriptors, fbank/dB/CMVN) |
 | `analysis` | `analyze_speech` |

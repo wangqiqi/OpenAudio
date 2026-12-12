@@ -1,6 +1,6 @@
 // Invertible spectral processing: batch stft_complex -> istft round-trip,
-// streaming STFT matching batch bit-for-bit, and frame-by-frame streaming
-// istft.
+// streaming STFT matching batch bit-for-bit, frame-by-frame streaming
+// istft, and per-channel transforms that keep a stereo signal apart.
 #include <oa/dsp/dsp.hpp>
 
 #include "common/sample_utils.hpp"
@@ -94,5 +94,34 @@ int main() {
   }
   std::cout << "streaming istft vs batch: " << samples.size() << " samples, max diff = "
             << sdiff << "\n";
+
+  // Per-channel transforms: stft()/stft_complex() mix a stereo signal down
+  // to mono; stft_*_channels() keeps one spectrum per channel and
+  // istft_channels() inverts them back to stereo.
+  oa::AudioBuffer stereo(buf.num_frames(), oa::AudioFormat{16000, 2});
+  for (int i = 0; i < buf.num_frames(); ++i) {
+    stereo.data()[2 * i] = buf.data()[i];
+    stereo.data()[2 * i + 1] = 0.3f * std::sin(2.f * 3.14159265f * 880.f * i / 16000.f);
+  }
+  auto per = expect(dsp::stft_complex_channels(stereo, opt), "stft_complex_channels");
+  auto restored = expect(dsp::istft_channels(per), "istft_channels");
+  auto downmixed = expect(dsp::stft(stereo, opt), "stft");
+  auto left_mag = expect(dsp::stft_channels(stereo, opt), "stft_channels");
+  double stereo_err = 0.0;
+  for (int i = 512; i < restored.num_frames() - 512; ++i) {
+    for (int c = 0; c < 2; ++c) {
+      stereo_err = std::max(
+          stereo_err, static_cast<double>(std::fabs(restored.data()[2 * i + c] -
+                                                    stereo.data()[2 * i + c])));
+    }
+  }
+  double downmix_diff = 0.0;
+  for (std::size_t k = 0; k < downmixed.data.size(); ++k) {
+    downmix_diff = std::max(downmix_diff, static_cast<double>(
+                            std::fabs(downmixed.data[k] - left_mag[1].data[k])));
+  }
+  std::cout << "stereo: " << per.size() << " channels x " << per[0].n_frames
+            << " frames, istft_channels max err = " << stereo_err
+            << "; right channel differs from the downmix by up to " << downmix_diff << "\n";
   return 0;
 }

@@ -5,7 +5,7 @@ Headers live under `modules/<name>/include/oa/<name>/`.
 | Module | Namespace | Highlights |
 |--------|-----------|------------|
 | `core` | `oa` | `AudioBuffer` (Mat-style copies + `view_shared` ROI), buffer ops, `parallel_for` / `setNumThreads`, `Status`/`StatusOr` |
-| `dsp` | `oa::dsp` | FFT-based `stft` / `stft_complex` / `istft`, `StftStream` / `IstftStream`, anti-aliased `resample`, `real_autocorrelation`, filter family (biquads/FIR/FFT convolve) |
+| `dsp` | `oa::dsp` | FFT-based `stft` / `stft_complex` / `istft`, per-channel `stft_channels` / `stft_complex_channels` / `istft_channels`, `StftStream` / `IstftStream`, anti-aliased `resample`, `real_autocorrelation`, filter family (biquads/FIR/FFT convolve) |
 | `audiocodecs` | `oa::audiocodecs` | `read` / `write` (WAV: 8/16/24/32-bit float, EXTENSIBLE, streaming) |
 | `audioio` | `oa::audioio` | `AudioPlayer`, `AudioCapture`, `play` (ALSA via dlopen) |
 | `features` | `oa::features` | `melSpectrogram`, `mfcc`, spectral descriptors, linear fbank, dB/CMVN helpers, `MelFilterbank` |

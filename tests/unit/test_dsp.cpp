@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <complex>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
@@ -244,6 +245,90 @@ int main() {
     }
     CHECK(sdiff <= 1e-4);
     CHECK(!stream->push(sfx->re.data(), sfx->im.data(), &samples).ok());  // after flush
+  }
+
+  // Per-channel transforms keep the channels apart and invert to stereo.
+  {
+    oa::AudioBuffer stereo(8000, oa::AudioFormat{sr, 2});
+    for (int i = 0; i < 8000; ++i) {
+      stereo.data()[2 * i] =
+          0.5f * std::sin(2.f * 3.14159265f * 440.f * static_cast<float>(i) / sr);
+      stereo.data()[2 * i + 1] =
+          0.3f * std::sin(2.f * 3.14159265f * 880.f * static_cast<float>(i) / sr + 0.7f);
+    }
+    oa::dsp::StftOptions opt;
+    opt.n_fft = 512;
+    opt.hop_length = 128;
+
+    auto mags = oa::dsp::stft_channels(stereo, opt);
+    CHECK(mags.ok());
+    CHECK(mags->size() == 2);
+    auto mixed = oa::dsp::stft(stereo, opt);
+    CHECK(mixed.ok());
+    double mix_diff = 0.0;
+    for (int c = 0; c < 2 && mags->size() == 2; ++c) {
+      // Each entry is the transform of that channel alone, bit for bit.
+      oa::AudioBuffer one(8000, oa::AudioFormat{sr, 1});
+      for (int i = 0; i < 8000; ++i) {
+        one.data()[i] = stereo.data()[2 * i + c];
+      }
+      auto single = oa::dsp::stft(one, opt);
+      CHECK(single.ok());
+      CHECK((*mags)[c].n_frames == single->n_frames && (*mags)[c].n_bins == single->n_bins);
+      CHECK((*mags)[c].hop_length == single->hop_length && (*mags)[c].n_fft == single->n_fft);
+      CHECK((*mags)[c].source_format.num_channels == 1);
+      CHECK((*mags)[c].source_format.sample_rate == single->source_format.sample_rate);
+      CHECK(std::memcmp((*mags)[c].data.data(), single->data.data(),
+                        single->data.size() * sizeof(float)) == 0);
+      // ... which is not what the downmixing stft() returns.
+      CHECK(mixed->data.size() == single->data.size());
+      for (std::size_t k = 0; k < single->data.size(); ++k) {
+        mix_diff = std::max(mix_diff, static_cast<double>(std::fabs(mixed->data[k] - (*mags)[c].data[k])));
+      }
+    }
+    CHECK(mix_diff > 1e-3);
+
+    auto specs = oa::dsp::stft_complex_channels(stereo, opt);
+    CHECK(specs.ok());
+    CHECK(specs->size() == 2);
+    CHECK((*specs)[0].n_frames == (*specs)[1].n_frames && (*specs)[0].n_bins == (*specs)[1].n_bins);
+    auto back = oa::dsp::istft_channels(*specs);
+    CHECK(back.ok());
+    CHECK(back->num_channels() == 2 && back->sample_rate() == sr);
+    CHECK(back->num_frames() > 7800 && back->num_frames() <= 8000);
+    double err = 0.0;
+    for (int i = 600; i + 600 < back->num_frames(); ++i) {
+      for (int c = 0; c < 2; ++c) {
+        err = std::max(err, static_cast<double>(std::fabs(
+                                back->data()[2 * i + c] - stereo.data()[2 * i + c])));
+      }
+    }
+    CHECK(err <= 2e-3);
+
+    // A mono input gives one spectrogram equal to stft().
+    auto mono = oa::dsp::stft_channels(buf, opt);
+    CHECK(mono.ok() && mono->size() == 1);
+    CHECK(std::memcmp((*mono)[0].data.data(), mixed->data.data(),
+                      std::min((*mono)[0].data.size(), mixed->data.size()) * sizeof(float)) != 0);
+    CHECK((*mono)[0].n_frames > 0);
+
+    // Channels invert independently: 4 threads must match 1 bit for bit.
+    oa::setNumThreads(4);
+    auto back4 = oa::dsp::istft_channels(*specs);
+    oa::setNumThreads(1);
+    CHECK(back4.ok() && back4->num_samples() == back->num_samples());
+    CHECK(std::memcmp(back4->data(), back->data(), back->num_samples() * sizeof(float)) == 0);
+
+    CHECK(!oa::dsp::istft_channels({}).ok());
+    std::vector<oa::dsp::ComplexSpectrogram> mismatched = *specs;
+    mismatched[1].n_fft = 256;
+    CHECK(!oa::dsp::istft_channels(mismatched).ok());
+    // Shorter than the window fails the same way stft() does.
+    oa::AudioBuffer tiny(64, oa::AudioFormat{sr, 2});
+    oa::dsp::StftOptions no_center = opt;
+    no_center.center = false;
+    CHECK(!oa::dsp::stft_channels(tiny, no_center).ok());
+    CHECK(!oa::dsp::stft(tiny, no_center).ok());
   }
 
   // real_autocorrelation shares one zero-padded workspace per thread: a call

@@ -51,6 +51,22 @@ StatusOr<ComplexSpectrogram> stft_complex(const AudioBuffer& input, const StftOp
 /// center=true). Serial by design — adjacent frames share OLA taps.
 StatusOr<AudioBuffer> istft(const ComplexSpectrogram& spec);
 
+// --- Per-channel transforms (no downmix) ---
+
+/// stft() without the mono mixdown: one magnitude spectrogram per input
+/// channel, index = channel. A mono input yields a single spectrogram equal
+/// to stft().
+StatusOr<std::vector<Spectrogram>> stft_channels(const AudioBuffer& input,
+                                                 const StftOptions& opt = {});
+
+/// stft_complex() without the mono mixdown; invert with istft_channels().
+StatusOr<std::vector<ComplexSpectrogram>> stft_complex_channels(const AudioBuffer& input,
+                                                                const StftOptions& opt = {});
+
+/// Overlap-add inverse of stft_complex_channels(): one output channel per
+/// spectrogram, in order. All channels must share one framing.
+StatusOr<AudioBuffer> istft_channels(const std::vector<ComplexSpectrogram>& channels);
+
 /// Incremental istft for center=false framings: push complex frames one at
 /// a time, receive samples that no future frame can touch. flush() emits
 /// the tail with incomplete window normalization (edge fade).
