@@ -559,9 +559,10 @@ int main() {
           clicks.data()[at + i] += 0.9f * std::exp(-static_cast<float>(i) / 12.f);
         }
       }
-      // Slow-down direction: the transient lock keeps every click. Speed-up
-      // tiles analysis windows with less than a frame of overlap, so clicks
-      // near a window edge are diluted by the overlap-add — a known limit.
+      // Slow-down direction: the transient lock keeps every click, and the
+      // monotonicity guard stops the search rewinding into an attack it has
+      // already played. (Speed-up protects attacks with transient-aware
+      // window switching instead — see the SPRINT-01 block below.)
       for (const double rate : {0.5}) {
         auto y = oa::dsp::time_stretch(clicks, rate, topt);
         CHECK(y.ok());
@@ -757,6 +758,18 @@ int main() {
     auto down = oa::dsp::pitch_shift(v, -12.0, long_frame);
     CHECK(down.ok());
     CHECK(std::fabs(1200.f * std::log2(f0_of(*down, 60.f, 200.f, 1024) / 75.f)) < 50.f);
+    // Two-octave jumps: the extremes of the usable range. +24 drives the
+    // stretch at rate 0.25 (deep slow-down), -24 at rate 4.0 (speed-up); both
+    // must still land on pitch with the duration intact.
+    auto up2 = oa::dsp::pitch_shift(v, 24.0);
+    CHECK(up2.ok());
+    CHECK(up2->sample_rate() == sr && up2->num_channels() == 1);
+    CHECK(std::abs(up2->num_frames() - v.num_frames()) <= 4);
+    CHECK(std::fabs(1200.f * std::log2(f0_of(*up2, 300.f, 900.f) / 600.f)) < 50.f);
+    auto down2 = oa::dsp::pitch_shift(v, -24.0, long_frame);
+    CHECK(down2.ok());
+    CHECK(std::abs(down2->num_frames() - v.num_frames()) <= 4);
+    CHECK(std::fabs(1200.f * std::log2(f0_of(*down2, 25.f, 100.f, 1024) / 37.5f)) < 50.f);
     CHECK(!oa::dsp::pitch_shift(v, std::nan("")).ok());
     CHECK(!oa::dsp::pitch_shift(v, 40.0).ok());
     CHECK(!oa::dsp::pitch_shift(oa::AudioBuffer{}, 3.0).ok());

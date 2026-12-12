@@ -100,3 +100,12 @@ if(BUILD_oa_audiocodecs AND BUILD_oa_features AND BUILD_oa_analysis)
     LIBS oa_analysis oa_features oa_audiocodecs oa_dsp oa_core
   )
 endif()
+
+# Real-music time-scale modification (goldberg aria) — SPRINT-01.
+if(BUILD_oa_audiocodecs AND BUILD_oa_dsp)
+  oa_add_test(wav_tsm
+    PREFIX oa_itest
+    SOURCES integration/test_wav_tsm.cpp
+    LIBS oa_dsp oa_audiocodecs oa_core
+  )
+endif()
