@@ -26,6 +26,7 @@ Binaries land in `build/samples/<group>/` (or flat under `build/samples/` depend
 | `audioio` | `play_tone`, `capture_playback` (record → playback; soft-skip headless) |
 | `highgui` | `render_gallery` (renders the README gallery into `docs/images/`), `play_mel` (renders + PPM/PNG) |
 | `dnn` | `session_stub` |
+| `asr` | `transcribe_wav` (whisper-tiny transcription; needs a model bundle via `OPENAUDIO_ASR_MODEL_DIR`) |
 | `capi` | `hello_c`, `hello_dsp` (ops, stft→istft, streaming handle) |
 
 Media: [`testdata/`](testdata/README.md) (also used by `tests/` through `OA_TESTDATA_DIR`).
