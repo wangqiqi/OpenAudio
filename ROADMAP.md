@@ -146,8 +146,9 @@ forward opportunistically.
 
 **Signal processing**
 
-- SIMD kernels: compile-time-dispatched SSE4/AVX2 for FFT, ACF, convolution
-  and mel apply.
+- SIMD kernels: **partial** — runtime AVX2 for FIR and the FFT magnitude
+  loop (scalar fallback via `OA_DISABLE_SIMD=1`); FFT butterflies, the ACF
+  inverse and mel apply remain scalar.
 - Time-scale modification beyond the safe 0.5-2x range and on strongly
   polyphonic material (transient protection; a phase-locked vocoder as a
   second engine behind the same signature).

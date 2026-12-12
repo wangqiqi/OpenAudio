@@ -2,6 +2,7 @@ oa_add_module(dsp
   DEPENDS core
   SOURCES
     src/fft.cpp
+    src/simd.cpp
     src/filters.cpp
     src/resample.cpp
     src/stft.cpp

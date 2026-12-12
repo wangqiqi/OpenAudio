@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <vector>
@@ -651,6 +652,44 @@ int main() {
                               want[0]);
     }
     CHECK(err < 1e-9);
+  }
+
+  // SIMD dispatch: the AVX2 paths must agree with the scalar fallback
+  // (OA_DISABLE_SIMD=1) — the environment switch is also what the benchmark
+  // uses for before/after numbers.
+  {
+    oa::AudioBuffer sig(400, oa::AudioFormat{16000, 1});
+    for (int i = 0; i < sig.num_frames(); ++i) {
+      sig.data()[i] = 0.7f * std::sin(0.05f * static_cast<float>(i)) +
+                      0.1f * std::cos(0.31f * static_cast<float>(i));
+    }
+    std::vector<float> taps(31);
+    for (std::size_t t = 0; t < taps.size(); ++t) {
+      taps[t] = static_cast<float>((t % 2 == 0 ? 1.0 : -1.0) / (1.0 + static_cast<double>(t)));
+    }
+    const auto fast_fir = oa::dsp::apply_fir(sig, taps);
+    const auto fast_spec = oa::dsp::stft(sig);
+    setenv("OA_DISABLE_SIMD", "1", 1);
+    const auto slow_fir = oa::dsp::apply_fir(sig, taps);
+    const auto slow_spec = oa::dsp::stft(sig);
+    unsetenv("OA_DISABLE_SIMD");
+    CHECK(fast_fir.ok() && slow_fir.ok() && fast_spec.ok() && slow_spec.ok());
+    if (fast_fir.ok() && slow_fir.ok()) {
+      double diff = 0.0;
+      for (int i = 0; i < fast_fir->num_frames(); ++i) {
+        diff = std::max(diff, static_cast<double>(std::fabs(
+                                 fast_fir->data()[i] - slow_fir->data()[i])));
+      }
+      CHECK(diff < 1e-5);
+    }
+    if (fast_spec.ok() && slow_spec.ok()) {
+      double diff = 0.0;
+      for (std::size_t i = 0; i < fast_spec->data.size(); ++i) {
+        diff = std::max(diff, static_cast<double>(std::fabs(
+                                 fast_spec->data[i] - slow_spec->data[i])));
+      }
+      CHECK(diff < 1e-6);
+    }
   }
 
   if (g_failures) {

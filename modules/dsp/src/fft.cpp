@@ -2,6 +2,12 @@
 
 #include <oa/dsp/acf.hpp>
 
+#include "simd.hpp"
+
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -167,8 +173,34 @@ void RealFft::forward(const float* time, double* re_out, double* im_out) {
   transform(time, re_out, im_out);
 }
 
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+namespace {
+/// |X| for four bins at a time (double squares, float result).
+__attribute__((target("avx2"))) void magnitude_avx2(const double* re, const double* im, float* out,
+                                                    int n) {
+  int k = 0;
+  for (; k + 4 <= n; k += 4) {
+    const __m256d r = _mm256_loadu_pd(re + k);
+    const __m256d i = _mm256_loadu_pd(im + k);
+    const __m256d m =
+        _mm256_sqrt_pd(_mm256_add_pd(_mm256_mul_pd(r, r), _mm256_mul_pd(i, i)));
+    _mm_storeu_ps(out + k, _mm256_cvtpd_ps(m));
+  }
+  for (; k < n; ++k) {
+    out[k] = static_cast<float>(std::sqrt(re[k] * re[k] + im[k] * im[k]));
+  }
+}
+}  // namespace
+#endif
+
 void RealFft::magnitude(const float* time, float* mag_out) {
   transform(time, spec_re_.data(), spec_im_.data());
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+  if (simd_available()) {
+    magnitude_avx2(spec_re_.data(), spec_im_.data(), mag_out, m_ + 1);
+    return;
+  }
+#endif
   for (int k = 0; k <= m_; ++k) {
     const std::size_t kk = static_cast<std::size_t>(k);
     mag_out[k] = static_cast<float>(

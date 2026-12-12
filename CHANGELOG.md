@@ -26,6 +26,13 @@ All notable changes to OpenAudio are documented in this file.
   `.cpp`; the default build is unchanged. Tests pin a 1x3 identity model
   (`samples/testdata/models/identity.onnx`) round-trip.
 
+- **dsp**: runtime-dispatched AVX2 kernels with a scalar fallback: mono FIR
+  (`apply_fir`, four samples per step, double accumulation) and the real-FFT
+  magnitude loop. Detection is cached; `OA_DISABLE_SIMD=1` forces the scalar
+  path (the test compares both). Bench on the 38.5 s clip: stft 7.53 → 7.22
+  ms, mel 8.57 → 8.35 ms. FFT butterflies, the ACF inverse and mel apply are
+  still scalar (see ROADMAP).
+
 ## [1.0.0] - 2026-12-12
 
 First stable release: the public API is frozen for 1.x. No library code

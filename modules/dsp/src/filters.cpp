@@ -1,5 +1,11 @@
 #include <oa/dsp/filters.hpp>
 
+#include "simd.hpp"
+
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+#include <immintrin.h>
+#endif
+
 #include <oa/core/parallel.hpp>
 
 #include "fft.hpp"
@@ -198,6 +204,45 @@ StatusOr<AudioBuffer> apply_biquad(const AudioBuffer& input, const BiquadCoeffs&
   return out;
 }
 
+namespace {
+
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+/// Mono FIR with AVX2, four output samples per step, double accumulation
+/// (the scalar path also accumulates in double, so the results stay within
+/// rounding noise of each other). Tap-major: for tap j, out[i..i+3] +=
+/// x[i-j..i+3-j] * taps[j].
+__attribute__((target("avx2"))) void fir_mono_avx2(const float* x, int n, const float* taps, int k,
+                                                  float* y) {
+  const int first = k - 1;
+  int i = 0;
+  for (; i < first && i < n; ++i) {
+    double acc = 0.0;
+    for (int j = i; j >= 0; --j) {
+      acc += static_cast<double>(x[j]) * taps[i - j];
+    }
+    y[i] = static_cast<float>(acc);
+  }
+  for (; i + 4 <= n; i += 4) {
+    __m256d acc = _mm256_setzero_pd();
+    for (int j = 0; j < k; ++j) {
+      const __m256d xv = _mm256_cvtps_pd(_mm_loadu_ps(x + (i - j)));
+      acc = _mm256_add_pd(acc, _mm256_mul_pd(xv, _mm256_set1_pd(static_cast<double>(taps[j]))));
+    }
+    _mm_storeu_ps(y + i, _mm256_cvtpd_ps(acc));
+  }
+  for (; i < n; ++i) {
+    double acc = 0.0;
+    const int lo = i - k + 1;
+    for (int j = i; j >= lo; --j) {
+      acc += static_cast<double>(x[j]) * taps[i - j];
+    }
+    y[i] = static_cast<float>(acc);
+  }
+}
+#endif
+
+}  // namespace
+
 StatusOr<AudioBuffer> apply_fir(const AudioBuffer& input, const std::vector<float>& taps) {
   if (input.empty()) {
     return Status::error(StatusCode::InvalidArg, "apply_fir: empty input");
@@ -209,6 +254,13 @@ StatusOr<AudioBuffer> apply_fir(const AudioBuffer& input, const std::vector<floa
   const int n = input.num_frames();
   const int k = static_cast<int>(taps.size());
   AudioBuffer out(n, input.format());
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+  // Mono and long enough to matter: the vector path, when the CPU has AVX2.
+  if (ch == 1 && k >= 8 && n >= 32 && internal::simd_available()) {
+    fir_mono_avx2(input.data(), n, taps.data(), k, out.data());
+    return out;
+  }
+#endif
   oa::parallel_for(0, ch, 1, [&](int cb, int ce) {
     for (int c = cb; c < ce; ++c) {
       for (int i = 0; i < n; ++i) {
