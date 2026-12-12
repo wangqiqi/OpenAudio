@@ -12,6 +12,22 @@ MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, anal
 
 File codecs: in-tree **WAV** only for now.
 
+## Gallery
+
+Every image below is rendered **by OpenAudio itself** — `highgui::renderSpectrogram` /
+`renderMel` / `renderWaveform`, written through the in-tree PNG writer
+(`./build/samples/highgui/render_gallery docs/images`):
+
+| Music — Goldberg aria (dB spectrogram) | Linear chirp (dB spectrogram) |
+| :------------------------------------: | :---------------------------: |
+| ![](docs/images/oa_spectrogram_music.png) | ![](docs/images/oa_spectrogram_chirp.png) |
+| **Speech — log-mel** | **Speech — waveform** |
+| ![](docs/images/oa_mel_speech.png) | ![](docs/images/oa_waveform_speech.png) |
+
+And the sounds behind the images (CC0 fixtures, playable on GitHub):
+
+**[speech](samples/testdata/speech/sample-speech-short.wav)** · **[music — Goldberg aria](samples/testdata/music/goldberg_aria_10s.wav)** · **[chirp](samples/testdata/synthetic/chirp_16k_mono.wav)**
+
 ## Quick start
 
 ```bash

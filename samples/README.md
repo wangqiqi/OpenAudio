@@ -24,7 +24,7 @@ Binaries land in `build/samples/<group>/` (or flat under `build/samples/` depend
 | `features` | `read_mel`, `mfcc_print`, `spectral_features` (descriptors, fbank/dB/CMVN) |
 | `analysis` | `analyze_speech` |
 | `audioio` | `play_tone`, `capture_playback` (record → playback; soft-skip headless) |
-| `highgui` | `play_mel` (renders + PPM/PNG) |
+| `highgui` | `render_gallery` (renders the README gallery into `docs/images/`), `play_mel` (renders + PPM/PNG) |
 | `dnn` | `session_stub` |
 | `capi` | `hello_c`, `hello_dsp` (ops, stft→istft, streaming handle) |
 
