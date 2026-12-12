@@ -202,12 +202,16 @@ piece of housekeeping, and the next ASR latency lever.
   (no small permissive ONNX candidate). **SPRINT-05**: the non-pow2 DFT
   preprocess bottleneck behind it was cut ~12× (twiddle-cached `dft_magnitude`),
   ~3.5× end-to-end (CHANGELOG Unreleased).
-- **ASR inference latency — decoder KV-cache (next lever).** After SPRINT-05
-  the remaining time is model load + greedy decode, not the frontend. Wiring
-  `decoder_with_past_model.onnx` (already shipped in the bundle, currently
-  unused) would stop re-running the full prefix each step. Bluestein chirp-z
-  (O(n log n) non-pow2 DFT) and the matching `complex_from_mono` fallback are
-  further, smaller options (`research/decisions/dnn-real-models.md`).
+- **ASR inference latency — measured; KV-cache alone loses, session reuse is
+  the real lever.** SPRINT-06 benchmarked `decoder_with_past_model.onnx`: the
+  with-past step is ~2.5× faster (5.7 ms vs 14.3 ms), but it needs a **second**
+  decoder session (+~427 ms load — the with-past model takes `input_ids[batch,1]`
+  and cannot prefill), so a single `transcribe` call is a **net loss (~280 ms)**.
+  The KV-cache only pays off when ORT sessions are reused across calls, which
+  would also amortize the ~400 ms `model_load` — an explicit `Recognizer` type
+  (preferred) or a private session cache. That is the actual next lever and a
+  maintainer design call. Bluestein chirp-z and the matching `complex_from_mono`
+  fallback remain smaller options (`research/decisions/dnn-real-models.md`).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on

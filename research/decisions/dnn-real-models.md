@@ -117,7 +117,7 @@ The resulting feature range was `[-23.0, 6.5]` (mean ≈ -20) versus whisper's `
 
 1. **Speed**: n_fft=400 is not a power of two, so `dsp::stft` falls back to an O(n²) DFT (~3.4s end-to-end). The twiddle-cached path **landed in SPRINT-05** (see below); a Bluestein chirp-z path (O(n log n)) remains the further option if more is needed; correctness is unaffected either way.
 2. **Larger models**: the same pipeline should carry to whisper base/small; only the model bundle changes.
-3. **KV-cache decoder**: `decoder_with_past_model.onnx` is present but unused; wiring it would avoid re-running the full prefix each step. After SPRINT-05 this is the largest remaining latency lever (greedy decode + decoder load now dominate).
+3. **KV-cache decoder**: `decoder_with_past_model.onnx` is present but unused. **Measured in SPRINT-06 and rejected as a standalone change** — it needs a second decoder session (+~427 ms load, since the with-past model takes `input_ids[batch,1]` and cannot prefill) that outweighs the ~2.5×/step decode saving for a single call. It only pays off with cross-call session reuse. See "KV-cache Follow-up" below.
 
 ---
 
@@ -151,7 +151,66 @@ End-to-end is Amdahl-limited: model load, encoder run, and greedy decode are unc
 
 - **Won**: the twiddle table — preprocess ~12×, transcript and goldens unchanged, one focused diff (`modules/dsp/src/fft.cpp`).
 - **Kept as-is**: `RealFft` power-of-two path and the golden baselines; no public signature changed.
-- **Deferred (not lost)**: Bluestein chirp-z for non-pow2 (O(n log n), higher complexity/risk); the identical naive-DFT fallback in `complex_from_mono` (only `stft_complex`/capi use it, ASR does not); and the decoder KV-cache, now the biggest remaining lever.
+- **Deferred (not lost)**: Bluestein chirp-z for non-pow2 (O(n log n), higher complexity/risk); the identical naive-DFT fallback in `complex_from_mono` (only `stft_complex`/capi use it, ASR does not); and the decoder KV-cache — **measured in SPRINT-06 and rejected as a standalone change** (it needs a second decoder session whose load cost outweighs the per-step saving; see the KV-cache follow-up below). Cross-call session reuse is the real lever.
+
+---
+
+## KV-cache Follow-up: Measured, Rejected Standalone (SPRINT-06)
+
+**Date**: 2026-12-13  
+**Status**: Spike — measured, decided **not** to land; real lever identified.
+
+### Question
+
+SPRINT-05 left greedy decode + decoder load as the dominant latency. The
+obvious next lever was wiring `decoder_with_past_model.onnx` (KV-cache) so each
+decoder step processes one new token instead of re-running the whole prefix.
+
+### Measurement
+
+ORT micro-benchmark on this machine (whisper-tiny bundle, CPU EP):
+
+| Quantity | Value |
+|----------|-------|
+| `decoder_model.onnx` session load | ~390 ms |
+| `decoder_with_past_model.onnx` session load (**extra**) | ~427 ms |
+| full decoder step (`input_ids[1,T]`, T=10) | ~14.3 ms |
+| with-past step (`input_ids[1,1]` + cached K/V) | ~5.7 ms (**~2.5× faster**) |
+
+For an ~18-step decode: current = 18 full runs ≈ **258 ms**; KV-cache = extra
+load + prefill + 17 cached steps ≈ **538 ms** → **net loss ≈ 280 ms**.
+
+### Why it loses
+
+The with-past model's `input_ids` is fixed at `[batch, 1]`, so it **cannot
+prefill** — `decoder_model.onnx` must still be loaded to produce the first
+step's logits and the initial cross/self-attention K/V. Two decoder sessions
+means paying the ~427 ms second load on **every** `transcribe` call, which
+dwarfs the ~8.7 ms/step decode saving. The number of `Session::run` calls is
+unchanged (18 either way); the KV-cache only removes per-step *compute*, not
+the per-call overhead or the cross-attention over the encoder frames.
+
+### The real lever: cross-call session reuse
+
+The per-step win is real (~2.5×) and the ~400 ms `model_load` is the single
+biggest cost — but both only amortize if the ORT sessions live across calls.
+That is a design change, not a drop-in:
+
+- **Option A — explicit `Recognizer`/engine type** (model loaded once, many
+  `transcribe` calls): cleanest, additive public API, no surprise. Preferred.
+- **Option B — private `thread_local` session cache**: no API change, but
+  implicit ~150 MB residency per calling thread.
+
+Either unlocks repeated-call ASR at roughly **~0.45 s** (vs ~1.0 s today) and
+makes the KV-cache a net win. Deferred to a maintainer design decision.
+
+### Won / kept / deferred
+
+- **Won**: a measured answer — KV-cache standalone is a loser; recorded so it
+  is not re-attempted blindly.
+- **Kept**: the single-session `transcribe` path unchanged (no regression).
+- **Deferred**: session reuse (Option A/B above) **together with** the KV-cache;
+  Bluestein chirp-z; the `complex_from_mono` fallback.
 
 ---
 
