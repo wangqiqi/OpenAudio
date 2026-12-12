@@ -33,13 +33,17 @@ All notable changes to OpenAudio are documented in this file.
   ms, mel 8.57 → 8.35 ms. FFT butterflies, the ACF inverse and mel apply are
   still scalar (see ROADMAP).
 
-- **dsp**: `time_stretch` keeps attacks in place on slow-down (0.5-1x): an
-  energy-onset detector locks the natural continuation instead of letting
-  the similarity search slide the transient. Tests cover 0.25-6x for exact
-  length, pitch and level, a click train at 0.5x (all six clicks sharp and
-  evenly spaced) and a 220+330 Hz pair at 0.25x/3x (both partials survive).
-  Known limits: at 0.25x WSOLA repeats a transient, and at 2x an attack on
-  an analysis-window edge is diluted by the overlap-add.
+- **dsp**: `time_stretch` protects transients across the whole rate range.
+  Slow-down: an energy-onset detector locks the natural continuation and the
+  analysis position never rewinds into an already-played attack, so deep
+  slow-downs no longer repeat a transient. Speed-up: a transient-aware
+  window switch slides each analysis window so attacks sit mid-window instead
+  of being diluted at an overlap-add edge. Clean to 0.25x~3x — click trains
+  keep all six attacks sharp and evenly spaced at 0.25x and 2x, a 220+330 Hz
+  pair keeps both partials at 0.25x/3x, exact length/pitch/level holds across
+  0.25-6x, and a real-music integration test (goldberg aria, 44.1 kHz stereo)
+  preserves level and spectral centroid at 0.25x/3x; `pitch_shift` is
+  spot-checked at ±2 octaves. See `research/decisions/time-stretch.md`.
 
 - **opencv_bridge**: A/V alignment primitives — `frame_to_sample` /
   `sample_to_frame` / `frame_to_microseconds` and `audio_slice_for_frames`

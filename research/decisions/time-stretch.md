@@ -78,6 +78,10 @@ formants move with the pitch.
 
 ## Costs / limitations
 
+> Note: the last bullet and the "Revisit if" paragraph below describe the state
+> at decision time. SPRINT-01 since added transient protection and extended the
+> clean range to 0.25x~3x — see the addendum at the end of this file.
+
 - Search cost is O(tolerance x overlap) per synthesis frame; frames are
   sequential, candidates are scored in parallel (`oa::parallel_for`,
   bit-identical to serial). ~6 ms per second of 16 kHz mono at rate 1.5
@@ -93,3 +97,33 @@ formants move with the pitch.
 Revisit if: strong polyphonic material needs better handling (add transient
 protection or a phase-locked vocoder as a second engine behind the same
 signature), or stretch factors beyond 2x must sound clean.
+
+## Addendum (SPRINT-01): transient protection lands
+
+Both "revisit if" triggers above fired, and both are now answered inside WSOLA
+— no second engine was needed:
+
+- **Slow-down (< 1x):** the energy-onset transient lock that covered 0.5-1x now
+  covers the whole slow-down side, and the analysis position is clamped
+  monotonic (`p = max(best, p + 1)`) so the similarity search can never rewind
+  into an attack it has already played. That removed the 0.25x transient
+  *repetition* — the search used to re-cover the same transient region at a new
+  phase, duplicating the peak.
+- **Speed-up (> 1x):** analysis windows tile with little or no overlap, so an
+  attack landing near a window edge was attenuated by the Hann taper — or lost
+  outright where the taper reaches zero. A transient-aware window switch now
+  slides the chosen window by whole hops (within the search range) until the
+  next attack sits mid-window, where the weight is maximal. That keeps 2x/3x
+  attacks sharp instead of diluted.
+
+Verified on click trains (all six attacks sharp and evenly spaced at 0.25x and
+2x), a 220+330 Hz dual-partial pair (both partials survive 0.25x/3x), and a
+real-music integration test — the goldberg aria at 44.1 kHz stereo, level and
+spectral centroid preserved at 0.25x/3x. `pitch_shift` is spot-checked at ±2
+octaves (which drive the stretch at rate 0.25 and 4.0). The practical clean
+range is now 0.25x~3x; the accepted range stays [1/8, 8].
+
+The phase-locked vocoder remains the optional second engine behind the same
+signature, but nothing in the current range needs it. Determinism is unchanged:
+the search still scores candidates independently and the argmax is serial, so
+parallel output is bit-identical to serial (re-verified across 1/2/4/8 threads).

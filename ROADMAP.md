@@ -149,11 +149,16 @@ forward opportunistically.
 - SIMD kernels: **partial** — runtime AVX2 for FIR and the FFT magnitude
   loop (scalar fallback via `OA_DISABLE_SIMD=1`); FFT butterflies, the ACF
   inverse and mel apply remain scalar.
-- Time-scale modification beyond the safe 0.5-2x range and on strongly
-  polyphonic material. **Partial**: transient lock on 0.5-1x; 0.25x repeats
-  transients and 2x dilutes attacks near an analysis-window edge — next is
-  transient-aware window switching (a phase-locked vocoder remains the
-  alternative second engine behind the same signature).
+- ~~Time-scale modification beyond the safe 0.5-2x range and on strongly
+  polyphonic material~~ **Landed (WSOLA)**: the transient lock now covers the
+  whole slow-down side and the analysis position never rewinds into an
+  already-played attack (0.25x no longer repeats transients), and
+  transient-aware window switching keeps attacks sharp at speed-up (no more
+  dilution at an analysis-window edge). Clean to 0.25x~3x on click trains,
+  dual partials and real music (goldberg integration test); `pitch_shift`
+  spot-checked at ±2 octaves. A phase-locked vocoder stays an optional second
+  engine behind the same signature, should rates outside this range ever need
+  to sound clean.
 
 **Analysis breadth**
 
