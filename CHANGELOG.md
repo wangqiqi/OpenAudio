@@ -13,6 +13,13 @@ All notable changes to OpenAudio are documented in this file.
   the old path. The gallery shrinks without a pixel changing: mel 66 KB →
   47 KB, music spectrogram 65 KB → 45 KB, chirp 14 KB → 9 KB.
 
+- **highgui**: `imshow` / `waitKey` have a Linux backend. Xlib is loaded with
+  `dlopen` (no link-time dependency; the default build stays X11-free),
+  windows are reused by name, `waitKey` pumps events for the requested
+  delay and returns the X keysym (or -1), and a missing display reports
+  `NotImplemented` so headless CI and the macOS/Windows builds soft-skip.
+  See `research/decisions/imshow-backend.md`.
+
 ## [1.0.0] - 2026-12-12
 
 First stable release: the public API is frozen for 1.x. No library code

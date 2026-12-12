@@ -1,4 +1,6 @@
 #include <oa/highgui/highgui.hpp>
+
+#include "x11_window.hpp"
 #include <oa/audioio/audioio.hpp>
 
 #include "png_writer.hpp"
@@ -160,11 +162,11 @@ Image renderMel(const Spectrogram& mel, Size size) {
   return render_matrix(mel, size, /*db_scale=*/false);
 }
 
-Status imshow(const std::string& /*win*/, const Image& /*image*/) {
-  return Status::error(StatusCode::NotImplemented, "highgui::imshow: no window backend in v0.1");
+Status imshow(const std::string& win, const Image& image) {
+  return internal::x11_show(win, image);
 }
 
-int waitKey(int /*delay_ms*/) { return -1; }
+int waitKey(int delay_ms) { return internal::x11_wait_key(delay_ms); }
 
 Status imwrite(const std::string& path, const Image& image) {
   if (image.empty() || image.channels() < 3) {

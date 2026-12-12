@@ -4,4 +4,8 @@ oa_add_module(highgui
     src/highgui.cpp
     src/deflate.cpp
     src/png_writer.cpp
+    src/x11_window.cpp
 )
+
+# X11 is dlopen'd, not linked; only the loader needs to be resolvable.
+target_link_libraries(oa_highgui PRIVATE ${CMAKE_DL_LIBS})

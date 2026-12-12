@@ -8,6 +8,7 @@
 | [testing.md](testing.md) | Unit vs integration tests, fixtures |
 | [samples.md](samples.md) | Per-module examples and `OPENAUDIO_SAMPLES_LIST` |
 | [capi.md](capi.md) | C API + Python ctypes bindings |
+| [api-conventions.md](api-conventions.md) | frozen 1.x semantics: errors, units, framing, determinism |
 
 Design notes live under [`../research/`](../research/) — the decision
 records behind shipped features:
@@ -18,5 +19,6 @@ records behind shipped features:
 | [multichannel-stft.md](../research/decisions/multichannel-stft.md) | per-channel `stft_channels` / `istft_channels` |
 | [time-stretch.md](../research/decisions/time-stretch.md) | WSOLA `time_stretch` / `pitch_shift` (the phase vocoder lost) |
 | [png-filter-selection.md](../research/decisions/png-filter-selection.md) | PNG filters chosen per image, not per row |
+| [imshow-backend.md](../research/decisions/imshow-backend.md) | X11 via `dlopen` for `imshow` / `waitKey` |
 
 License comparisons live under [`../research/comparisons/`](../research/comparisons/).

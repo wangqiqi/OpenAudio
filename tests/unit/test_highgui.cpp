@@ -519,6 +519,28 @@ int main() {
     std::remove("oa_test_manycolours.png");
   }
 
+  // imshow/waitKey: with a display the X11 window path runs (and reuses the
+  // window); without one the call reports NotImplemented instead of
+  // crashing. CI is headless, so the window half is skipped there.
+  {
+    const char* display = std::getenv("DISPLAY");
+    const std::string saved = display != nullptr ? display : "";
+    if (display != nullptr) {
+      unsetenv("DISPLAY");
+      CHECK(oa::highgui::imshow("oa_test_headless", img).code() ==
+            oa::StatusCode::NotImplemented);
+      setenv("DISPLAY", saved.c_str(), 1);
+      CHECK(oa::highgui::imshow("oa_test_window", img).ok());
+      CHECK(oa::highgui::waitKey(20) == -1);  // timeout, nothing pressed
+      CHECK(oa::highgui::imshow("oa_test_window", img).ok());  // reuse
+      CHECK(oa::highgui::waitKey(5) == -1);
+    } else {
+      CHECK(oa::highgui::imshow("oa_test_window", img).code() ==
+            oa::StatusCode::NotImplemented);
+      CHECK(oa::highgui::waitKey(5) == -1);
+    }
+  }
+
   // The rendered mel spectrogram: a colormap image, where the per-row filter
   // choice matters more than for a gradient.
   {

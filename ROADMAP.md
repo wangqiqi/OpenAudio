@@ -180,7 +180,7 @@ forward opportunistically.
   pins both in `test_core`.
 
 **Platform backends**
-- `imshow` window backend (see Spikes: X11 via dlopen vs headless-first).
+- ~~`imshow` window backend~~ **Done** (Linux): Xlib via `dlopen`, headless reports `NotImplemented` — `research/decisions/imshow-backend.md`.
 - dnn backend: ONNX Runtime behind `WITH_ORT` (asr/tts/generation modules
   come alive); never in the default build.
 - opencv_bridge sync: audio/video alignment primitives now that capture
@@ -194,7 +194,7 @@ forward opportunistically.
 |----------|------------------|--------|
 | PNG encoder | **Resolved**: in-tree deflate encoder with two whole-image filter strategies (`highgui/deflate.cpp`, `research/decisions/png-filter-selection.md`); palette PNGs are the next size step (v1.x) | — |
 | Thread pool vs fork-join | **Resolved**: persistent pool shipped; default serial, nested parallel degenerates gracefully | — |
-| GUI backend for `imshow` | X11 via dlopen (in-tree) vs headless-first (render + PNG, no window) | v1.x highgui |
+| GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see `research/decisions/imshow-backend.md` | — |
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
 
