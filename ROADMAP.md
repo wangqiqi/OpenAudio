@@ -87,15 +87,27 @@ bindings note under v1.x.
 
 ## v1.0 — API freeze (stability release)
 
-Theme: make downstreams able to commit.
+Theme: make downstreams able to commit. All five items are in place;
+the release itself (bump, tag, notes) awaits a go.
 
-- Full public-API audit: every `oa/**` header documented, semantics
-  standardized (sample-rate propagation, channel order, units, padding).
-- Cross-platform CI: macOS and Windows jobs alongside Linux (incl. the
-  sanitize job where supported).
-- Packaging: vcpkg port, Homebrew formula, `FetchContent` example project.
-- `capi` ABI versioning review (the stable entry point for bindings).
-- Documented performance budgets per hot path with CI warning thresholds.
+- ~~Full public-API audit~~ **Done**: `docs/api-conventions.md` collects
+  the semantics (errors, units, sample-rate/channel propagation, framing,
+  determinism, naming, header hygiene) with a per-header index of the
+  public surface; a missing-comment sweep left one gap, now closed.
+- ~~Cross-platform CI~~ **Drafted**: macOS (CoreAudio backend compiles;
+  device test soft-skips) and Windows (MSVC) jobs alongside Linux, written
+  blind — the first push tunes the toolchain friction.
+- ~~Packaging~~: `examples/consumer` verifies the `FetchContent` /
+  `find_package` flow end to end (and flushed out the CMAKE_SOURCE_DIR
+  anchoring that broke subproject consumption — fixed); vcpkg and Homebrew
+  templates under `packaging/` wait for the release tarball to fill
+  REF/sha256 and be submitted upstream.
+- ~~`capi` ABI versioning~~ **Done**: `OA_CAPI_ABI_VERSION` (currently 1),
+  `OA_CAPI_ABI_AT_LEAST(n)`, `oa_abi_version()` at runtime; append-only
+  contract documented in the status header and docs/capi.md.
+- ~~Documented performance budgets~~ **Done**: `oa_bench_dsp` prints the
+  ceiling next to every measurement; rows past it come out as OVER and the
+  CI benchmark job surfaces them as step-summary warnings (not a gate).
 
 ## v1.x — Exploration (not committed)
 
@@ -104,13 +116,16 @@ forward opportunistically.
 
 **C API surface**
 
-- Still C++-only (add behind the same options-struct pattern as the
-  analysis entries): filter family (`biquad` / `apply_fir` / `fft_convolve`),
-  spectral descriptors + `delta`, `fbankFromSpectrogram` / `power_to_db` /
-  `cmvn` / MFCC, `setNumThreads` / `getNumThreads`, `AudioBuffer::clone`,
-  24-bit `oa_write_wav`, mel `win_length` / `window` / `center` options,
-  multichannel `stft_channels` / `istft_channels`, `griffin_lim`,
-  `time_stretch` / `pitch_shift`.
+- ~~Bring the C++-only surface to C~~ **Done** (behind the established
+  options-struct pattern): the filter family, spectral descriptors +
+  `delta`, `fbank` / `power_to_db` / `cmvn` / MFCC, thread controls,
+  `oa_audio_clone`, 16/24/32-bit `oa_write_wav_bits`, mel
+  `win_length` / `window` / `center` / band options, multichannel
+  `oa_stft_channels` / `oa_istft_channels`, `oa_griffin_lim`,
+  `oa_time_stretch` / `oa_pitch_shift` — all C-tested with values, bound
+  in ctypes, asserted in the smoke. What remains C++-only is the
+  deprecation-free core (`StftStream` increment API surface grows only as
+  needed) and anything still moving.
 
 **Language bindings**
 
