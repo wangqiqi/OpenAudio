@@ -81,8 +81,9 @@ The post-v0.7 optimization wave; releasing it documents the new baseline.
 
 ## v0.9 — Runtime & ergonomics (fully landed)
 
-All v0.9 items are merged; the list above carries the details. Leftover
-folded into v1.x: ctypes coverage for the new C handles (ops/streams).
+All v0.9 items are merged; the list above carries the details. The one
+leftover (ctypes coverage of the new handles) has since landed — see the
+bindings note under v1.x.
 
 ## v1.0 — API freeze (stability release)
 
@@ -103,8 +104,12 @@ forward opportunistically.
 
 **Language bindings**
 
-- ctypes coverage for the new C handles: `oa_ops_*`, complex STFT/istft and
-  the `oa_stft_stream` / `oa_istft_stream` handles (small — C API stable).
+- ~~ctypes coverage for the new C handles~~ **Done**: `oa_ops_*`, complex
+  STFT/istft and the `oa_stft_stream` / `oa_istft_stream` handles are all
+  bound (with copy / zero-copy results), alongside `oa_write_wav`,
+  `oa_audio_create` and a real `speech_segments(vad)` — pinned by a
+  value-asserting smoke, which also flushed out `Audio.data()` having
+  wrapped the handle rather than the sample storage.
 
 **Codecs / formats**
 

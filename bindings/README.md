@@ -17,8 +17,8 @@ cmake --build build -j
 
 | Path | Role |
 |------|------|
-| `bindings/python/openaudio/` | Package (`version`, `read_wav`, `mel_spectrogram`, `vad_energy`, …) |
-| `bindings/python/examples/smoke_wav_mel.py` | Smoke against `samples/testdata/` |
+| `bindings/python/openaudio/` | Package — the full C API surface: WAV read/write, audio creation, resample, buffer ops (`add` / `clip` / `normalize_*` / …), `mel_spectrogram`, `stft` / `stft_complex` / `istft`, the `StftStream` / `IstftStream` handles, VAD + `speech_segments`, `pitch_f0` |
+| `bindings/python/examples/smoke_wav_mel.py` | Smoke with value assertions against `samples/testdata/` |
 
 ```bash
 OA_CAPI_LIB=$(find build -name 'liboa_capi.so' | head -1) \

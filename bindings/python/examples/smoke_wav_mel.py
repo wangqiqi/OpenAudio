@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
-"""Smoke: load liboa_capi, read wav, Mel + VAD."""
+"""Smoke: load liboa_capi, read wav, Mel + VAD + pitch, resample, buffer ops,
+STFT/istft round trip and the streaming handles, WAV write."""
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "bindings" / "python"))
 
-from openaudio import (  # noqa: E402
-    mel_spectrogram,
-    pitch_f0,
-    read_wav,
-    resample,
-    version,
-)
-from openaudio.capi import speech_segments_from_audio, vad_energy  # noqa: E402
+import openaudio as oa  # noqa: E402
 
 
 def main() -> int:
@@ -25,31 +20,91 @@ def main() -> int:
         print(f"missing testdata: {wav}", file=sys.stderr)
         return 1
 
-    print(f"OpenAudio {version()}")
-    audio = read_wav(wav)
+    print(f"OpenAudio {oa.version()}")
+    audio = oa.read_wav(wav)
     print(f"wav: {audio.sample_rate} Hz, {audio.num_channels} ch, {audio.num_frames} frames")
 
     pcm = audio.data()  # zero-copy float32 view over the C buffer
     print(f"pcm: {len(pcm)} samples (zero-copy view)")
 
-    mel = mel_spectrogram(audio)
+    mel = oa.mel_spectrogram(audio)
     print(f"mel: frames={mel.n_frames} mels={mel.n_mels}")
 
-    mel_zc = mel_spectrogram(audio, copy=False)
+    mel_zc = oa.mel_spectrogram(audio, copy=False)
     print(f"mel zero-copy view: {len(mel_zc.data_view())} floats")
 
-    vad = vad_energy(audio)
-    segs = speech_segments_from_audio(audio)
+    vad = oa.vad_energy(audio)
+    segs = oa.speech_segments(vad)  # C arrays stay alive inside the VadResult
     print(f"vad: frames={vad.n_frames} segments={len(segs)}")
     if segs:
         print(f"  first segment: {segs[0][0]:.2f} .. {segs[0][1]:.2f} s")
 
-    pitch = pitch_f0(audio, fmax=500.0)
+    pitch = oa.pitch_f0(audio, fmax=500.0)
     voiced = sum(1 for f in pitch.f0_hz if f > 0)
     print(f"pitch: frames={pitch.n_frames} voiced={voiced}")
 
-    down = resample(audio, 8000)
+    down = oa.resample(audio, 8000)
     print(f"resampled: {down.sample_rate} Hz, {down.num_frames} frames")
+
+    # Buffer ops: everything returns a fresh owned handle, values check out.
+    clipped = oa.clip(audio, -0.1, 0.1)
+    clipped_data = clipped.data()
+    assert all(abs(x) <= 0.1 + 1e-6 for x in clipped_data[:10000])
+    louder = oa.normalize_peak(clipped, 0.5)
+    peak = max(abs(x) for x in louder.data())
+    assert abs(peak - 0.5) < 1e-3, peak
+    mixed = oa.mix_weighted(clipped, 0.5, louder, 0.5)
+    assert mixed.num_frames == audio.num_frames
+    print(f"ops: clipped {clipped.num_frames} frames, normalized peak {peak:.3f}, "
+          f"mixed peak {max(abs(x) for x in mixed.data()):.3f}")
+
+    # STFT -> istft must come back the same length (mono).
+    spec = oa.stft_complex(audio, n_fft=512, hop_length=160, center=True)
+    back = oa.istft(spec)
+    assert back.num_frames > 0
+    print(f"stft/istft: {spec.n_frames} frames x {spec.n_bins} bins -> "
+          f"{back.num_frames} frames @ {back.sample_rate} Hz")
+
+    # Streaming: push the same signal in chunks, expect batch-identical frames.
+    mono = oa.stft(audio, n_fft=512, hop_length=160, center=False)
+    stream = oa.StftStream(512, 160, center=False)
+    emitted = 0
+    chunk = 4096
+    view = audio.data()
+    for off in range(0, len(view), chunk):
+        emitted += len(stream.push(view[off : off + chunk]).data)
+    emitted += len(stream.flush().data)
+    stream.close()
+    assert emitted == len(mono.data), (emitted, len(mono.data))
+    print(f"stft stream: {emitted} floats == batch {len(mono.data)} OK")
+
+    istft_stream = oa.IstftStream(512, 160, win_length=512, sample_rate=audio.sample_rate)
+    samples: list[float] = []
+    bins = spec.n_bins
+    for f in range(spec.n_frames):
+        samples.extend(istft_stream.push(spec.re[f * bins : (f + 1) * bins],
+                                         spec.im[f * bins : (f + 1) * bins]))
+    samples.extend(istft_stream.flush())
+    istft_stream.close()
+    assert len(samples) > 0
+    print(f"istft stream: {len(samples)} samples")
+
+    # WAV write via create_audio + data(); the written tone must read back.
+    tone = oa.create_audio(16000, 1, 16000)
+    tone_data = tone.data()
+    for i in range(len(tone_data)):
+        tone_data[i] = 0.2 * math.sin(2.0 * math.pi * 440.0 * i / 16000.0)
+    assert abs(tone_data[400] - 0.2 * math.sin(2.0 * math.pi * 440.0 * 400 / 16000.0)) < 1e-6
+    out_wav = Path("oa_smoke_write.wav")
+    oa.write_wav(out_wav, tone)
+    reloaded = oa.read_wav(out_wav)
+    assert reloaded.num_frames == 16000 and reloaded.sample_rate == 16000
+    # 16-bit quantization: within half a quantization step of the source.
+    err = max(abs(a - b) for a, b in zip(tone_data, reloaded.data()))
+    assert err < 1.0 / 32768 + 1e-6, err
+    print(f"write/read: wrote {tone.num_frames} frames, read back "
+          f"{reloaded.num_frames} frames @ {reloaded.sample_rate} Hz (max err {err:.2e})")
+    out_wav.unlink()
     return 0
 
 

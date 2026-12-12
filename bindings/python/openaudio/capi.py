@@ -7,7 +7,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Tuple
 
 _lib: Optional[ctypes.CDLL] = None
 
@@ -85,6 +85,42 @@ class _OaPitchResult(ctypes.Structure):
         ("n_frames", ctypes.c_int),
         ("hop_length", ctypes.c_int),
         ("frame_length", ctypes.c_int),
+        ("sample_rate", ctypes.c_int),
+    ]
+
+
+class _OaStftOptions(ctypes.Structure):
+    _fields_ = [
+        ("n_fft", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("win_length", ctypes.c_int),
+        ("window", ctypes.c_int),
+        ("center", ctypes.c_int),
+    ]
+
+
+class _OaSpectrogram(ctypes.Structure):
+    _fields_ = [
+        ("data", ctypes.POINTER(ctypes.c_float)),
+        ("n_frames", ctypes.c_int),
+        ("n_bins", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("n_fft", ctypes.c_int),
+        ("sample_rate", ctypes.c_int),
+    ]
+
+
+class _OaComplexSpec(ctypes.Structure):
+    _fields_ = [
+        ("re", ctypes.POINTER(ctypes.c_float)),
+        ("im", ctypes.POINTER(ctypes.c_float)),
+        ("n_frames", ctypes.c_int),
+        ("n_bins", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("n_fft", ctypes.c_int),
+        ("win_length", ctypes.c_int),
+        ("window", ctypes.c_int),
+        ("center", ctypes.c_int),
         ("sample_rate", ctypes.c_int),
     ]
 
@@ -212,6 +248,101 @@ def _bind(lib: ctypes.CDLL) -> None:
     lib.oa_pitch_result_free.restype = None
     lib.oa_pitch_result_free.argtypes = [ctypes.POINTER(_OaPitchResult)]
 
+    lib.oa_audio_create.restype = ctypes.c_void_p
+    lib.oa_audio_create.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+
+    lib.oa_audio_data_const.restype = ctypes.POINTER(ctypes.c_float)
+    lib.oa_audio_data_const.argtypes = [ctypes.c_void_p]
+
+    lib.oa_audio_num_samples.restype = ctypes.c_int
+    lib.oa_audio_num_samples.argtypes = [ctypes.c_void_p]
+
+    lib.oa_write_wav.restype = _OaStatus
+    lib.oa_write_wav.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+
+    lib.oa_stft_options_default.restype = None
+    lib.oa_stft_options_default.argtypes = [ctypes.POINTER(_OaStftOptions)]
+
+    lib.oa_stft.restype = _OaStatus
+    lib.oa_stft.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaStftOptions),
+        ctypes.POINTER(_OaSpectrogram),
+    ]
+
+    lib.oa_spectrogram_free.restype = None
+    lib.oa_spectrogram_free.argtypes = [ctypes.POINTER(_OaSpectrogram)]
+
+    lib.oa_stft_complex.restype = _OaStatus
+    lib.oa_stft_complex.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaStftOptions),
+        ctypes.POINTER(_OaComplexSpec),
+    ]
+
+    lib.oa_istft.restype = ctypes.c_void_p
+    lib.oa_istft.argtypes = [ctypes.POINTER(_OaComplexSpec)]
+
+    lib.oa_complex_spec_free.restype = None
+    lib.oa_complex_spec_free.argtypes = [ctypes.POINTER(_OaComplexSpec)]
+
+    lib.oa_stft_stream_create.restype = ctypes.c_void_p
+    lib.oa_stft_stream_create.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+
+    lib.oa_stft_stream_push.restype = _OaStatus
+    lib.oa_stft_stream_push.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.c_int,
+        ctypes.POINTER(_OaSpectrogram),
+    ]
+
+    lib.oa_stft_stream_flush.restype = _OaStatus
+    lib.oa_stft_stream_flush.argtypes = [ctypes.c_void_p, ctypes.POINTER(_OaSpectrogram)]
+
+    lib.oa_stft_stream_destroy.restype = None
+    lib.oa_stft_stream_destroy.argtypes = [ctypes.c_void_p]
+
+    lib.oa_istft_stream_create.restype = ctypes.c_void_p
+    lib.oa_istft_stream_create.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+
+    lib.oa_istft_stream_push.restype = _OaStatus
+    lib.oa_istft_stream_push.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.POINTER(ctypes.c_float)),
+        ctypes.POINTER(ctypes.c_int),
+    ]
+
+    lib.oa_istft_stream_flush.restype = _OaStatus
+    lib.oa_istft_stream_flush.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.POINTER(ctypes.c_float)),
+        ctypes.POINTER(ctypes.c_int),
+    ]
+
+    lib.oa_istft_stream_destroy.restype = None
+    lib.oa_istft_stream_destroy.argtypes = [ctypes.c_void_p]
+
+    _vp = ctypes.c_void_p  # handle passed by value
+    for _op, _args in (
+        ("oa_ops_add", [_vp, _vp]),
+        ("oa_ops_mix_weighted", [_vp, ctypes.c_float, _vp, ctypes.c_float]),
+        ("oa_ops_concat", [_vp, _vp]),
+        ("oa_ops_reverse", [_vp]),
+        ("oa_ops_pad", [_vp, ctypes.c_int, ctypes.c_int]),
+        ("oa_ops_clip", [_vp, ctypes.c_float, ctypes.c_float]),
+        ("oa_ops_normalize_peak", [_vp, ctypes.c_float]),
+        ("oa_ops_normalize_rms", [_vp, ctypes.c_float]),
+        ("oa_ops_quantize", [_vp, ctypes.c_int]),
+        ("oa_ops_convert_channels", [_vp, ctypes.c_int]),
+        ("oa_ops_swap_stereo", [_vp]),
+    ):
+        fn = getattr(lib, _op)
+        fn.restype = ctypes.c_void_p
+        fn.argtypes = _args
+
 
 def _check(st: _OaStatus) -> None:
     if st.code != 0:
@@ -222,6 +353,13 @@ def _check(st: _OaStatus) -> None:
 def version() -> str:
     lib = load_library()
     return lib.oa_version().decode("utf-8")
+
+
+def _float_view(ctypes_arr, n: int) -> memoryview:
+    """Zero-copy iterable float32 view; the double cast turns ctypes' '<f'
+    (unusable for indexing/iteration) into the native format."""
+    mv = memoryview(ctypes_arr)
+    return mv.cast("B").cast("f")[:n] if n else mv.cast("B").cast("f")
 
 
 @dataclass
@@ -241,9 +379,13 @@ class Audio:
         n = self.num_frames * self.num_channels
         if n <= 0 or not self._ptr:
             return memoryview(b"")
-        addr = ctypes.cast(self._ptr, ctypes.c_void_p).value
-        arr = (ctypes.c_float * n).from_address(addr)
-        return memoryview(arr)
+        # The handle is `struct oa_audio { AudioBuffer buffer; }`, NOT the
+        # sample storage — ask the C side for the real data pointer.
+        p = load_library().oa_audio_data(self._ptr)
+        if not p:
+            return memoryview(b"")
+        addr = ctypes.cast(p, ctypes.c_void_p).value
+        return _float_view((ctypes.c_float * n).from_address(addr), n)
 
     def __del__(self) -> None:
         if getattr(self, "_ptr", None) and _lib is not None:
@@ -268,7 +410,7 @@ class Mel:
         if self._ptr is None or n <= 0:
             return memoryview(b"")
         addr = ctypes.cast(self._ptr, ctypes.c_void_p).value
-        return memoryview((ctypes.c_float * n).from_address(addr))
+        return _float_view((ctypes.c_float * n).from_address(addr), n)
 
     def __del__(self) -> None:
         ptr = getattr(self, "_ptr", None)
@@ -287,7 +429,15 @@ class VadResult:
     energy: List[float]
     n_frames: int
     hop_length: int
+    frame_length: int
     sample_rate: int
+    _c: Optional[_OaVadResult] = None  # keeps the C-side arrays alive for speech_segments()
+
+    def __del__(self) -> None:
+        c = getattr(self, "_c", None)
+        if c is not None and _lib is not None:
+            _lib.oa_vad_result_free(ctypes.byref(c))
+            self._c = None
 
 
 @dataclass
@@ -427,49 +577,415 @@ def vad_energy(audio: Audio) -> VadResult:
         energy = list(energy_arr)
     else:
         energy = []
-    result = VadResult(
+    return VadResult(
         speech=speech,
         energy=energy,
-        n_frames=vad.n_frames,
-        hop_length=vad.hop_length,
-        sample_rate=vad.sample_rate,
+        n_frames=n_frames,
+        hop_length=int(vad.hop_length),
+        frame_length=int(vad.frame_length),
+        sample_rate=int(vad.sample_rate),
+        _c=vad,  # freed by __del__; speech_segments() reads the C arrays directly
     )
-    lib.oa_vad_result_free(ctypes.byref(vad))
-    return result
 
 
 def speech_segments(
     vad: VadResult, *, min_speech_frames: int = 3, pad_frames: int = 1
-) -> Sequence[Tuple[float, float]]:
-    """Rebuild a temporary C vad from Python lists is heavy; call C path via re-VAD.
-
-    For the smoke path we expose a helper that runs vad+segments on an Audio.
-    """
-    raise NotImplementedError("Use speech_segments_from_audio(audio) instead")
+) -> List[Tuple[float, float]]:
+    """Speech spans (seconds) from a VAD result, merging gaps under
+    min_speech_frames and padding each side by pad_frames."""
+    lib = load_library()
+    c = vad._c
+    if c is None:
+        raise ValueError(
+            "speech_segments needs a VadResult from vad_energy() (its C buffers are gone)"
+        )
+    segs_ptr = ctypes.POINTER(_OaTimeSegment)()
+    count = ctypes.c_int(0)
+    st = lib.oa_speech_segments(
+        ctypes.byref(c), min_speech_frames, pad_frames, ctypes.byref(segs_ptr), ctypes.byref(count)
+    )
+    _check(st)
+    try:
+        return [
+            (float(segs_ptr[i].start_sec), float(segs_ptr[i].end_sec)) for i in range(count.value)
+        ]
+    finally:
+        if segs_ptr:
+            lib.oa_free(segs_ptr)
 
 
 def speech_segments_from_audio(
     audio: Audio, *, min_speech_frames: int = 3, pad_frames: int = 1
 ) -> List[Tuple[float, float]]:
-    lib = load_library()
-    opt = _OaVadOptions()
-    lib.oa_vad_options_default(ctypes.byref(opt))
-    vad = _OaVadResult()
-    st = lib.oa_vad_energy(audio._ptr, ctypes.byref(opt), ctypes.byref(vad))
-    _check(st)
-    segs_ptr = ctypes.POINTER(_OaTimeSegment)()
-    count = ctypes.c_int(0)
-    st = lib.oa_speech_segments(
-        ctypes.byref(vad), min_speech_frames, pad_frames, ctypes.byref(segs_ptr), ctypes.byref(count)
-    )
+    """vad_energy() + speech_segments() in one call; the VAD result is
+    dropped afterwards."""
+    vad = vad_energy(audio)
     try:
-        _check(st)
-        out: List[Tuple[float, float]] = []
-        for i in range(count.value):
-            s = segs_ptr[i]
-            out.append((float(s.start_sec), float(s.end_sec)))
-        return out
+        return speech_segments(vad, min_speech_frames=min_speech_frames, pad_frames=pad_frames)
     finally:
-        if segs_ptr:
-            lib.oa_free(segs_ptr)
-        lib.oa_vad_result_free(ctypes.byref(vad))
+        c, vad._c = vad._c, None  # free now rather than at gc time
+        if c is not None and _lib is not None:
+            _lib.oa_vad_result_free(ctypes.byref(c))
+
+
+# --- audio creation / file writing ------------------------------------------
+
+
+def create_audio(sample_rate: int, num_channels: int, num_frames: int) -> Audio:
+    """Allocate a zeroed Audio handle; fill it via audio.data() (writable)."""
+    lib = load_library()
+    ptr = lib.oa_audio_create(int(sample_rate), int(num_channels), int(num_frames))
+    if not ptr:
+        raise RuntimeError("oa_audio_create failed (invalid shape or OOM)")
+    return Audio(_ptr=ptr, sample_rate=int(sample_rate), num_channels=int(num_channels),
+                 num_frames=int(num_frames))
+
+
+def write_wav(path: str | os.PathLike[str], audio: Audio) -> None:
+    """Write 16-bit PCM WAV (the C API's current write format)."""
+    lib = load_library()
+    _check(lib.oa_write_wav(str(path).encode("utf-8"), audio._ptr))
+
+
+# --- STFT / istft ------------------------------------------------------------
+
+OA_WINDOW_HANN = 0
+OA_WINDOW_HAMMING = 1
+OA_WINDOW_RECTANGULAR = 2
+
+
+@dataclass
+class Spectrogram:
+    data: List[float]
+    n_frames: int
+    n_bins: int
+    hop_length: int
+    n_fft: int
+    sample_rate: int
+    _c: Optional[_OaSpectrogram] = None  # set when copy=False; freed on __del__
+
+    def data_view(self) -> memoryview:
+        """Zero-copy float32 view over [n_frames][n_bins] (copy=False only)."""
+        n = self.n_frames * self.n_bins
+        if self._c is None or n <= 0 or not self._c.data:
+            return memoryview(b"")
+        addr = ctypes.cast(self._c.data, ctypes.c_void_p).value
+        return _float_view((ctypes.c_float * n).from_address(addr), n)
+
+    def __del__(self) -> None:
+        c = getattr(self, "_c", None)
+        if c is not None and _lib is not None:
+            _lib.oa_spectrogram_free(ctypes.byref(c))
+            self._c = None
+
+
+@dataclass
+class ComplexSpec:
+    re: List[float]
+    im: List[float]
+    n_frames: int
+    n_bins: int
+    hop_length: int
+    n_fft: int
+    sample_rate: int
+    _c: Optional[_OaComplexSpec] = None  # set when copy=False; freed on __del__
+
+    def re_view(self) -> memoryview:
+        """Zero-copy float32 views over [n_frames][n_bins] (copy=False only)."""
+        return self._view(self._c.re if self._c else None)
+
+    def im_view(self) -> memoryview:
+        return self._view(self._c.im if self._c else None)
+
+    def _view(self, p) -> memoryview:
+        n = self.n_frames * self.n_bins
+        if p is None or n <= 0:
+            return memoryview(b"")
+        addr = ctypes.cast(p, ctypes.c_void_p).value
+        return _float_view((ctypes.c_float * n).from_address(addr), n)
+
+    def __del__(self) -> None:
+        c = getattr(self, "_c", None)
+        if c is not None and _lib is not None:
+            _lib.oa_complex_spec_free(ctypes.byref(c))
+            self._c = None
+
+
+def _stft_options(
+    lib,
+    n_fft: int,
+    hop_length: int,
+    win_length: int,
+    window: int,
+    center: bool,
+) -> _OaStftOptions:
+    opt = _OaStftOptions()
+    lib.oa_stft_options_default(ctypes.byref(opt))
+    opt.n_fft = n_fft
+    opt.hop_length = hop_length
+    opt.win_length = win_length
+    opt.window = window
+    opt.center = 1 if center else 0
+    return opt
+
+
+def _spectrogram_from_c(spec: _OaSpectrogram, copy: bool) -> Spectrogram:
+    n_frames, n_bins = int(spec.n_frames), int(spec.n_bins)
+    n = n_frames * n_bins
+    data: List[float] = []
+    if copy:
+        if spec.data and n > 0:
+            arr = ctypes.cast(spec.data, ctypes.POINTER(ctypes.c_float * n)).contents
+            data = list(arr)
+        load_library().oa_spectrogram_free(ctypes.byref(spec))
+    kept = None if copy else spec
+    return Spectrogram(
+        data=data, n_frames=n_frames, n_bins=n_bins,
+        hop_length=int(spec.hop_length), n_fft=int(spec.n_fft),
+        sample_rate=int(spec.sample_rate), _c=kept,
+    )
+
+
+def stft(
+    audio: Audio,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    win_length: int = 0,
+    window: int = OA_WINDOW_HANN,
+    center: bool = True,
+    copy: bool = True,
+) -> Spectrogram:
+    """Magnitude STFT (mono mixdown), frames x bins."""
+    lib = load_library()
+    opt = _stft_options(lib, n_fft, hop_length, win_length, window, center)
+    spec = _OaSpectrogram()
+    _check(lib.oa_stft(audio._ptr, ctypes.byref(opt), ctypes.byref(spec)))
+    return _spectrogram_from_c(spec, copy)
+
+
+def stft_complex(
+    audio: Audio,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    win_length: int = 0,
+    window: int = OA_WINDOW_HANN,
+    center: bool = True,
+    copy: bool = True,
+) -> ComplexSpec:
+    """Complex STFT (keeps phase for istft), frames x bins."""
+    lib = load_library()
+    opt = _stft_options(lib, n_fft, hop_length, win_length, window, center)
+    spec = _OaComplexSpec()
+    _check(lib.oa_stft_complex(audio._ptr, ctypes.byref(opt), ctypes.byref(spec)))
+    n_frames, n_bins = int(spec.n_frames), int(spec.n_bins)
+    n = n_frames * n_bins
+
+    def copy_arr(p) -> List[float]:
+        if p and n > 0:
+            return list(ctypes.cast(p, ctypes.POINTER(ctypes.c_float * n)).contents)
+        return []
+
+    if copy:
+        re, im = copy_arr(spec.re), copy_arr(spec.im)
+        load_library().oa_complex_spec_free(ctypes.byref(spec))
+        kept = None
+    else:
+        re, im, kept = [], [], spec
+    return ComplexSpec(
+        re=re, im=im, n_frames=n_frames, n_bins=n_bins,
+        hop_length=int(spec.hop_length), n_fft=int(spec.n_fft),
+        sample_rate=int(spec.sample_rate), _c=kept,
+    )
+
+
+def istft(spec: ComplexSpec) -> Audio:
+    """Overlap-add inverse; returns a new owned mono Audio handle."""
+    lib = load_library()
+    c = spec._c
+    owned: Optional[_OaComplexSpec] = None
+    if c is None:
+        # Python-side copies: build a transient C struct whose arrays point
+        # at ctypes buffers we allocate here (alive for the duration).
+        n = spec.n_frames * spec.n_bins
+        owned = _OaComplexSpec()
+        owned.re = ctypes.cast(
+            (ctypes.c_float * n)(*spec.re) if n else None, ctypes.POINTER(ctypes.c_float))
+        owned.im = ctypes.cast(
+            (ctypes.c_float * n)(*spec.im) if n else None, ctypes.POINTER(ctypes.c_float))
+        owned.n_frames = spec.n_frames
+        owned.n_bins = spec.n_bins
+        owned.hop_length = spec.hop_length
+        owned.n_fft = spec.n_fft
+        owned.sample_rate = spec.sample_rate
+        c = owned
+    ptr = lib.oa_istft(ctypes.byref(c))
+    if not ptr:
+        raise RuntimeError("oa_istft failed (invalid spectrogram or OOM)")
+    info = _OaAudioInfo()
+    _check(lib.oa_audio_get_info(ptr, ctypes.byref(info)))
+    return Audio(_ptr=ptr, sample_rate=info.sample_rate,
+                 num_channels=info.num_channels, num_frames=info.num_frames)
+
+
+class StftStream:
+    """Incremental STFT; frames match the batch transform bit for bit."""
+
+    def __init__(self, n_fft: int = 512, hop_length: int = 160, win_length: int = 0,
+                 window: int = OA_WINDOW_HANN, center: bool = True) -> None:
+        lib = load_library()
+        self._ptr = lib.oa_stft_stream_create(
+            int(n_fft), int(hop_length), int(win_length), int(window), 1 if center else 0)
+        if not self._ptr:
+            raise RuntimeError("oa_stft_stream_create failed")
+
+    def push(self, mono) -> Spectrogram:
+        """Append mono samples (sequence of floats or a float32 buffer);
+        returns the newly completed frames."""
+        lib = load_library()
+        arr = _as_float_array(mono)
+        spec = _OaSpectrogram()
+        _check(lib.oa_stft_stream_push(self._ptr, arr, len(arr), ctypes.byref(spec)))
+        return _spectrogram_from_c(spec, copy=True)
+
+    def flush(self) -> Spectrogram:
+        """Finalize; emits the trailing frame (if any)."""
+        lib = load_library()
+        spec = _OaSpectrogram()
+        _check(lib.oa_stft_stream_flush(self._ptr, ctypes.byref(spec)))
+        return _spectrogram_from_c(spec, copy=True)
+
+    def close(self) -> None:
+        if getattr(self, "_ptr", None):
+            load_library().oa_stft_stream_destroy(self._ptr)
+            self._ptr = None
+
+    def __del__(self) -> None:
+        self.close()
+
+
+class IstftStream:
+    """Incremental istft (center=false framings)."""
+
+    def __init__(self, n_fft: int = 512, hop_length: int = 160, win_length: int = 0,
+                 window: int = OA_WINDOW_HANN, sample_rate: int = 16000) -> None:
+        lib = load_library()
+        self._ptr = lib.oa_istft_stream_create(
+            int(n_fft), int(hop_length), int(win_length), int(window), int(sample_rate))
+        if not self._ptr:
+            raise RuntimeError("oa_istft_stream_create failed")
+
+    def push(self, re, im) -> List[float]:
+        """Feed one complex frame (n_bins values each); returns new samples."""
+        lib = load_library()
+        re_arr, im_arr = _as_float_array(re), _as_float_array(im)
+        if len(re_arr) != len(im_arr):
+            raise ValueError("re/im length mismatch")
+        out = ctypes.POINTER(ctypes.c_float)()
+        count = ctypes.c_int(0)
+        _check(lib.oa_istft_stream_push(
+            self._ptr, re_arr, im_arr, ctypes.byref(out), ctypes.byref(count)))
+        try:
+            return _take_floats(out, count.value)
+        finally:
+            if out:
+                lib.oa_free(out)
+
+    def flush(self) -> List[float]:
+        lib = load_library()
+        out = ctypes.POINTER(ctypes.c_float)()
+        count = ctypes.c_int(0)
+        _check(lib.oa_istft_stream_flush(self._ptr, ctypes.byref(out), ctypes.byref(count)))
+        try:
+            return _take_floats(out, count.value)
+        finally:
+            if out:
+                lib.oa_free(out)
+
+    def close(self) -> None:
+        if getattr(self, "_ptr", None):
+            load_library().oa_istft_stream_destroy(self._ptr)
+            self._ptr = None
+
+    def __del__(self) -> None:
+        self.close()
+
+
+def _as_float_array(values):
+    """A ctypes float array from a float32 buffer or a Python sequence."""
+    if isinstance(values, ctypes.Array):
+        return values
+    if isinstance(values, memoryview):
+        values = values.cast("B").tobytes()
+    if isinstance(values, (bytes, bytearray)):
+        n = len(values) // 4
+        return (ctypes.c_float * n).from_buffer_copy(bytes(values[: n * 4]))
+    seq = list(values)
+    return (ctypes.c_float * len(seq))(*seq)
+
+
+def _take_floats(p, n: int) -> List[float]:
+    if p and n > 0:
+        return list(ctypes.cast(p, ctypes.POINTER(ctypes.c_float * n)).contents)
+    return []
+
+
+# --- buffer ops ---------------------------------------------------------------
+
+
+def _wrap_audio(ptr) -> Audio:
+    if not ptr:
+        raise RuntimeError("oa_ops call failed (layout mismatch, empty or invalid input)")
+    lib = load_library()
+    info = _OaAudioInfo()
+    _check(lib.oa_audio_get_info(ptr, ctypes.byref(info)))
+    return Audio(_ptr=ptr, sample_rate=info.sample_rate,
+                 num_channels=info.num_channels, num_frames=info.num_frames)
+
+
+def add(a: Audio, b: Audio) -> Audio:
+    """Sample-wise sum (not saturated)."""
+    return _wrap_audio(load_library().oa_ops_add(a._ptr, b._ptr))
+
+
+def mix_weighted(a: Audio, weight_a: float, b: Audio, weight_b: float) -> Audio:
+    return _wrap_audio(load_library().oa_ops_mix_weighted(a._ptr, float(weight_a), b._ptr, float(weight_b)))
+
+
+def concat(a: Audio, b: Audio) -> Audio:
+    """Concatenate along time; formats must match."""
+    return _wrap_audio(load_library().oa_ops_concat(a._ptr, b._ptr))
+
+
+def reverse(a: Audio) -> Audio:
+    return _wrap_audio(load_library().oa_ops_reverse(a._ptr))
+
+
+def pad(a: Audio, head_frames: int = 0, tail_frames: int = 0) -> Audio:
+    return _wrap_audio(load_library().oa_ops_pad(a._ptr, int(head_frames), int(tail_frames)))
+
+
+def clip(a: Audio, lo: float, hi: float) -> Audio:
+    return _wrap_audio(load_library().oa_ops_clip(a._ptr, float(lo), float(hi)))
+
+
+def normalize_peak(a: Audio, target: float = 1.0) -> Audio:
+    return _wrap_audio(load_library().oa_ops_normalize_peak(a._ptr, float(target)))
+
+
+def normalize_rms(a: Audio, target_rms: float = 0.1) -> Audio:
+    return _wrap_audio(load_library().oa_ops_normalize_rms(a._ptr, float(target_rms)))
+
+
+def quantize(a: Audio, bits: int) -> Audio:
+    """Snap to an 8/16/24/32-bit grid."""
+    return _wrap_audio(load_library().oa_ops_quantize(a._ptr, int(bits)))
+
+
+def convert_channels(a: Audio, target_channels: int) -> Audio:
+    return _wrap_audio(load_library().oa_ops_convert_channels(a._ptr, int(target_channels)))
+
+
+def swap_stereo(a: Audio) -> Audio:
+    return _wrap_audio(load_library().oa_ops_swap_stereo(a._ptr))
