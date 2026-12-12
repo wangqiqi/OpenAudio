@@ -4,6 +4,31 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+### Performance
+
+- **dsp / features**: the SIMD sweep is complete — the last three scalar
+  hot paths now run on runtime-dispatched AVX2 with the same scalar
+  fallback (`OA_DISABLE_SIMD=1`). The real-FFT butterflies vectorise four
+  lanes per step against per-stage twiddle tables (stages of length ≥ 8;
+  the elementwise op order is unchanged, so SIMD and scalar output are
+  bit-identical — pinned by a test). Mel's power row and band-matrix dot
+  get the same four-lane treatment, also bit-identical. The ACF inverse's
+  unpack/power kernels were written, measured neutral (0.95–1.02x) and
+  dropped per "measured losers stay scalar" — the FFTs dominate that
+  path; its unpack loop lost its runtime modulus instead (bit-identical,
+  one `idiv` less per step).
+
+  Bench, `oa_bench_dsp` on the 38.5 s clip — scalar vs SIMD, medians of
+  five interleaved rounds (loadavg ~12; three later rounds discarded when
+  an external load spike inflated everything, SIMD-free rows included):
+  stft 8.73 → 7.08 ms (1.23x), melSpectrogram 9.85 → 8.28 ms (1.19x),
+  mfcc 11.63 → 9.59 ms (1.21x), pitchF0 33.27 → 27.16 ms (1.23x), istft
+  12.40 → 11.42 ms (1.09x); resample and biquad unchanged (no SIMD
+  there). In-process A/B with `OA_DISABLE_SIMD` toggled between timing
+  runs agrees on direction: stft 1.2–1.4x, ACF 1.36–1.67x, pitchF0
+  1.15–1.28x, mel apply 1.09x in isolation. Non-x86 SIMD (SSE/NEON)
+  stays out of scope — the contract is AVX2 + scalar fallback.
+
 ## [1.0.1] - 2026-12-12
 
 First release on top of the 1.0.0 API freeze; no public API signature

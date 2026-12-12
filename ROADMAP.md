@@ -99,7 +99,7 @@ checksums from the release archive and submitting the ports upstream.
 - ~~Packaging~~: `examples/consumer` verifies the `FetchContent` /
   `find_package` flow end to end (and flushed out the CMAKE_SOURCE_DIR
   anchoring that broke subproject consumption — fixed); vcpkg and Homebrew
-  templates under `packaging/` target the v1.0.0 archive; REF/sha256 are
+  templates under `packaging/` target the v1.0.1 archive; REF/sha256 are
   filled from it and the ports submitted upstream.
 - ~~`capi` ABI versioning~~ **Done**: `OA_CAPI_ABI_VERSION` (currently 1),
   `OA_CAPI_ABI_AT_LEAST(n)`, `oa_abi_version()` at runtime; append-only
@@ -137,18 +137,23 @@ forward opportunistically.
 
 **Codecs / formats**
 
-- Palette PNGs from `imwrite` when the image has at most 256 colours (what
-  the colormap renderers produce): one index byte per pixel instead of
-  three. ImageMagick writes `oa_mel.png` that way in 44 KB against the 61 KB
-  of the truecolor encoder, and a synthetic colormap in 16 KB against 22 KB.
-  Needs a PLTE chunk and the two filter strategies run on the index rows;
-  bit depth 8 keeps the encoder as it is.
+- ~~Palette PNGs from `imwrite` when the image has at most 256 colours~~
+  **Done — v1.0.1**: one index byte per pixel instead of three, with a
+  `PLTE` chunk and both filter strategies on the index rows; the indexed
+  stream is only used when it (plus the palette) beats truecolor. Gallery
+  shrinks without a pixel changing: mel 66 KB → 47 KB (CHANGELOG 1.0.1).
 
 **Signal processing**
 
-- SIMD kernels: **partial** — runtime AVX2 for FIR and the FFT magnitude
-  loop (scalar fallback via `OA_DISABLE_SIMD=1`); FFT butterflies, the ACF
-  inverse and mel apply remain scalar.
+- ~~SIMD kernels~~ **Landed (AVX2 + scalar fallback)**: runtime AVX2 for
+  FIR, the FFT magnitude loop, the FFT butterflies (per-stage twiddle
+  tables, bit-identical to scalar) and mel apply; `OA_DISABLE_SIMD=1`
+  forces the scalar path everywhere. The ACF inverse unpack/power kernels
+  were measured neutral (0.95–1.02x) and stay scalar — the FFTs dominate
+  that path. Bench on the 38.5 s clip (medians of five interleaved
+  rounds): stft 1.23x, melSpectrogram 1.19x, mfcc 1.21x, pitchF0 1.23x
+  (see CHANGELOG Unreleased). Non-x86 SIMD is out of scope — the promise
+  is AVX2 + scalar fallback.
 - ~~Time-scale modification beyond the safe 0.5-2x range and on strongly
   polyphonic material~~ **Landed (WSOLA)**: the transient lock now covers the
   whole slow-down side and the analysis position never rewinds into an
@@ -201,7 +206,7 @@ forward opportunistically.
 
 | Question | Status / Options | Blocks |
 |----------|------------------|--------|
-| PNG encoder | **Resolved**: in-tree deflate encoder with two whole-image filter strategies (`highgui/deflate.cpp`, `research/decisions/png-filter-selection.md`); palette PNGs are the next size step (v1.x) | — |
+| PNG encoder | **Resolved**: in-tree deflate encoder with two whole-image filter strategies (`highgui/deflate.cpp`, `research/decisions/png-filter-selection.md`); palette PNGs shipped in v1.0.1 | — |
 | Thread pool vs fork-join | **Resolved**: persistent pool shipped; default serial, nested parallel degenerates gracefully | — |
 | GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see `research/decisions/imshow-backend.md` | — |
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
