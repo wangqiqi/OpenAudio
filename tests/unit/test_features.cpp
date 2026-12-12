@@ -64,6 +64,39 @@ int main() {
   }
   CHECK(fb_diff <= 1e-9);
 
+  // Spectral descriptors on the 440 Hz tone.
+  {
+    oa::dsp::StftOptions sopt;
+    auto spec = oa::dsp::stft(buf, sopt);
+    CHECK(spec.ok());
+    const int mid = spec->n_frames / 2;
+
+    auto centroid = oa::features::spectral_centroid(*spec);
+    CHECK(centroid.ok());
+    CHECK(std::fabs((*centroid)[mid] - 440.f) < 30.f);
+
+    auto bandwidth = oa::features::spectral_bandwidth(*spec);
+    CHECK(bandwidth.ok());
+    CHECK((*bandwidth)[mid] >= 0.f);
+
+    auto rolloff = oa::features::spectral_rolloff(*spec, 0.99f);
+    CHECK(rolloff.ok());
+    CHECK((*rolloff)[mid] > (*centroid)[mid]);
+    CHECK(!oa::features::spectral_rolloff(*spec, 1.5f).ok());
+
+    auto flatness = oa::features::spectral_flatness(*spec);
+    CHECK(flatness.ok());
+    CHECK((*flatness)[mid] < 0.5f);  // pure tone is far from noise-like
+
+    auto flux = oa::features::spectral_flux(*spec);
+    CHECK(flux.ok());
+    CHECK((*flux)[0] == 0.f);
+
+    auto d = oa::features::delta(*mel, 2);
+    CHECK(d.ok());
+    CHECK(d->n_frames == mel->n_frames && d->n_bins == mel->n_bins);
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;
