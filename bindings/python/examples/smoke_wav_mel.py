@@ -43,6 +43,18 @@ def main() -> int:
     voiced = sum(1 for f in pitch.f0_hz if f > 0)
     print(f"pitch: frames={pitch.n_frames} voiced={voiced}")
 
+    # Analysis breadth: spectral VAD, blind SNR, non-silence spans, onsets.
+    svad = oa.vad_spectral(audio)
+    ssegs = oa.speech_segments_spectral(svad)
+    assert svad.n_frames > 0 and ssegs, "spectral VAD found nothing in speech"
+    snr = oa.estimate_snr(audio)
+    assert snr.n_frames > 0
+    spans = oa.nonsilent_segments(audio)
+    assert spans, "no non-silent spans in speech"
+    onsets = oa.detect_onsets(audio)
+    print(f"analysis: svad segments={len(ssegs)} snr={snr.snr_db:.1f} dB "
+          f"spans={len(spans)} onsets={len(onsets)}")
+
     down = oa.resample(audio, 8000)
     print(f"resampled: {down.sample_rate} Hz, {down.num_frames} frames")
 

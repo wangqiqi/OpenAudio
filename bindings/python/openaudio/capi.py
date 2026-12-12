@@ -125,6 +125,74 @@ class _OaComplexSpec(ctypes.Structure):
     ]
 
 
+class _OaSpectralVadOptions(ctypes.Structure):
+    _fields_ = [
+        ("n_fft", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("noise_percentile", ctypes.c_float),
+        ("level_threshold_db", ctypes.c_float),
+        ("periodicity_min", ctypes.c_float),
+        ("strong_level_db", ctypes.c_float),
+        ("fmin", ctypes.c_float),
+        ("fmax", ctypes.c_float),
+        ("hangover_frames", ctypes.c_int),
+    ]
+
+
+class _OaSpectralVadResult(ctypes.Structure):
+    _fields_ = [
+        ("speech", ctypes.POINTER(ctypes.c_ubyte)),
+        ("level_db", ctypes.POINTER(ctypes.c_float)),
+        ("periodicity", ctypes.POINTER(ctypes.c_float)),
+        ("n_frames", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("frame_length", ctypes.c_int),
+        ("sample_rate", ctypes.c_int),
+        ("noise_db", ctypes.c_float),
+    ]
+
+
+class _OaSnrOptions(ctypes.Structure):
+    _fields_ = [
+        ("frame_length", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("noise_percentile", ctypes.c_float),
+        ("signal_percentile", ctypes.c_float),
+    ]
+
+
+class _OaSnrResult(ctypes.Structure):
+    _fields_ = [
+        ("snr_db", ctypes.c_double),
+        ("signal_db", ctypes.c_double),
+        ("noise_db", ctypes.c_double),
+        ("frame_db", ctypes.POINTER(ctypes.c_float)),
+        ("n_frames", ctypes.c_int),
+    ]
+
+
+class _OaSilenceOptions(ctypes.Structure):
+    _fields_ = [
+        ("frame_length", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("top_db", ctypes.c_float),
+    ]
+
+
+class _OaOnsetOptions(ctypes.Structure):
+    _fields_ = [
+        ("n_fft", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("n_mels", ctypes.c_int),
+        ("delta", ctypes.c_float),
+        ("pre_max", ctypes.c_int),
+        ("post_max", ctypes.c_int),
+        ("pre_avg", ctypes.c_int),
+        ("post_avg", ctypes.c_int),
+        ("wait", ctypes.c_int),
+    ]
+
+
 def _candidate_paths() -> List[Path]:
     env = os.environ.get("OA_CAPI_LIB")
     out: List[Path] = []
@@ -342,6 +410,64 @@ def _bind(lib: ctypes.CDLL) -> None:
         fn = getattr(lib, _op)
         fn.restype = ctypes.c_void_p
         fn.argtypes = _args
+
+    # Analysis breadth: spectral VAD, blind SNR, non-silence spans, onsets.
+    lib.oa_spectral_vad_options_default.restype = None
+    lib.oa_spectral_vad_options_default.argtypes = [ctypes.POINTER(_OaSpectralVadOptions)]
+
+    lib.oa_vad_spectral.restype = _OaStatus
+    lib.oa_vad_spectral.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaSpectralVadOptions),
+        ctypes.POINTER(_OaSpectralVadResult),
+    ]
+
+    lib.oa_spectral_vad_result_free.restype = None
+    lib.oa_spectral_vad_result_free.argtypes = [ctypes.POINTER(_OaSpectralVadResult)]
+
+    lib.oa_speech_segments_spectral.restype = _OaStatus
+    lib.oa_speech_segments_spectral.argtypes = [
+        ctypes.POINTER(_OaSpectralVadResult),
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.POINTER(_OaTimeSegment)),
+        ctypes.POINTER(ctypes.c_int),
+    ]
+
+    lib.oa_snr_options_default.restype = None
+    lib.oa_snr_options_default.argtypes = [ctypes.POINTER(_OaSnrOptions)]
+
+    lib.oa_estimate_snr.restype = _OaStatus
+    lib.oa_estimate_snr.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaSnrOptions),
+        ctypes.POINTER(_OaSnrResult),
+    ]
+
+    lib.oa_snr_result_free.restype = None
+    lib.oa_snr_result_free.argtypes = [ctypes.POINTER(_OaSnrResult)]
+
+    lib.oa_silence_options_default.restype = None
+    lib.oa_silence_options_default.argtypes = [ctypes.POINTER(_OaSilenceOptions)]
+
+    lib.oa_nonsilent_segments.restype = _OaStatus
+    lib.oa_nonsilent_segments.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaSilenceOptions),
+        ctypes.POINTER(ctypes.POINTER(_OaTimeSegment)),
+        ctypes.POINTER(ctypes.c_int),
+    ]
+
+    lib.oa_onset_options_default.restype = None
+    lib.oa_onset_options_default.argtypes = [ctypes.POINTER(_OaOnsetOptions)]
+
+    lib.oa_detect_onsets.restype = _OaStatus
+    lib.oa_detect_onsets.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaOnsetOptions),
+        ctypes.POINTER(ctypes.POINTER(ctypes.c_double)),
+        ctypes.POINTER(ctypes.c_int),
+    ]
 
 
 def _check(st: _OaStatus) -> None:
@@ -989,3 +1115,154 @@ def convert_channels(a: Audio, target_channels: int) -> Audio:
 
 def swap_stereo(a: Audio) -> Audio:
     return _wrap_audio(load_library().oa_ops_swap_stereo(a._ptr))
+
+
+# --- analysis breadth: spectral VAD / SNR / spans / onsets -------------------
+
+
+@dataclass
+class SpectralVadResult:
+    speech: List[int]
+    level_db: List[float]
+    periodicity: List[float]
+    n_frames: int
+    hop_length: int
+    frame_length: int
+    sample_rate: int
+    noise_db: float
+    _c: Optional[_OaSpectralVadResult] = None  # keeps C arrays alive for speech_segments()
+
+    def __del__(self) -> None:
+        c = getattr(self, "_c", None)
+        if c is not None and _lib is not None:
+            _lib.oa_spectral_vad_result_free(ctypes.byref(c))
+            self._c = None
+
+
+def vad_spectral(audio: Audio) -> SpectralVadResult:
+    """VAD on frame level plus spectral periodicity; rejects loud
+    noise-like frames an energy gate accepts."""
+    lib = load_library()
+    opt = _OaSpectralVadOptions()
+    lib.oa_spectral_vad_options_default(ctypes.byref(opt))
+    vad = _OaSpectralVadResult()
+    _check(lib.oa_vad_spectral(audio._ptr, ctypes.byref(opt), ctypes.byref(vad)))
+    n = int(vad.n_frames)
+
+    def copy_arr(p, cty):
+        if p and n > 0:
+            return list(ctypes.cast(p, ctypes.POINTER(cty * n)).contents)
+        return []
+
+    return SpectralVadResult(
+        speech=copy_arr(vad.speech, ctypes.c_ubyte),
+        level_db=copy_arr(vad.level_db, ctypes.c_float),
+        periodicity=copy_arr(vad.periodicity, ctypes.c_float),
+        n_frames=n,
+        hop_length=int(vad.hop_length),
+        frame_length=int(vad.frame_length),
+        sample_rate=int(vad.sample_rate),
+        noise_db=float(vad.noise_db),
+        _c=vad,
+    )
+
+
+def speech_segments_spectral(
+    vad: SpectralVadResult, *, min_speech_frames: int = 3, pad_frames: int = 1
+) -> List[Tuple[float, float]]:
+    """Speech spans (seconds) from a vad_spectral() result."""
+    lib = load_library()
+    c = vad._c
+    if c is None:
+        raise ValueError("speech_segments_spectral needs a live vad_spectral() result")
+    segs_ptr = ctypes.POINTER(_OaTimeSegment)()
+    count = ctypes.c_int(0)
+    _check(lib.oa_speech_segments_spectral(
+        ctypes.byref(c), min_speech_frames, pad_frames,
+        ctypes.byref(segs_ptr), ctypes.byref(count)))
+    try:
+        return [
+            (float(segs_ptr[i].start_sec), float(segs_ptr[i].end_sec)) for i in range(count.value)
+        ]
+    finally:
+        if segs_ptr:
+            lib.oa_free(segs_ptr)
+
+
+@dataclass
+class SnrResult:
+    snr_db: float
+    signal_db: float
+    noise_db: float
+    frame_db: List[float]
+    n_frames: int
+
+
+def estimate_snr(audio: Audio) -> SnrResult:
+    """Blind SNR from the spread of short-time frame levels."""
+    lib = load_library()
+    opt = _OaSnrOptions()
+    lib.oa_snr_options_default(ctypes.byref(opt))
+    r = _OaSnrResult()
+    _check(lib.oa_estimate_snr(audio._ptr, ctypes.byref(opt), ctypes.byref(r)))
+    n = int(r.n_frames)
+    frame_db = []
+    if r.frame_db and n > 0:
+        frame_db = list(ctypes.cast(r.frame_db, ctypes.POINTER(ctypes.c_float * n)).contents)
+    out = SnrResult(snr_db=float(r.snr_db), signal_db=float(r.signal_db),
+                    noise_db=float(r.noise_db), frame_db=frame_db, n_frames=n)
+    lib.oa_snr_result_free(ctypes.byref(r))
+    return out
+
+
+def nonsilent_segments(
+    audio: Audio, *, frame_length: int = 400, hop_length: int = 160, top_db: float = 60.0
+) -> List[Tuple[float, float]]:
+    """Spans within top_db of the loudest frame (seconds)."""
+    lib = load_library()
+    opt = _OaSilenceOptions()
+    lib.oa_silence_options_default(ctypes.byref(opt))
+    opt.frame_length = frame_length
+    opt.hop_length = hop_length
+    opt.top_db = top_db
+    segs_ptr = ctypes.POINTER(_OaTimeSegment)()
+    count = ctypes.c_int(0)
+    _check(lib.oa_nonsilent_segments(
+        audio._ptr, ctypes.byref(opt), ctypes.byref(segs_ptr), ctypes.byref(count)))
+    try:
+        return [
+            (float(segs_ptr[i].start_sec), float(segs_ptr[i].end_sec)) for i in range(count.value)
+        ]
+    finally:
+        if segs_ptr:
+            lib.oa_free(segs_ptr)
+
+
+def detect_onsets(
+    audio: Audio,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    n_mels: int = 40,
+    delta: float = 3.0,
+    wait: int = 3,
+) -> List[float]:
+    """Onset times (seconds) from per-band level rises in the log-mel
+    spectrogram."""
+    lib = load_library()
+    opt = _OaOnsetOptions()
+    lib.oa_onset_options_default(ctypes.byref(opt))
+    opt.n_fft = n_fft
+    opt.hop_length = hop_length
+    opt.n_mels = n_mels
+    opt.delta = delta
+    opt.wait = wait
+    times_ptr = ctypes.POINTER(ctypes.c_double)()
+    count = ctypes.c_int(0)
+    _check(lib.oa_detect_onsets(
+        audio._ptr, ctypes.byref(opt), ctypes.byref(times_ptr), ctypes.byref(count)))
+    try:
+        return [float(times_ptr[i]) for i in range(count.value)]
+    finally:
+        if times_ptr:
+            lib.oa_free(times_ptr)

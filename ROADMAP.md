@@ -102,6 +102,16 @@ Theme: make downstreams able to commit.
 Grouped by theme; nothing here is scheduled. Small items may be pulled
 forward opportunistically.
 
+**C API surface**
+
+- Still C++-only (add behind the same options-struct pattern as the
+  analysis entries): filter family (`biquad` / `apply_fir` / `fft_convolve`),
+  spectral descriptors + `delta`, `fbankFromSpectrogram` / `power_to_db` /
+  `cmvn` / MFCC, `setNumThreads` / `getNumThreads`, `AudioBuffer::clone`,
+  24-bit `oa_write_wav`, mel `win_length` / `window` / `center` options,
+  multichannel `stft_channels` / `istft_channels`, `griffin_lim`,
+  `time_stretch` / `pitch_shift`.
+
 **Language bindings**
 
 - ~~ctypes coverage for the new C handles~~ **Done**: `oa_ops_*`, complex

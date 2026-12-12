@@ -222,6 +222,115 @@ int main(void) {
     oa_istft_stream_destroy(stream);
   }
 
+  /* Analysis breadth: spectral VAD + segments, blind SNR, non-silence
+   * spans, onsets — driven on a click train in silence so the expected
+   * answers are known by construction. */
+  {
+    /* 2.5 s: silence, then 1.0 s of 220 Hz tone bursts every 0.25 s. */
+    const int sr = 16000;
+    const int frames = sr * 5 / 2;
+    oa_audio* burst = oa_audio_create(sr, 1, frames);
+    CHECK(burst != NULL);
+    float* bd = oa_audio_data(burst);
+    for (int i = 0; i < frames; ++i) {
+      bd[i] = 0.f;
+    }
+    for (int k = 0; k < 4; ++k) {
+      const int start = sr / 2 + k * sr / 4;
+      for (int i = 0; i < sr / 8; ++i) { /* 125 ms tone burst */
+        bd[start + i] = 0.4f * sinf(2.f * 3.14159265f * 220.f * (float)(start + i) / sr);
+      }
+    }
+
+    /* Spectral VAD: the silent prefix must not register. */
+    oa_spectral_vad_options svopt;
+    oa_spectral_vad_options_default(&svopt);
+    oa_spectral_vad_result svad;
+    memset(&svad, 0, sizeof(svad));
+    st = oa_vad_spectral(burst, &svopt, &svad);
+    CHECK(oa_status_ok(&st));
+    CHECK(svad.n_frames > 0 && svad.speech != NULL && svad.level_db != NULL &&
+          svad.periodicity != NULL);
+    int sv_speech = 0;
+    for (int i = 0; i < svad.n_frames; ++i) {
+      sv_speech += svad.speech[i];
+    }
+    CHECK(sv_speech > 0);
+    CHECK(sv_speech < svad.n_frames);
+    CHECK(svad.noise_db < 0.f);
+
+    oa_time_segment* ssegs = NULL;
+    int snseg = 0;
+    st = oa_speech_segments_spectral(&svad, 3, 1, &ssegs, &snseg);
+    CHECK(oa_status_ok(&st));
+    CHECK(snseg >= 1);
+    if (ssegs) {
+      oa_free(ssegs);
+    }
+    oa_spectral_vad_result_free(&svad);
+    CHECK(oa_vad_spectral(NULL, &svopt, &svad).code != OA_OK);
+
+    /* Blind SNR: tone bursts over a digital silence — spread is large. */
+    oa_snr_options sopt;
+    oa_snr_options_default(&sopt);
+    oa_snr_result snr;
+    memset(&snr, 0, sizeof(snr));
+    st = oa_estimate_snr(burst, &sopt, &snr);
+    CHECK(oa_status_ok(&st));
+    CHECK(snr.n_frames > 0 && snr.frame_db != NULL);
+    CHECK(snr.snr_db > 20.0);
+    oa_snr_result_free(&snr);
+
+    /* Non-silence spans: within [0.4, 1.6] s-ish around the bursts. */
+    oa_silence_options zopt;
+    oa_silence_options_default(&zopt);
+    oa_time_segment* zsegs = NULL;
+    int znseg = 0;
+    st = oa_nonsilent_segments(burst, &zopt, &zsegs, &znseg);
+    CHECK(oa_status_ok(&st));
+    CHECK(znseg >= 1);
+    if (zsegs) {
+      CHECK(zsegs[0].start_sec < 1.0 && zsegs[znseg - 1].end_sec > 1.0);
+      oa_free(zsegs);
+    }
+
+    /* Onsets: four tone bursts -> at least three detected, all inside
+     * [0.4, 1.6]. */
+    oa_onset_options oopt;
+    oa_onset_options_default(&oopt);
+    double* times = NULL;
+    int ntimes = 0;
+    st = oa_detect_onsets(burst, &oopt, &times, &ntimes);
+    CHECK(oa_status_ok(&st));
+    CHECK(ntimes >= 3);
+    if (times) {
+      CHECK(times[0] > 0.3 && times[ntimes - 1] < 1.8);
+      oa_free(times);
+    }
+
+    /* Silence alone: no onsets, no non-silence, no spectral speech. */
+    oa_audio* quiet = oa_audio_create(sr, 1, sr);
+    CHECK(quiet != NULL);
+    st = oa_detect_onsets(quiet, &oopt, &times, &ntimes);
+    CHECK(oa_status_ok(&st));
+    CHECK(ntimes == 0 && times == NULL);
+    st = oa_nonsilent_segments(quiet, &zopt, &zsegs, &znseg);
+    CHECK(oa_status_ok(&st));
+    CHECK(znseg == 0 && zsegs == NULL);
+    memset(&svad, 0, sizeof(svad));
+    st = oa_vad_spectral(quiet, &svopt, &svad);
+    CHECK(oa_status_ok(&st));
+    sv_speech = 0;
+    for (int i = 0; i < svad.n_frames; ++i) {
+      sv_speech += svad.speech[i];
+    }
+    CHECK(sv_speech == 0);
+    oa_spectral_vad_result_free(&svad);
+    oa_audio_destroy(quiet);
+
+    oa_audio_destroy(burst);
+  }
+
   oa_audio_destroy(tone);
 
   if (g_failures) {
