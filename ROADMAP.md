@@ -38,54 +38,49 @@ The post-v0.7 optimization wave; releasing it documents the new baseline.
   `StftStream` (incremental STFT, batch-identical), anti-aliased polyphase
   sinc resampler, `mix_to_mono_into`, row-direct STFT output,
   `stft_complex` / `istft` (overlap-add inverse via `ComplexSpectrogram`),
-  filter family (RBJ biquads, `apply_fir`, `fft_convolve`).
+  streaming inverse (`IstftStream`), filter family (RBJ biquads,
+  `apply_fir`, `fft_convolve`).
 - **features**: sparse mel filterbank, reusable `MelFilterbank`,
   `MelOptions` window/center passthrough, tabulated MFCC DCT, spectral
-  descriptors (centroid/bandwidth/rolloff/flatness/flux) + `delta`.
+  descriptors (centroid/bandwidth/rolloff/flatness/flux) + `delta`, ASR
+  frontend helpers (linear `fbankFromSpectrogram`, `power_to_db` /
+  `db_to_power`, `cmvn`).
 - **analysis**: pitchF0 on FFT-ACF; parallel VAD frames.
-- **core**: `oa::parallel_for` / `oa::setNumThreads` (default serial);
-  buffer ops — `add` / `mix_weighted` / `concat` / `reverse` / `pad` /
-  `clip` / `normalize_peak` / `normalize_rms` / `quantize` and the channel
-  family (`split_channels` / `merge_channels` / `convert_channels` /
+- **core**: `oa::parallel_for` / `oa::setNumThreads` (default serial) over
+  a persistent worker pool; Mat-style shared-storage `AudioBuffer`
+  (`view_shared`, copies alias, `clone()` deep-copies); buffer ops —
+  `add` / `mix_weighted` / `concat` / `reverse` / `pad` / `clip` /
+  `normalize_peak` / `normalize_rms` / `quantize` and the channel family
+  (`split_channels` / `merge_channels` / `convert_channels` /
   `swap_stereo`).
 - **audiocodecs**: 24-bit PCM + `WAVE_FORMAT_EXTENSIBLE` read, streaming
   `read()`, 24-bit write.
 - **build/CI**: Release default, `-Wall -Wextra`, `install()` +
-  `find_package(OpenAudio)`, ASan+UBSan CI job.
-- **bindings**: zero-copy `Audio.data()` / `Mel(copy=False)` views.
-- Reference numbers (38.5 s 16 kHz mono clip, Release): `stft` 7.5 ms,
-  `melSpectrogram` 8.4 ms, `pitchF0` 31 ms serial / 11 ms @4 threads,
-  `resample` 7.2 ms — roughly **4600× realtime** per stage, serial.
+  `find_package(OpenAudio)`, ASan+UBSan CI job, `BUILD_OA_BENCH` harness
+  (`bench/oa_bench_dsp`).
+- **bindings/capi**: zero-copy `Audio.data()` / `Mel(copy=False)` views;
+  C API `oa_audio_resample` and `oa_pitch_f0` (+ ctypes `resample` /
+  `pitch_f0`).
+- Reference numbers (38.5 s 16 kHz mono clip, Release): `stft` 8 ms,
+  `melSpectrogram` 8.6 ms, `pitchF0` 31 ms serial / 8.5 ms @4 threads,
+  `resample` 7.2 ms, `istft` 10.5 ms — roughly **4600× realtime** per
+  stage, serial (see `bench/oa_bench_dsp`).
 
 ---
 
-## v0.9 — Runtime & ergonomics (next work)
+## v0.9 — Runtime & ergonomics (remaining)
 
-Theme: close the gaps that make the library *comfortable* to build products
-on, mirroring the OpenCV pieces we deliberately skipped so far.
-
-1. **Zero-copy ROI for `AudioBuffer`** (core). Shared-storage views with
-   explicit lifetime, mirroring Mat ROI (today `view()` deep-copies).
-   *Why*: segmentation, streaming slices and bridging all want views.
-2. **Persistent thread pool** behind `oa::parallel_for` (core). Spawn
-   workers once per process, reuse across calls; keep serial default and
-   bit-exactness guarantees.
-3. **ASR frontend helpers** (features). Linear fbank, dB/log conversions,
-  CMVN/mean-norm utilities — everything an ASR frontend needs besides mel.
-4. **Performance harness** (tests). `oa_bench_*` executables as regular
-   targets with numbers recorded per run; a perf-regression guard in CI,
-   mirroring OpenCV's perf tests. (Today the benchmark is a throwaway
-   script.)
-5. **PNG for `imwrite`** (highgui). Currently PPM-only; vendor a
+1. **PNG for `imwrite`** (highgui). Currently PPM-only; vendor a
    permissive encoder (see Spikes). Also colorize against a fixed scale
    option instead of per-image min/max.
-6. **capi/bindings coverage** (capi, bindings). `resample`, `pitchF0`,
-  `StftStream`, `MelFilterbank`, `istft`, core ops through the C API; pitch
-  results in the ctypes facade.
-7. **audioio capture** (audioio). Record/capture API, callback-style
+2. **capi/bindings coverage, continued** (capi, bindings). `istft`,
+   `StftStream`/`IstftStream`, `MelFilterbank` and the core buffer ops
+   through the C API.
+3. **audioio capture** (audioio). Record/capture API, callback-style
    stream with ring buffer, WASAPI/CoreAudio parity with the ALSA backend.
-8. **Streaming `istft`** (dsp). Inverse counterpart to `StftStream`
-   (overlap-add across pushed chunks).
+   Needs real-device verification before it can ship.
+4. **Perf-regression guard in CI** — run `oa_bench_dsp` on a fixed runner
+   shape and alert on >25% regressions.
 
 ## v1.0 — API freeze (stability release)
 

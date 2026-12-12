@@ -15,4 +15,7 @@ ctest --test-dir build -R oa_test --output-on-failure
 ctest --test-dir build -R oa_itest --output-on-failure
 ```
 
+Performance harness (not part of ctest): configure with `-DBUILD_OA_BENCH=ON`,
+then run `./build/bench/oa_bench_dsp` (see `bench/`).
+
 See [docs/testing.md](../docs/testing.md).

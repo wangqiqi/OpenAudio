@@ -151,6 +151,10 @@ if(BUILD_OA_SAMPLES)
   add_subdirectory(samples)
 endif()
 
+if(BUILD_OA_BENCH)
+  add_subdirectory(bench)
+endif()
+
 if(BUILD_OA_TESTS)
   add_subdirectory(tests)
 endif()
