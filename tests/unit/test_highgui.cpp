@@ -221,24 +221,29 @@ std::vector<std::uint8_t> test_inflate(const std::vector<std::uint8_t>& z) {
   return out;
 }
 
-// Undoes the scanline filters of an 8-bit truecolor image and compares every
-// byte with the source image.
-void check_scanlines(const std::vector<std::uint8_t>& raw, const oa::Image& src) {
-  const std::size_t stride = static_cast<std::size_t>(src.width()) * 3;
-  CHECK(raw.size() == stride * static_cast<std::size_t>(src.height()) + src.height());
-  if (raw.size() != stride * static_cast<std::size_t>(src.height()) + src.height()) {
-    return;
+// Undoes the scanline filters of an 8-bit image (`bpp` bytes per pixel) and
+// returns the unfiltered bytes.
+std::vector<std::uint8_t> unfilter_rows(const std::vector<std::uint8_t>& raw, int width, int height,
+                                        int bpp) {
+  const std::size_t stride =
+      static_cast<std::size_t>(width) * static_cast<std::size_t>(bpp);
+  const std::size_t bpp_size = static_cast<std::size_t>(bpp);
+  const std::size_t expected = (stride + 1) * static_cast<std::size_t>(height);
+  CHECK(raw.size() == expected);
+  if (raw.size() != expected) {
+    return {};
   }
+  std::vector<std::uint8_t> pixels(stride * static_cast<std::size_t>(height));
   std::vector<std::uint8_t> prev(stride, 0);
   std::vector<std::uint8_t> cur(stride, 0);
-  for (int y = 0; y < src.height(); ++y) {
+  for (int y = 0; y < height; ++y) {
     const std::uint8_t* const in = raw.data() + static_cast<std::size_t>(y) * (stride + 1);
     const int filter = in[0];
     CHECK(filter <= 4);
     for (std::size_t i = 0; i < stride; ++i) {
-      const int a = i >= 3 ? cur[i - 3] : 0;
+      const int a = i >= bpp_size ? cur[i - bpp_size] : 0;
       const int b = prev[i];
-      const int c = i >= 3 ? prev[i - 3] : 0;
+      const int c = i >= bpp_size ? prev[i - bpp_size] : 0;
       const int p = a + b - c;
       const int pa = std::abs(p - a);
       const int pb = std::abs(p - b);
@@ -246,9 +251,44 @@ void check_scanlines(const std::vector<std::uint8_t>& raw, const oa::Image& src)
       const int paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
       const int predictor = filter == 0 ? 0 : filter == 1 ? a : filter == 2 ? b : filter == 3 ? (a + b) / 2 : paeth;
       cur[i] = static_cast<std::uint8_t>(in[1 + i] + predictor);
-      CHECK(cur[i] == src.data()[static_cast<std::size_t>(y) * stride + i]);
     }
+    std::memcpy(pixels.data() + static_cast<std::size_t>(y) * stride, cur.data(), stride);
     prev.swap(cur);
+  }
+  return pixels;
+}
+
+void check_truecolor(const std::vector<std::uint8_t>& raw, const oa::Image& src) {
+  const std::vector<std::uint8_t> pixels =
+      unfilter_rows(raw, src.width(), src.height(), 3);
+  const std::size_t n = static_cast<std::size_t>(src.width()) * src.height() * 3;
+  CHECK(pixels.size() == n);
+  if (pixels.size() != n) {
+    return;
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    CHECK(pixels[i] == src.data()[i]);
+  }
+}
+
+void check_indexed(const std::vector<std::uint8_t>& raw, const oa::Image& src,
+                   const std::vector<std::uint8_t>& palette) {
+  const std::vector<std::uint8_t> idx = unfilter_rows(raw, src.width(), src.height(), 1);
+  const std::size_t n = static_cast<std::size_t>(src.width()) * src.height();
+  CHECK(idx.size() == n);
+  if (idx.size() != n) {
+    return;
+  }
+  CHECK(!palette.empty() && palette.size() % 3 == 0 && palette.size() / 3 <= 256);
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::size_t e = static_cast<std::size_t>(idx[i]) * 3;
+    CHECK(e + 2 < palette.size());
+    if (e + 2 >= palette.size()) {
+      return;
+    }
+    for (int c = 0; c < 3; ++c) {
+      CHECK(palette[e + c] == src.data()[i * 3 + c]);
+    }
   }
 }
 
@@ -262,8 +302,10 @@ std::vector<std::uint8_t> decode_png(const char* path, const oa::Image& src) {
   std::size_t pos = 8;
   int w = 0;
   int h = 0;
+  int color_type = -1;
   bool have_iend = false;
   std::vector<std::uint8_t> idat;
+  std::vector<std::uint8_t> palette;
   while (pos + 12 <= data.size()) {
     const std::uint32_t len = read_be32(&data[pos]);
     const std::uint8_t* type = &data[pos + 4];
@@ -273,8 +315,12 @@ std::vector<std::uint8_t> decode_png(const char* path, const oa::Image& src) {
       CHECK(len == 13);
       w = static_cast<int>(read_be32(payload));
       h = static_cast<int>(read_be32(payload + 4));
-      CHECK(payload[8] == 8 && payload[9] == 2);  // 8-bit truecolor
+      color_type = payload[9];
+      CHECK(payload[8] == 8);                     // 8-bit samples
+      CHECK(color_type == 2 || color_type == 3);  // truecolor or palette
       CHECK(w == src.width() && h == src.height());
+    } else if (std::memcmp(type, "PLTE", 4) == 0) {
+      palette.assign(payload, payload + len);
     } else if (std::memcmp(type, "IDAT", 4) == 0) {
       idat.insert(idat.end(), payload, payload + len);
     } else if (std::memcmp(type, "IEND", 4) == 0) {
@@ -285,8 +331,21 @@ std::vector<std::uint8_t> decode_png(const char* path, const oa::Image& src) {
   }
   CHECK(have_iend && pos == data.size() && !idat.empty());
   std::vector<std::uint8_t> raw = test_inflate(idat);
-  check_scanlines(raw, src);
+  if (color_type == 3) {
+    check_indexed(raw, src, palette);
+  } else {
+    check_truecolor(raw, src);
+  }
   return raw;
+}
+
+/// Color type from IHDR: 2 = truecolor, 3 = palette (8-bit samples).
+int png_color_type(const char* path) {
+  const std::vector<std::uint8_t> data = read_file(path);
+  if (data.size() < 26) {
+    return -1;
+  }
+  return static_cast<int>(data[25]);
 }
 
 // Writes `img`, reads it back through the independent decoder and returns
@@ -425,6 +484,39 @@ int main() {
     std::remove("oa_test_noise.png");
     std::remove("oa_test_pixel.png");
     std::remove("oa_test_wide.png");
+  }
+
+  // Palette PNGs: content with at most 256 colours goes out as color type 3
+  // with a PLTE chunk (one index byte per pixel); a 257th colour keeps the
+  // truecolor path, and a tiny image stays truecolor when the PLTE chunk
+  // would cost more than it saves.
+  {
+    oa::Image blocks(64, 64, 3);
+    for (int y = 0; y < blocks.height(); ++y) {
+      for (int x = 0; x < blocks.width(); ++x) {
+        const int k = (x * 4 + y) % 8;
+        const std::size_t o = (static_cast<std::size_t>(y) * blocks.width() + x) * 3;
+        blocks.data()[o + 0] = static_cast<std::uint8_t>(k * 32);
+        blocks.data()[o + 1] = static_cast<std::uint8_t>(255 - k * 30);
+        blocks.data()[o + 2] = static_cast<std::uint8_t>(k * 16 + 7);
+      }
+    }
+    CHECK(oa::highgui::imwrite("oa_test_palette.png", blocks).ok());
+    CHECK(png_color_type("oa_test_palette.png") == 3);
+    decode_png("oa_test_palette.png", blocks);
+    const std::size_t palette_png = read_file("oa_test_palette.png").size();
+    CHECK(palette_png < static_cast<std::size_t>(blocks.width()) * blocks.height());
+    std::remove("oa_test_palette.png");
+
+    Lcg rng{99u};
+    oa::Image many(64, 64, 3);
+    for (std::size_t i = 0; i < static_cast<std::size_t>(many.width()) * many.height() * 3; ++i) {
+      many.data()[i] = rng.next();
+    }
+    CHECK(oa::highgui::imwrite("oa_test_manycolours.png", many).ok());
+    CHECK(png_color_type("oa_test_manycolours.png") == 2);
+    decode_png("oa_test_manycolours.png", many);
+    std::remove("oa_test_manycolours.png");
   }
 
   // The rendered mel spectrogram: a colormap image, where the per-row filter

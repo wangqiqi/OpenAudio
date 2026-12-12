@@ -4,6 +4,15 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **highgui**: `imwrite` now emits palette PNGs (color type 3 with a `PLTE`
+  chunk) when the image has at most 256 colours, storing one index byte per
+  pixel instead of three. The indexed stream is only used when it (plus the
+  palette chunk) beats the truecolor one, so tiny or high-color images keep
+  the old path. The gallery shrinks without a pixel changing: mel 66 KB →
+  47 KB, music spectrogram 65 KB → 45 KB, chirp 14 KB → 9 KB.
+
 ## [1.0.0] - 2026-12-12
 
 First stable release: the public API is frozen for 1.x. No library code
