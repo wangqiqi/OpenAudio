@@ -81,6 +81,71 @@ OA_API oa_status oa_istft_stream_flush(oa_istft_stream* stream, float** out_samp
                                        int* out_count);
 OA_API void oa_istft_stream_destroy(oa_istft_stream* stream);
 
+/* --- Filters (RBJ biquads, FIR, FFT convolution; per channel, length kept) --- */
+
+typedef struct oa_biquad_coeffs {
+  double b0, b1, b2, a1, a2; /* a0 == 1: y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2 */
+} oa_biquad_coeffs;
+
+OA_API oa_status oa_biquad_lowpass(int sample_rate, double cutoff_hz, double q, oa_biquad_coeffs* out);
+OA_API oa_status oa_biquad_highpass(int sample_rate, double cutoff_hz, double q, oa_biquad_coeffs* out);
+OA_API oa_status oa_biquad_bandpass(int sample_rate, double center_hz, double q, oa_biquad_coeffs* out);
+OA_API oa_status oa_biquad_notch(int sample_rate, double center_hz, double q, oa_biquad_coeffs* out);
+OA_API oa_status oa_biquad_peaking(int sample_rate, double center_hz, double q, double gain_db,
+                                   oa_biquad_coeffs* out);
+OA_API oa_status oa_biquad_lowshelf(int sample_rate, double cutoff_hz, double gain_db,
+                                    oa_biquad_coeffs* out);
+OA_API oa_status oa_biquad_highshelf(int sample_rate, double cutoff_hz, double gain_db,
+                                     oa_biquad_coeffs* out);
+
+/** q <= 0 uses the design's default (0.707). Result: new owned handle (NULL on failure). */
+OA_API oa_audio* oa_apply_biquad(const oa_audio* audio, const oa_biquad_coeffs* coeffs, int stages);
+OA_API oa_audio* oa_apply_fir(const oa_audio* audio, const float* taps, int n_taps);
+OA_API oa_audio* oa_fft_convolve(const oa_audio* audio, const float* kernel, int n_kernel);
+
+/* --- Multichannel STFT (no downmix; one spectrogram per input channel) --- */
+
+/**
+ * *out is a heap array of `*out_count` spectrograms: free each entry with
+ * oa_spectrogram_free() / oa_complex_spec_free(), then the array with oa_free().
+ */
+OA_API oa_status oa_stft_channels(const oa_audio* audio, const oa_stft_options* opt,
+                                  oa_spectrogram** out, int* out_count);
+OA_API oa_status oa_stft_complex_channels(const oa_audio* audio, const oa_stft_options* opt,
+                                          oa_complex_spec** out, int* out_count);
+/** Inverse: one output channel per spectrogram, in order; new owned handle. */
+OA_API oa_status oa_istft_channels(const oa_complex_spec* channels, int count, oa_audio** out);
+
+/* --- Griffin-Lim resynthesis --- */
+
+/**
+ * Estimate a signal whose magnitude STFT matches `mag` (as oa_stft produces;
+ * n_bins must equal n_fft/2+1). num_channels <= 0 means mono. iterations
+ * <= 0 uses the default (32); seed != 0 starts from reproducible random
+ * phases. *out: new owned handle.
+ */
+OA_API oa_status oa_griffin_lim(const oa_spectrogram* mag, const oa_stft_options* opt,
+                                int num_channels, int iterations, unsigned seed, oa_audio** out);
+
+/* --- Time-scale modification (WSOLA) --- */
+
+typedef struct oa_time_stretch_options {
+  int frame_length; /* 0 => 32 ms rounded to a power of two */
+  int hop_length;   /* 0 => frame_length / 2 */
+  int tolerance;    /* 0 => frame_length / 2 */
+} oa_time_stretch_options;
+
+OA_API void oa_time_stretch_options_default(oa_time_stretch_options* opt);
+
+/** Stretch by `rate` (2 = half duration, 0.5 = double; range [1/8, 8]);
+ * pitch, timbre and sample rate unchanged. New owned handle. */
+OA_API oa_audio* oa_time_stretch(const oa_audio* audio, double rate,
+                                 const oa_time_stretch_options* opt);
+
+/** Shift pitch by `semitones`, duration kept (formants move with it). */
+OA_API oa_audio* oa_pitch_shift(const oa_audio* audio, double semitones,
+                                const oa_time_stretch_options* opt);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

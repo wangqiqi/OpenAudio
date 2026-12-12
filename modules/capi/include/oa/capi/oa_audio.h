@@ -21,6 +21,9 @@ typedef struct oa_audio_info {
 OA_API oa_audio* oa_audio_create(int sample_rate, int num_channels, int num_frames);
 OA_API void oa_audio_destroy(oa_audio* audio);
 
+/** Independent deep copy of the samples and format (AudioBuffer::clone). */
+OA_API oa_audio* oa_audio_clone(const oa_audio* audio);
+
 /**
  * Anti-aliased resample (dsp::resample). Returns a new owned handle on
  * success, NULL on invalid input / allocation failure.

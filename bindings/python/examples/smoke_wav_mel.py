@@ -101,6 +101,33 @@ def main() -> int:
     assert len(samples) > 0
     print(f"istft stream: {len(samples)} samples")
 
+    # dsp breadth: filters, time-scale modification, clone, multichannel.
+    # The filter check runs on a synthetic 440 Hz tone (speech keeps energy
+    # below 200 Hz, so a lowpass cannot "mute" it).
+    rms = lambda a: (sum(x * x for x in a.data()[100:9000]) / 8900) ** 0.5
+    tone440 = oa.create_audio(16000, 1, 8000)
+    tdata = tone440.data()
+    for i in range(len(tdata)):
+        tdata[i] = 0.4 * math.sin(2.0 * math.pi * 440.0 * i / 16000.0)
+    kept = oa.apply_biquad(tone440, oa.biquad_lowpass(16000, 4000.0))
+    muted = oa.apply_biquad(tone440, oa.biquad_lowpass(16000, 200.0), stages=4)
+    assert rms(kept) > 0.25 and rms(muted) < 0.05 * rms(kept), (rms(kept), rms(muted))
+    filtered = oa.apply_biquad(audio, oa.biquad_lowpass(16000, 4000.0))
+    assert filtered.num_frames == audio.num_frames
+    half = oa.time_stretch(audio, 2.0)
+    assert half.num_frames == audio.num_frames // 2, half.num_frames
+    shifted = oa.pitch_shift(audio, 12.0)
+    assert shifted.num_frames == audio.num_frames
+    dup = oa.clone(audio)
+    assert list(dup.data()[:100]) == list(audio.data()[:100])
+    stereo = oa.convert_channels(audio, 2)
+    specs = oa.stft_complex_channels(stereo, n_fft=512, hop_length=160, center=False)
+    assert len(specs) == 2
+    rebuilt = oa.istft_channels(specs)
+    assert rebuilt.num_channels == 2
+    print(f"dsp: tone lowpass rms {rms(kept):.3f}->{rms(muted):.4f}, stretch {half.num_frames} fr, "
+          f"multichannel {len(specs)} ch -> {rebuilt.num_frames} fr")
+
     # WAV write via create_audio + data(); the written tone must read back.
     tone = oa.create_audio(16000, 1, 16000)
     tone_data = tone.data()

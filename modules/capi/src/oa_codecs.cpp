@@ -33,4 +33,14 @@ oa_status oa_write_wav(const char* path, const oa_audio* audio) {
   return oa::capi::from_status(st);
 }
 
+oa_status oa_write_wav_bits(const char* path, const oa_audio* audio, int bits_per_sample) {
+  if (!path || !audio) {
+    return oa::capi::invalid_arg("oa_write_wav_bits: null");
+  }
+  oa::audiocodecs::EncodeParams params;
+  params.bits_per_sample = bits_per_sample;
+  auto st = oa::audiocodecs::write(path, audio->buffer, params);
+  return oa::capi::from_status(st);
+}
+
 }  // extern "C"

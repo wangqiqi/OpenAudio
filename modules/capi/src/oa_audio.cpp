@@ -24,6 +24,19 @@ oa_audio* oa_audio_create(int sample_rate, int num_channels, int num_frames) {
 
 void oa_audio_destroy(oa_audio* audio) { delete audio; }
 
+oa_audio* oa_audio_clone(const oa_audio* audio) {
+  if (!audio) {
+    return nullptr;
+  }
+  try {
+    auto* out = new oa_audio;
+    out->buffer = audio->buffer.clone();
+    return out;
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+}
+
 oa_audio* oa_audio_resample(const oa_audio* audio, int target_sample_rate) {
   if (!audio) {
     return nullptr;

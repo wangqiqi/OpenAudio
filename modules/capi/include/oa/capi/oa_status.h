@@ -45,6 +45,11 @@ OA_API const char* oa_version(void);
 /** Free memory returned by C API helpers (e.g. mel planar buffer). */
 OA_API void oa_free(void* p);
 
+/** Worker-count control for parallel entry points (same semantics as
+ * oa::setNumThreads / getNumThreads; n < 1 clamps to 1 = serial default). */
+OA_API void oa_set_num_threads(int n);
+OA_API int oa_get_num_threads(void);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

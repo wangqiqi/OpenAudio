@@ -14,4 +14,8 @@ const char* oa_version(void) { return oa::version(); }
 
 void oa_free(void* p) { std::free(p); }
 
+void oa_set_num_threads(int n) { oa::setNumThreads(n); }
+
+int oa_get_num_threads(void) { return oa::getNumThreads(); }
+
 }  // extern "C"

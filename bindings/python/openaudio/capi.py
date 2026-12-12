@@ -125,6 +125,24 @@ class _OaComplexSpec(ctypes.Structure):
     ]
 
 
+class _OaBiquadCoeffs(ctypes.Structure):
+    _fields_ = [
+        ("b0", ctypes.c_double),
+        ("b1", ctypes.c_double),
+        ("b2", ctypes.c_double),
+        ("a1", ctypes.c_double),
+        ("a2", ctypes.c_double),
+    ]
+
+
+class _OaTimeStretchOptions(ctypes.Structure):
+    _fields_ = [
+        ("frame_length", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("tolerance", ctypes.c_int),
+    ]
+
+
 class _OaSpectralVadOptions(ctypes.Structure):
     _fields_ = [
         ("n_fft", ctypes.c_int),
@@ -468,6 +486,63 @@ def _bind(lib: ctypes.CDLL) -> None:
         ctypes.POINTER(ctypes.POINTER(ctypes.c_double)),
         ctypes.POINTER(ctypes.c_int),
     ]
+
+    # dsp breadth: filters, multichannel STFT, Griffin-Lim, time-scale
+    # modification; audio clone; thread controls; bit-depth WAV write.
+    for _bq in ("oa_biquad_lowpass", "oa_biquad_highpass", "oa_biquad_bandpass",
+                "oa_biquad_notch"):
+        getattr(lib, _bq).restype = _OaStatus
+        getattr(lib, _bq).argtypes = [
+            ctypes.c_int, ctypes.c_double, ctypes.c_double, ctypes.POINTER(_OaBiquadCoeffs)]
+    for _bq in ("oa_biquad_peaking", "oa_biquad_lowshelf", "oa_biquad_highshelf"):
+        getattr(lib, _bq).restype = _OaStatus
+        getattr(lib, _bq).argtypes = [
+            ctypes.c_int, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.POINTER(_OaBiquadCoeffs)]
+
+    lib.oa_apply_biquad.restype = ctypes.c_void_p
+    lib.oa_apply_biquad.argtypes = [ctypes.c_void_p, ctypes.POINTER(_OaBiquadCoeffs), ctypes.c_int]
+    lib.oa_apply_fir.restype = ctypes.c_void_p
+    lib.oa_apply_fir.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int]
+    lib.oa_fft_convolve.restype = ctypes.c_void_p
+    lib.oa_fft_convolve.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_int]
+
+    lib.oa_stft_channels.restype = _OaStatus
+    lib.oa_stft_channels.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(_OaStftOptions),
+        ctypes.POINTER(ctypes.POINTER(_OaSpectrogram)), ctypes.POINTER(ctypes.c_int)]
+    lib.oa_stft_complex_channels.restype = _OaStatus
+    lib.oa_stft_complex_channels.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(_OaStftOptions),
+        ctypes.POINTER(ctypes.POINTER(_OaComplexSpec)), ctypes.POINTER(ctypes.c_int)]
+    lib.oa_istft_channels.restype = _OaStatus
+    lib.oa_istft_channels.argtypes = [
+        ctypes.POINTER(_OaComplexSpec), ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)]
+
+    lib.oa_griffin_lim.restype = _OaStatus
+    lib.oa_griffin_lim.argtypes = [
+        ctypes.POINTER(_OaSpectrogram), ctypes.POINTER(_OaStftOptions), ctypes.c_int,
+        ctypes.c_int, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p)]
+
+    lib.oa_time_stretch_options_default.restype = None
+    lib.oa_time_stretch_options_default.argtypes = [ctypes.POINTER(_OaTimeStretchOptions)]
+    lib.oa_time_stretch.restype = ctypes.c_void_p
+    lib.oa_time_stretch.argtypes = [
+        ctypes.c_void_p, ctypes.c_double, ctypes.POINTER(_OaTimeStretchOptions)]
+    lib.oa_pitch_shift.restype = ctypes.c_void_p
+    lib.oa_pitch_shift.argtypes = [
+        ctypes.c_void_p, ctypes.c_double, ctypes.POINTER(_OaTimeStretchOptions)]
+
+    lib.oa_audio_clone.restype = ctypes.c_void_p
+    lib.oa_audio_clone.argtypes = [ctypes.c_void_p]
+
+    lib.oa_set_num_threads.restype = None
+    lib.oa_set_num_threads.argtypes = [ctypes.c_int]
+    lib.oa_get_num_threads.restype = ctypes.c_int
+    lib.oa_get_num_threads.argtypes = []
+
+    lib.oa_write_wav_bits.restype = _OaStatus
+    lib.oa_write_wav_bits.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int]
 
 
 def _check(st: _OaStatus) -> None:
@@ -1266,3 +1341,270 @@ def detect_onsets(
     finally:
         if times_ptr:
             lib.oa_free(times_ptr)
+
+
+# --- dsp breadth: filters / multichannel / griffin-lim / time-scale ----------
+
+
+@dataclass
+class BiquadCoeffs:
+    b0: float
+    b1: float
+    b2: float
+    a1: float
+    a2: float
+
+    def _c(self) -> _OaBiquadCoeffs:
+        c = _OaBiquadCoeffs()
+        c.b0, c.b1, c.b2, c.a1, c.a2 = (
+            self.b0, self.b1, self.b2, self.a1, self.a2)
+        return c
+
+
+def biquad_lowpass(sample_rate: int, cutoff_hz: float, q: float = 0.0) -> BiquadCoeffs:
+    lib = load_library()
+    c = _OaBiquadCoeffs()
+    _check(lib.oa_biquad_lowpass(int(sample_rate), float(cutoff_hz), float(q), ctypes.byref(c)))
+    return BiquadCoeffs(c.b0, c.b1, c.b2, c.a1, c.a2)
+
+
+def biquad_highpass(sample_rate: int, cutoff_hz: float, q: float = 0.0) -> BiquadCoeffs:
+    lib = load_library()
+    c = _OaBiquadCoeffs()
+    _check(lib.oa_biquad_highpass(int(sample_rate), float(cutoff_hz), float(q), ctypes.byref(c)))
+    return BiquadCoeffs(c.b0, c.b1, c.b2, c.a1, c.a2)
+
+
+def biquad_bandpass(sample_rate: int, center_hz: float, q: float = 0.0) -> BiquadCoeffs:
+    lib = load_library()
+    c = _OaBiquadCoeffs()
+    _check(lib.oa_biquad_bandpass(int(sample_rate), float(center_hz), float(q), ctypes.byref(c)))
+    return BiquadCoeffs(c.b0, c.b1, c.b2, c.a1, c.a2)
+
+
+def biquad_notch(sample_rate: int, center_hz: float, q: float = 0.0) -> BiquadCoeffs:
+    lib = load_library()
+    c = _OaBiquadCoeffs()
+    _check(lib.oa_biquad_notch(int(sample_rate), float(center_hz), float(q), ctypes.byref(c)))
+    return BiquadCoeffs(c.b0, c.b1, c.b2, c.a1, c.a2)
+
+
+def biquad_peaking(sample_rate: int, center_hz: float, q: float, gain_db: float) -> BiquadCoeffs:
+    lib = load_library()
+    c = _OaBiquadCoeffs()
+    _check(lib.oa_biquad_peaking(
+        int(sample_rate), float(center_hz), float(q), float(gain_db), ctypes.byref(c)))
+    return BiquadCoeffs(c.b0, c.b1, c.b2, c.a1, c.a2)
+
+
+def biquad_lowshelf(sample_rate: int, cutoff_hz: float, gain_db: float) -> BiquadCoeffs:
+    lib = load_library()
+    c = _OaBiquadCoeffs()
+    _check(lib.oa_biquad_lowshelf(
+        int(sample_rate), float(cutoff_hz), float(gain_db), ctypes.byref(c)))
+    return BiquadCoeffs(c.b0, c.b1, c.b2, c.a1, c.a2)
+
+
+def biquad_highshelf(sample_rate: int, cutoff_hz: float, gain_db: float) -> BiquadCoeffs:
+    lib = load_library()
+    c = _OaBiquadCoeffs()
+    _check(lib.oa_biquad_highshelf(
+        int(sample_rate), float(cutoff_hz), float(gain_db), ctypes.byref(c)))
+    return BiquadCoeffs(c.b0, c.b1, c.b2, c.a1, c.a2)
+
+
+def apply_biquad(audio: Audio, coeffs: BiquadCoeffs, stages: int = 1) -> Audio:
+    """Filter through a biquad design, `stages` times in cascade."""
+    return _wrap_audio(load_library().oa_apply_biquad(audio._ptr, coeffs._c(), int(stages)))
+
+
+def apply_fir(audio: Audio, taps) -> Audio:
+    """Direct FIR convolution ('same', causal)."""
+    arr = _as_float_array(taps)
+    return _wrap_audio(load_library().oa_apply_fir(audio._ptr, arr, len(arr)))
+
+
+def fft_convolve(audio: Audio, kernel) -> Audio:
+    """FFT-based linear convolution ('same', causal); for long kernels."""
+    arr = _as_float_array(kernel)
+    return _wrap_audio(load_library().oa_fft_convolve(audio._ptr, arr, len(arr)))
+
+
+def stft_channels(
+    audio: Audio,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    win_length: int = 0,
+    window: int = OA_WINDOW_HANN,
+    center: bool = True,
+) -> List[Spectrogram]:
+    """One magnitude spectrogram per input channel (no downmix)."""
+    lib = load_library()
+    opt = _stft_options(lib, n_fft, hop_length, win_length, window, center)
+    arr = ctypes.POINTER(_OaSpectrogram)()
+    count = ctypes.c_int(0)
+    _check(lib.oa_stft_channels(audio._ptr, ctypes.byref(opt),
+                                ctypes.byref(arr), ctypes.byref(count)))
+    out: List[Spectrogram] = []
+    try:
+        for i in range(count.value):
+            out.append(_spectrogram_from_c(arr[i], copy=True))
+    finally:
+        if arr:
+            lib.oa_free(arr)
+    return out
+
+
+def stft_complex_channels(
+    audio: Audio,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    win_length: int = 0,
+    window: int = OA_WINDOW_HANN,
+    center: bool = True,
+) -> List[ComplexSpec]:
+    """One complex spectrogram per input channel; invert with istft_channels()."""
+    lib = load_library()
+    opt = _stft_options(lib, n_fft, hop_length, win_length, window, center)
+    arr = ctypes.POINTER(_OaComplexSpec)()
+    count = ctypes.c_int(0)
+    _check(lib.oa_stft_complex_channels(audio._ptr, ctypes.byref(opt),
+                                        ctypes.byref(arr), ctypes.byref(count)))
+    out: List[ComplexSpec] = []
+    try:
+        for i in range(count.value):
+            spec = arr[i]
+            n_frames, n_bins = int(spec.n_frames), int(spec.n_bins)
+            n = n_frames * n_bins
+
+            def copy_arr(p) -> List[float]:
+                if p and n > 0:
+                    return list(ctypes.cast(p, ctypes.POINTER(ctypes.c_float * n)).contents)
+                return []
+
+            out.append(ComplexSpec(
+                re=copy_arr(spec.re), im=copy_arr(spec.im),
+                n_frames=n_frames, n_bins=n_bins,
+                hop_length=int(spec.hop_length), n_fft=int(spec.n_fft),
+                sample_rate=int(spec.sample_rate)))
+            lib.oa_complex_spec_free(ctypes.byref(spec))
+    finally:
+        if arr:
+            lib.oa_free(arr)
+    return out
+
+
+def istft_channels(channels: List[ComplexSpec]) -> Audio:
+    """Overlap-add inverse of stft_complex_channels(): one channel per spec."""
+    if not channels:
+        raise ValueError("istft_channels needs at least one channel")
+    lib = load_library()
+    n = channels[0].n_frames * channels[0].n_bins
+    c_arr = (_OaComplexSpec * len(channels))()
+    for i, ch in enumerate(channels):
+        if ch.n_frames * ch.n_bins != n:
+            raise ValueError("channels must share one framing")
+        c = c_arr[i]
+        if ch._c is not None:
+            ctypes.memmove(ctypes.byref(c), ctypes.byref(ch._c), ctypes.sizeof(_OaComplexSpec))
+            # point the arrays at our own copies so the caller's lifetime rules hold
+            c.re = ctypes.cast((ctypes.c_float * n)(*ch.re), ctypes.POINTER(ctypes.c_float))
+            c.im = ctypes.cast((ctypes.c_float * n)(*ch.im), ctypes.POINTER(ctypes.c_float))
+        else:
+            c.re = ctypes.cast((ctypes.c_float * n)(*ch.re), ctypes.POINTER(ctypes.c_float))
+            c.im = ctypes.cast((ctypes.c_float * n)(*ch.im), ctypes.POINTER(ctypes.c_float))
+            c.n_frames = ch.n_frames
+            c.n_bins = ch.n_bins
+            c.hop_length = ch.hop_length
+            c.n_fft = ch.n_fft
+            c.win_length = 0
+            c.window = OA_WINDOW_HANN
+            c.center = 1
+            c.sample_rate = ch.sample_rate
+    out = ctypes.c_void_p()
+    _check(lib.oa_istft_channels(ctypes.cast(c_arr, ctypes.POINTER(_OaComplexSpec)),
+                                 len(channels), ctypes.byref(out)))
+    info = _OaAudioInfo()
+    _check(lib.oa_audio_get_info(out, ctypes.byref(info)))
+    return Audio(_ptr=out, sample_rate=info.sample_rate,
+                 num_channels=info.num_channels, num_frames=info.num_frames)
+
+
+def griffin_lim(
+    mag: Spectrogram,
+    *,
+    n_fft: int = 512,
+    hop_length: int = 160,
+    num_channels: int = 1,
+    iterations: int = 32,
+    seed: int = 0,
+) -> Audio:
+    """Resynthesize audio whose magnitude STFT matches `mag` (phase discarded)."""
+    lib = load_library()
+    opt = _stft_options(lib, n_fft, hop_length, 0, OA_WINDOW_HANN, True)
+    c = _OaSpectrogram()
+    n = mag.n_frames * mag.n_bins
+    arr = (ctypes.c_float * n)(*mag.data) if n else None
+    c.data = ctypes.cast(arr, ctypes.POINTER(ctypes.c_float))
+    c.n_frames = mag.n_frames
+    c.n_bins = mag.n_bins
+    c.hop_length = mag.hop_length
+    c.n_fft = mag.n_fft
+    c.sample_rate = mag.sample_rate
+    out = ctypes.c_void_p()
+    _check(lib.oa_griffin_lim(ctypes.byref(c), ctypes.byref(opt), int(num_channels),
+                              int(iterations), int(seed), ctypes.byref(out)))
+    info = _OaAudioInfo()
+    _check(lib.oa_audio_get_info(out, ctypes.byref(info)))
+    return Audio(_ptr=out, sample_rate=info.sample_rate,
+                 num_channels=info.num_channels, num_frames=info.num_frames)
+
+
+def time_stretch(
+    audio: Audio, rate: float, *, frame_length: int = 0, hop_length: int = 0, tolerance: int = 0
+) -> Audio:
+    """WSOLA stretch: rate 2 halves the duration; pitch unchanged."""
+    lib = load_library()
+    opt = _OaTimeStretchOptions()
+    lib.oa_time_stretch_options_default(ctypes.byref(opt))
+    opt.frame_length = frame_length
+    opt.hop_length = hop_length
+    opt.tolerance = tolerance
+    return _wrap_audio(load_library().oa_time_stretch(audio._ptr, float(rate), ctypes.byref(opt)))
+
+
+def pitch_shift(
+    audio: Audio, semitones: float, *, frame_length: int = 0, hop_length: int = 0,
+    tolerance: int = 0
+) -> Audio:
+    """Shift pitch by semitones, duration kept (formants move with it)."""
+    lib = load_library()
+    opt = _OaTimeStretchOptions()
+    lib.oa_time_stretch_options_default(ctypes.byref(opt))
+    opt.frame_length = frame_length
+    opt.hop_length = hop_length
+    opt.tolerance = tolerance
+    return _wrap_audio(
+        load_library().oa_pitch_shift(audio._ptr, float(semitones), ctypes.byref(opt)))
+
+
+def clone(audio: Audio) -> Audio:
+    """Independent deep copy (AudioBuffer::clone)."""
+    return _wrap_audio(load_library().oa_audio_clone(audio._ptr))
+
+
+def set_num_threads(n: int) -> None:
+    """Worker count for parallel entry points (n < 1 clamps to serial)."""
+    load_library().oa_set_num_threads(int(n))
+
+
+def get_num_threads() -> int:
+    return int(load_library().oa_get_num_threads())
+
+
+def write_wav_bits(path: str | os.PathLike[str], audio: Audio, bits: int) -> None:
+    """Write WAV at an explicit width: 16 / 24 (PCM) or 32 (float)."""
+    lib = load_library()
+    _check(lib.oa_write_wav_bits(str(path).encode("utf-8"), audio._ptr, int(bits)))

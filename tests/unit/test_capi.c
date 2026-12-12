@@ -222,6 +222,230 @@ int main(void) {
     oa_istft_stream_destroy(stream);
   }
 
+  /* dsp breadth: biquad/FIR/convolve, multichannel STFT, Griffin-Lim,
+   * time-stretch / pitch-shift, clone, bit-depth write, thread controls. */
+  {
+    const int sr = 16000;
+    /* A 440 Hz tone, 0.25 s. */
+    oa_audio* tone = oa_audio_create(sr, 1, sr / 4);
+    CHECK(tone != NULL);
+    float* td = oa_audio_data(tone);
+    for (int i = 0; i < sr / 4; ++i) {
+      td[i] = 0.4f * sinf(2.f * 3.14159265f * 440.f * (float)i / sr);
+    }
+
+    /* Biquad designs produce finite, usable coefficients; a 4 kHz lowpass
+     * leaves a 440 Hz tone nearly intact, a 200 Hz lowpass kills it. */
+    oa_biquad_coeffs lp;
+    st = oa_biquad_lowpass(sr, 4000.0, 0.0, &lp);
+    CHECK(oa_status_ok(&st));
+    CHECK(lp.b0 != 0.0);
+    oa_biquad_coeffs lp_lo;
+    st = oa_biquad_lowpass(sr, 200.0, 0.0, &lp_lo);
+    CHECK(oa_status_ok(&st));
+    oa_audio* kept = oa_apply_biquad(tone, &lp, 1);
+    CHECK(kept != NULL);
+    CHECK(oa_audio_num_samples(kept) == sr / 4);
+    oa_audio* killed = oa_apply_biquad(tone, &lp_lo, 4);
+    CHECK(killed != NULL);
+    {
+      double kept_rms = 0.0, killed_rms = 0.0;
+      const float* kd = oa_audio_data_const(kept);
+      const float* xd = oa_audio_data_const(killed);
+      for (int i = 100; i < sr / 4; ++i) {
+        kept_rms += (double)kd[i] * kd[i];
+        killed_rms += (double)xd[i] * xd[i];
+      }
+      kept_rms = sqrt(kept_rms / (sr / 4 - 100));
+      killed_rms = sqrt(killed_rms / (sr / 4 - 100));
+      CHECK(kept_rms > 0.25);              /* tone mostly intact */
+      CHECK(killed_rms < 0.05 * kept_rms); /* 4th-order 200 Hz lowpass */
+    }
+    CHECK(oa_apply_biquad(NULL, &lp, 1) == NULL);
+    oa_biquad_coeffs hp, pk;
+    st = oa_biquad_highpass(sr, 1000.0, 0.0, &hp);
+    CHECK(oa_status_ok(&st));
+    st = oa_biquad_peaking(sr, 440.0, 1.0, 6.0, &pk);
+    CHECK(oa_status_ok(&st));
+    st = oa_biquad_lowpass(0, 1000.0, 0.0, &hp);
+    CHECK(st.code != OA_OK);
+    oa_audio_destroy(kept);
+    oa_audio_destroy(killed);
+
+    /* FIR + FFT convolution: a 2-tap [1,-1] differentiator. */
+    {
+      const float taps[2] = {1.0f, -1.0f};
+      oa_audio* fir = oa_apply_fir(tone, taps, 2);
+      CHECK(fir != NULL);
+      float diff_peak = 0.f;
+      for (int i = 16; i < sr / 4; ++i) {
+        diff_peak = fmaxf(diff_peak, fabsf(oa_audio_data_const(fir)[i]));
+      }
+      CHECK(diff_peak > 0.05f); /* differentiating a tone leaves signal */
+      oa_audio* conv = oa_fft_convolve(tone, taps, 2);
+      CHECK(conv != NULL);
+      CHECK(oa_audio_num_samples(conv) == sr / 4);
+      /* 'same' causal alignment: identical results for both engines. */
+      CHECK(fabsf(oa_audio_data_const(fir)[100] - oa_audio_data_const(conv)[100]) < 1e-4f);
+      oa_audio_destroy(fir);
+      oa_audio_destroy(conv);
+      CHECK(oa_apply_fir(tone, NULL, 2) == NULL);
+    }
+
+    /* Multichannel: stereo tone, one spectrogram per channel, invert. */
+    {
+      oa_audio* stereo = oa_audio_create(sr, 2, sr / 4);
+      CHECK(stereo != NULL);
+      float* sd = oa_audio_data(stereo);
+      for (int i = 0; i < sr / 4; ++i) {
+        sd[i * 2] = 0.3f * sinf(2.f * 3.14159265f * 440.f * (float)i / sr);
+        sd[i * 2 + 1] = 0.3f * sinf(2.f * 3.14159265f * 660.f * (float)i / sr);
+      }
+      oa_stft_options mopt;
+      oa_stft_options_default(&mopt);
+      oa_spectrogram* chans = NULL;
+      int nch = 0;
+      st = oa_stft_channels(stereo, &mopt, &chans, &nch);
+      CHECK(oa_status_ok(&st));
+      CHECK(nch == 2 && chans != NULL && chans[0].data != NULL && chans[1].data != NULL);
+      /* Per channel: L holds 440, R holds 660 — the channel with the
+       * higher centroid must be the right one. Simple proxy: total energy
+       * is similar, so check frames/bins agree and data differs. */
+      CHECK(chans[0].n_frames == chans[1].n_frames);
+      CHECK(memcmp(chans[0].data, chans[1].data, sizeof(float) * 16) != 0);
+      oa_spectrogram_free(&chans[0]);
+      oa_spectrogram_free(&chans[1]);
+      oa_free(chans);
+
+      oa_complex_spec* cchans = NULL;
+      int ncch = 0;
+      st = oa_stft_complex_channels(stereo, &mopt, &cchans, &ncch);
+      CHECK(oa_status_ok(&st));
+      CHECK(ncch == 2 && cchans != NULL && cchans[0].re != NULL && cchans[0].im != NULL);
+      oa_audio* back = NULL;
+      st = oa_istft_channels(cchans, ncch, &back);
+      CHECK(oa_status_ok(&st));
+      CHECK(back != NULL);
+      oa_audio_info binfo;
+      st = oa_audio_get_info(back, &binfo);
+      CHECK(oa_status_ok(&st));
+      CHECK(binfo.num_channels == 2);
+      /* Round trip keeps both carriers. */
+      const float* rd = oa_audio_data_const(back);
+      CHECK(fabsf(rd[1000 * 2] - sd[1000 * 2]) < 5e-2f);
+      CHECK(fabsf(rd[1000 * 2 + 1] - sd[1000 * 2 + 1]) < 5e-2f);
+      oa_audio_destroy(back);
+      oa_complex_spec_free(&cchans[0]);
+      oa_complex_spec_free(&cchans[1]);
+      oa_free(cchans);
+      oa_audio_destroy(stereo);
+      CHECK(oa_stft_channels(NULL, &mopt, &chans, &nch).code != OA_OK);
+    }
+
+    /* Griffin-Lim: stft -> discard phase -> resynthesize; spectral sanity. */
+    {
+      oa_stft_options gopt;
+      oa_stft_options_default(&gopt);
+      gopt.hop_length = 128;
+      oa_spectrogram mag;
+      memset(&mag, 0, sizeof(mag));
+      st = oa_stft(tone, &gopt, &mag);
+      CHECK(oa_status_ok(&st));
+      oa_audio* rebuilt = NULL;
+      st = oa_griffin_lim(&mag, &gopt, 1, 32, 0, &rebuilt);
+      CHECK(oa_status_ok(&st));
+      CHECK(rebuilt != NULL);
+      oa_spectrogram mag2;
+      memset(&mag2, 0, sizeof(mag2));
+      st = oa_stft(rebuilt, &gopt, &mag2);
+      CHECK(oa_status_ok(&st));
+      /* The magnitude envelope must come back similar: compare per-frame
+       * energies of the first 20 frames. */
+      double e1 = 0.0, e2 = 0.0;
+      for (int f = 0; f < 20 && f < mag.n_frames && f < mag2.n_frames; ++f) {
+        for (int b = 0; b < mag.n_bins; ++b) {
+          const float v1 = mag.data[f * mag.n_bins + b];
+          const float v2 = mag2.data[f * mag2.n_bins + b];
+          e1 += (double)v1 * v1;
+          e2 += (double)v2 * v2;
+        }
+      }
+      CHECK(e1 > 0.0);
+      CHECK(fabs(e2 - e1) / e1 < 0.35); /* Griffin-Lim converges */
+      oa_spectrogram_free(&mag);
+      oa_spectrogram_free(&mag2);
+      oa_audio_destroy(rebuilt);
+      CHECK(oa_griffin_lim(NULL, &gopt, 1, 32, 0, &rebuilt).code != OA_OK);
+    }
+
+    /* Time-stretch / pitch-shift: rate 2 halves the length; pitch shift
+     * keeps it. A rate-1 call returns the input unchanged. */
+    {
+      oa_time_stretch_options topt;
+      oa_time_stretch_options_default(&topt);
+      oa_audio* half = oa_time_stretch(tone, 2.0, &topt);
+      CHECK(half != NULL);
+      CHECK(oa_audio_num_samples(half) == (sr / 4) / 2);
+      oa_audio* same = oa_time_stretch(tone, 1.0, &topt);
+      CHECK(same != NULL);
+      CHECK(oa_audio_num_samples(same) == sr / 4);
+      CHECK(memcmp(oa_audio_data_const(same), td, sizeof(float) * (sr / 4)) == 0);
+      oa_audio* up = oa_pitch_shift(tone, 12.0, &topt); /* one octave up */
+      CHECK(up != NULL);
+      CHECK(oa_audio_num_samples(up) == sr / 4);
+      oa_audio_destroy(half);
+      oa_audio_destroy(same);
+      oa_audio_destroy(up);
+      CHECK(oa_time_stretch(NULL, 2.0, &topt) == NULL);
+    }
+
+    /* Clone: deep copy, independent storage. */
+    {
+      oa_audio* copy = oa_audio_clone(tone);
+      CHECK(copy != NULL);
+      CHECK(oa_audio_data_const(copy) != td);
+      CHECK(memcmp(oa_audio_data_const(copy), td, sizeof(float) * (sr / 4)) == 0);
+      oa_audio_data(copy)[0] += 1.0f;
+      CHECK(oa_audio_data_const(copy)[0] != td[0]);
+      oa_audio_destroy(copy);
+      CHECK(oa_audio_clone(NULL) == NULL);
+    }
+
+    oa_audio_destroy(tone);
+
+    /* Bit-depth write: 24-bit file reads back within a 24-bit step. */
+    {
+      oa_audio* loud = oa_audio_create(sr, 1, 1000);
+      CHECK(loud != NULL);
+      float* ld = oa_audio_data(loud);
+      for (int i = 0; i < 1000; ++i) {
+        ld[i] = 0.5f * sinf(2.f * 3.14159265f * 997.f * (float)i / sr);
+      }
+      const char* w24 = "oa_test_capi_w24.wav";
+      st = oa_write_wav_bits(w24, loud, 24);
+      CHECK(oa_status_ok(&st));
+      oa_audio* back = NULL;
+      st = oa_read_wav(w24, &back);
+      CHECK(oa_status_ok(&st) && back != NULL);
+      float err24 = 0.f;
+      for (int i = 0; i < 1000; ++i) {
+        err24 = fmaxf(err24, fabsf(oa_audio_data_const(back)[i] - ld[i]));
+      }
+      CHECK(err24 < 1.0f / 8388608.0f + 1e-7f);
+      oa_audio_destroy(back);
+      remove(w24);
+      st = oa_write_wav_bits(w24, loud, 12);
+      CHECK(!oa_status_ok(&st)); /* unsupported width rejected */
+      oa_audio_destroy(loud);
+    }
+
+    /* Thread controls round-trip; restored to serial afterwards. */
+    oa_set_num_threads(4);
+    CHECK(oa_get_num_threads() == 4);
+    oa_set_num_threads(0);
+    CHECK(oa_get_num_threads() == 1);
+  }
+
   /* Analysis breadth: spectral VAD + segments, blind SNR, non-silence
    * spans, onsets — driven on a click train in silence so the expected
    * answers are known by construction. */
