@@ -87,6 +87,7 @@ Status StftStream::emit(bool flushing, Spectrogram* out) {
     out->n_fft = opt_.n_fft;
     out->hop_length = opt_.hop_length;
   }
+  out->n_bins = n_bins_;
   out->data.insert(out->data.end(),
                    static_cast<std::size_t>(ready) * static_cast<std::size_t>(n_bins_), 0.f);
 
@@ -163,9 +164,10 @@ Status IstftStream::emit_ready(std::vector<float>* out, bool flushing) {
   // Samples below the earliest position any future frame can touch are
   // final: that boundary is the next frame's start (t*hop with t = frames
   // pushed); flushing extends it through the last pushed frame's window
-  // end ((frames-1)*hop + win).
-  const std::int64_t end =
-      flushing ? (frames_pushed_ - 1) * hop_ + win_ : frames_pushed_ * hop_;
+  // end ((frames-1)*hop + win). An empty stream flushes nothing.
+  const std::int64_t end = flushing
+      ? (frames_pushed_ > 0 ? (frames_pushed_ - 1) * hop_ + win_ : head_)
+      : frames_pushed_ * hop_;
   if (end <= head_) {
     return Status::OK();
   }
