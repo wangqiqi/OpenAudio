@@ -15,11 +15,13 @@ static int g_failures = 0;
   } while (0)
 
 int main(void) {
+  setvbuf(stderr, NULL, _IONBF, 0);
   CHECK(oa_version() != NULL);
   CHECK(oa_version()[0] != '\0');
   CHECK(oa_abi_version() == OA_CAPI_ABI_VERSION);
   CHECK(OA_CAPI_ABI_AT_LEAST(1));
 
+  fprintf(stderr, "capi: core handles\n");
   oa_audio* tone = oa_audio_create(16000, 1, 8000);
   CHECK(tone != NULL);
   oa_audio_info info;
@@ -108,6 +110,7 @@ int main(void) {
   CHECK(voiced > pitch.n_frames / 2);
   oa_pitch_result_free(&pitch);
 
+  fprintf(stderr, "capi: buffer ops\n");
   /* Buffer ops: add + clip + reverse + convert_channels + quantize. */
   {
     oa_audio* b = oa_audio_create(16000, 1, 8000);
@@ -148,6 +151,7 @@ int main(void) {
     oa_audio_destroy(b);
   }
 
+  fprintf(stderr, "capi: stft/istft\n");
   /* STFT -> istft round-trip through the C API. */
   {
     oa_stft_options sopt;
@@ -172,6 +176,7 @@ int main(void) {
     oa_complex_spec_free(&cspec);
   }
 
+  fprintf(stderr, "capi: stft stream\n");
   /* Streaming STFT must match the batch frame count exactly. */
   {
     oa_stft_stream* stream = oa_stft_stream_create(512, 160, 0, OA_WINDOW_HANN, 1);
@@ -212,6 +217,7 @@ int main(void) {
     oa_spectrogram_free(&batch);
   }
 
+  fprintf(stderr, "capi: istft stream\n");
   /* Streaming istft handle lifecycle: zero input, flush emits nothing. */
   {
     oa_istft_stream* stream = oa_istft_stream_create(512, 256, 512, OA_WINDOW_HANN, 16000);
@@ -224,6 +230,7 @@ int main(void) {
     oa_istft_stream_destroy(stream);
   }
 
+  fprintf(stderr, "capi: dsp breadth\n");
   /* dsp breadth: biquad/FIR/convolve, multichannel STFT, Griffin-Lim,
    * time-stretch / pitch-shift, clone, bit-depth write, thread controls. */
   {
@@ -448,6 +455,7 @@ int main(void) {
     CHECK(oa_get_num_threads() == 1);
   }
 
+  fprintf(stderr, "capi: features breadth\n");
   /* features breadth: mel extended options, MFCC, descriptors, delta,
    * fbank, dB round trip, CMVN. */
   {
@@ -583,6 +591,7 @@ int main(void) {
     oa_audio_destroy(ftone);
   }
 
+  fprintf(stderr, "capi: analysis breadth\n");
   /* Analysis breadth: spectral VAD + segments, blind SNR, non-silence
    * spans, onsets — driven on a click train in silence so the expected
    * answers are known by construction. */
