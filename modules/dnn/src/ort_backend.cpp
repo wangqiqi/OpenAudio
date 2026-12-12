@@ -71,24 +71,47 @@ class OrtBackend : public InferenceBackend {
     }
     try {
       // ORT keeps pointers, not copies: the buffers and shapes must outlive Run.
-      std::vector<std::vector<float>> buffers;
+      std::vector<std::vector<float>> float_buffers;
+      std::vector<std::vector<std::int64_t>> int64_buffers;
       std::vector<std::vector<std::int64_t>> shapes;
       std::vector<Ort::Value> values;
-      buffers.reserve(inputs.size());
+      float_buffers.reserve(inputs.size());
+      int64_buffers.reserve(inputs.size());
       shapes.reserve(inputs.size());
       values.reserve(inputs.size());
       for (const Tensor& input : inputs) {
-        if (input.shape.empty() || input.data.empty()) {
+        if (input.shape.empty()) {
           return Status::error(StatusCode::InvalidArg,
-                               "dnn::onnxruntime: empty input tensor");
+                               "dnn::onnxruntime: empty input tensor shape");
         }
-        buffers.push_back(input.data);
         shapes.emplace_back(input.shape.begin(), input.shape.end());
+        if (input.type == DataType::Int64) {
+          if (input.i64_data.empty()) {
+            return Status::error(StatusCode::InvalidArg,
+                                 "dnn::onnxruntime: empty int64 input tensor");
+          }
+          float_buffers.emplace_back();  // unused placeholder
+          int64_buffers.push_back(input.i64_data);
+        } else {
+          if (input.data.empty()) {
+            return Status::error(StatusCode::InvalidArg,
+                                 "dnn::onnxruntime: empty float input tensor");
+          }
+          float_buffers.push_back(input.data);
+          int64_buffers.emplace_back();  // unused placeholder
+        }
       }
       Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-      for (std::size_t i = 0; i < buffers.size(); ++i) {
-        values.push_back(Ort::Value::CreateTensor<float>(
-            memory, buffers[i].data(), buffers[i].size(), shapes[i].data(), shapes[i].size()));
+      for (std::size_t i = 0; i < inputs.size(); ++i) {
+        if (inputs[i].type == DataType::Int64) {
+          values.push_back(Ort::Value::CreateTensor<std::int64_t>(
+              memory, int64_buffers[i].data(), int64_buffers[i].size(), shapes[i].data(),
+              shapes[i].size()));
+        } else {
+          values.push_back(Ort::Value::CreateTensor<float>(
+              memory, float_buffers[i].data(), float_buffers[i].size(), shapes[i].data(),
+              shapes[i].size()));
+        }
       }
       std::vector<const char*> in_cstr = to_cstr(in_names);
       std::vector<const char*> out_cstr = to_cstr(out_names);
@@ -105,10 +128,18 @@ class OrtBackend : public InferenceBackend {
         const auto info = value.GetTensorTypeAndShapeInfo();
         const std::vector<std::int64_t> shape = info.GetShape();
         const std::size_t count = info.GetElementCount();
-        const float* data = value.GetTensorData<float>();
         Tensor tensor;
         tensor.shape = shape;
-        tensor.data.assign(data, data + count);
+        auto elem_type = info.GetElementType();
+        if (elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64) {
+          tensor.type = DataType::Int64;
+          const std::int64_t* data = value.GetTensorData<std::int64_t>();
+          tensor.i64_data.assign(data, data + count);
+        } else {
+          tensor.type = DataType::Float32;
+          const float* data = value.GetTensorData<float>();
+          tensor.data.assign(data, data + count);
+        }
         result.push_back(std::move(tensor));
       }
       return result;
