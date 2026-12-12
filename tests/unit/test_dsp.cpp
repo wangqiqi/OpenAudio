@@ -587,6 +587,48 @@ int main() {
       }
     }
 
+    // SPRINT-01: transient protection must hold outside 0.5-1x as well —
+    // 0.25x must not repeat attacks (the lock currently stops at 0.5x), and
+    // 2x must not dilute them away at the analysis-window edges.
+    for (const double rate : {0.25, 2.0}) {
+      const int seconds = 3;
+      oa::AudioBuffer clicks(seconds * sr, oa::AudioFormat{sr, 1});
+      const int spacing_in = sr / 2;
+      for (int i = 0; i < clicks.num_frames(); ++i) {
+        clicks.data()[i] = 0.f;
+      }
+      for (int c = 0; c < seconds * 2; ++c) {
+        const int at = c * spacing_in + spacing_in / 4;
+        for (int i = 0; i < 80 && at + i < clicks.num_frames(); ++i) {
+          clicks.data()[at + i] += 0.9f * std::exp(-static_cast<float>(i) / 12.f);
+        }
+      }
+      auto y = oa::dsp::time_stretch(clicks, rate, topt);
+      CHECK(y.ok());
+      if (!y.ok()) {
+        continue;
+      }
+      CHECK(y->num_frames() == static_cast<int>(std::lround(clicks.num_frames() / rate)));
+      std::vector<int> peaks;
+      const int gap = sr / 25;
+      for (int i = 1; i + 1 < y->num_frames(); ++i) {
+        if (y->data()[i] > 0.25f && y->data()[i] >= y->data()[i - 1] &&
+            y->data()[i] > y->data()[i + 1]) {
+          if (peaks.empty() || i - peaks.back() > gap) {
+            peaks.push_back(i);
+          }
+        }
+      }
+      CHECK(peaks.size() == 6);
+      for (int p : peaks) {
+        CHECK(y->data()[p] > 0.4f);  // attacks stay sharp, not diluted
+      }
+      const double spacing_out = static_cast<double>(spacing_in) / rate;
+      for (std::size_t i = 1; i < peaks.size(); ++i) {
+        CHECK(std::fabs((peaks[i] - peaks[i - 1]) - spacing_out) < 0.15 * spacing_out);
+      }
+    }
+
     // Polyphonic material: both partials survive a stretch (no smearing of
     // one into the other).
     {
