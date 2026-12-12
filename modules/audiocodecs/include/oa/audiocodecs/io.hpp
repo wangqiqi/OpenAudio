@@ -8,7 +8,7 @@ namespace oa {
 namespace audiocodecs {
 
 struct EncodeParams {
-  /// For WAV: 16 or 32 (float). Default 16-bit PCM.
+  /// For WAV: 16, 24 (PCM) or 32 (float). Default 16-bit PCM.
   int bits_per_sample = 16;
 };
 
