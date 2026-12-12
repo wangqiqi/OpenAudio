@@ -847,6 +847,32 @@ int main() {
     }
   }
 
+  // The AVX2 FFT butterflies are elementwise-identical to the scalar loop, so
+  // the pure-double ACF path must come out bit-identical with SIMD on vs off
+  // (OA_DISABLE_SIMD=1) — exact equality, no tolerance (SPRINT-02 TASK-003).
+  {
+    const int n = 1024;
+    std::vector<float> x(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+      x[static_cast<std::size_t>(i)] =
+          0.6f * std::sin(0.021f * static_cast<float>(i)) +
+          0.2f * std::cos(0.13f * static_cast<float>(i) + 1.0f);
+    }
+    std::vector<double> a(static_cast<std::size_t>(n / 2)), b(static_cast<std::size_t>(n / 2));
+    oa::dsp::real_autocorrelation(x.data(), n, n / 2 - 1, a.data());
+    set_simd_env("1");
+    oa::dsp::real_autocorrelation(x.data(), n, n / 2 - 1, b.data());
+    set_simd_env("");
+    bool identical = true;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      if (a[i] != b[i]) {
+        identical = false;
+        break;
+      }
+    }
+    CHECK(identical);
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;

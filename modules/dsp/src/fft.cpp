@@ -31,8 +31,50 @@ namespace {
 // In-place iterative Cooley-Tukey, decimation-in-time, using a precomputed
 // bit-reversal permutation. tw_cos/tw_sin hold e^{+2*pi*i*j/m} for j < m/2;
 // the butterfly uses the conjugate exponent e^{-2*pi*i*j/len}.
+//
+// When stage_cos/stage_sin/stage_off are provided (RealFft builds them for
+// every stage with step >= 4), stages len >= 8 run through an AVX2 kernel:
+// within a base the data pairs (base+j, base+j+step) are contiguous across j
+// and the per-stage twiddle array is contiguous too, so every load is a
+// vector load. The kernel performs the same elementwise IEEE operations in
+// the same order as the scalar loop, so results are bit-identical. Stages
+// len < 8 (step < 4) stay scalar: too few butterflies per twiddle to pay for
+// a vector path. (SPRINT-02, TASK-003.)
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+__attribute__((target("avx2"))) void butterfly_stage_avx2(double* re, double* im, int base, int step,
+                                                          const double* twr, const double* twi) {
+  int j = 0;
+  for (; j + 4 <= step; j += 4) {
+    const __m256d ar = _mm256_loadu_pd(re + base + j);
+    const __m256d ai = _mm256_loadu_pd(im + base + j);
+    const __m256d br = _mm256_loadu_pd(re + base + j + step);
+    const __m256d bi = _mm256_loadu_pd(im + base + j + step);
+    const __m256d wr = _mm256_loadu_pd(twr + j);
+    const __m256d wi = _mm256_loadu_pd(twi + j);
+    const __m256d vr = _mm256_sub_pd(_mm256_mul_pd(br, wr), _mm256_mul_pd(bi, wi));
+    const __m256d vi = _mm256_add_pd(_mm256_mul_pd(br, wi), _mm256_mul_pd(bi, wr));
+    // scalar reference: re[b] = re[a] - vr; re[a] += vr;  (b = base+j+step)
+    _mm256_storeu_pd(re + base + j, _mm256_add_pd(ar, vr));
+    _mm256_storeu_pd(im + base + j, _mm256_add_pd(ai, vi));
+    _mm256_storeu_pd(re + base + j + step, _mm256_sub_pd(ar, vr));
+    _mm256_storeu_pd(im + base + j + step, _mm256_sub_pd(ai, vi));
+  }
+  for (; j < step; ++j) {
+    const double wr = twr[j], wi = twi[j];
+    const double vr = re[base + j + step] * wr - im[base + j + step] * wi;
+    const double vi = re[base + j + step] * wi + im[base + j + step] * wr;
+    re[base + j + step] = re[base + j] - vr;
+    im[base + j + step] = im[base + j] - vi;
+    re[base + j] += vr;
+    im[base + j] += vi;
+  }
+}
+#endif
+
 void complex_fft_inplace(double* re, double* im, int m, const std::vector<double>& tw_cos,
-                         const std::vector<double>& tw_sin, const std::vector<int>& bitrev) {
+                         const std::vector<double>& tw_sin, const std::vector<int>& bitrev,
+                         const std::vector<double>* stage_cos, const std::vector<double>* stage_sin,
+                         const std::vector<int>* stage_off) {
   for (int i = 0; i < m; ++i) {
     const int j = bitrev[static_cast<std::size_t>(i)];
     if (i < j) {
@@ -40,9 +82,26 @@ void complex_fft_inplace(double* re, double* im, int m, const std::vector<double
       std::swap(im[i], im[j]);
     }
   }
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+  const bool use_stage_simd =
+      internal::simd_available() && stage_cos != nullptr && !stage_cos->empty();
+#else
+  const bool use_stage_simd = false;
+#endif
+  int simd_stage = 0;
   for (int len = 2; len <= m; len <<= 1) {
     const int step = len >> 1;
     const int stride = m / len;
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+    if (use_stage_simd && len >= 8) {
+      const int off = (*stage_off)[simd_stage];
+      for (int base = 0; base < m; base += len) {
+        butterfly_stage_avx2(re, im, base, step, stage_cos->data() + off, stage_sin->data() + off);
+      }
+      ++simd_stage;
+      continue;
+    }
+#endif
     for (int base = 0; base < m; base += len) {
       for (int j = 0; j < step; ++j) {
         const std::size_t t = static_cast<std::size_t>(j) * static_cast<std::size_t>(stride);
@@ -57,6 +116,9 @@ void complex_fft_inplace(double* re, double* im, int m, const std::vector<double
         re[a] += vr;
         im[a] += vi;
       }
+    }
+    if (len >= 8) {
+      ++simd_stage;
     }
   }
 }
@@ -103,6 +165,25 @@ bool RealFft::setup(int n) {
     unpack_sin_[k] = std::sin(angle);
   }
 
+  // Per-stage contiguous twiddles for the AVX2 butterfly path (see
+  // complex_fft_inplace): stage len touches twiddle index j*(m/len); copying
+  // those exact doubles into a dense per-stage array keeps the kernel
+  // bit-identical while making every load contiguous. Only stages with
+  // step >= 4 (len >= 8) get a table.
+  stage_cos_.clear();
+  stage_sin_.clear();
+  stage_off_.clear();
+  for (int len = 8; len <= m_; len <<= 1) {
+    stage_off_.push_back(static_cast<int>(stage_cos_.size()));
+    const int step = len >> 1;
+    const int tw_stride = m_ / len;
+    for (int j = 0; j < step; ++j) {
+      const std::size_t t = static_cast<std::size_t>(j) * static_cast<std::size_t>(tw_stride);
+      stage_cos_.push_back(half_cos_[t]);
+      stage_sin_.push_back(-half_sin_[t]);
+    }
+  }
+
   bitrev_.assign(static_cast<std::size_t>(m_), 0);
   if (m_ > 1) {
     int bits = 0;
@@ -133,7 +214,8 @@ void RealFft::transform(const float* time, double* re_out, double* im_out) {
     re_[static_cast<std::size_t>(i)] = static_cast<double>(time[2 * i]);
     im_[static_cast<std::size_t>(i)] = static_cast<double>(time[2 * i + 1]);
   }
-  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_);
+  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_, &stage_cos_,
+                      &stage_sin_, &stage_off_);
 
   // k=0 and k=m: X0 = Re(Z0) + Im(Z0), Xm = Re(Z0) - Im(Z0).
   spec_re_[0] = re_[0] + im_[0];
@@ -234,7 +316,8 @@ void RealFft::inverse_power(const double* power, double* time_out) {
     im_[ii] = (o_idx <= m) ? power[static_cast<std::size_t>(o_idx)]
                            : power[static_cast<std::size_t>(n - o_idx)];
   }
-  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_);
+  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_, &stage_cos_,
+                      &stage_sin_, &stage_off_);
 
   for (int q = 0; q < m; ++q) {
     const std::size_t qq = static_cast<std::size_t>(q);
@@ -281,7 +364,8 @@ void RealFft::inverse(const double* xre, const double* xim, double* time_out) {
   for (int i = 0; i < m_; ++i) {
     im_[static_cast<std::size_t>(i)] = -im_[static_cast<std::size_t>(i)];
   }
-  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_);
+  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_, &stage_cos_,
+                      &stage_sin_, &stage_off_);
   const double inv_m = 1.0 / static_cast<double>(m_);
   for (int i = 0; i < m_; ++i) {
     time_out[2 * i] = re_[static_cast<std::size_t>(i)] * inv_m;

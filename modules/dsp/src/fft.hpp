@@ -53,6 +53,12 @@ class RealFft {
   int m_ = 0;  // n_ / 2
   std::vector<double> half_cos_, half_sin_;      // e^{+2*pi*i*j/m}, j < m/2
   std::vector<double> unpack_cos_, unpack_sin_;  // e^{-2*pi*i*k/n}, k <= m
+  // Per-stage contiguous twiddles for the AVX2 butterfly path (see fft.cpp):
+  // stage len (len >= 8) copies twiddle j*(m/len) into a dense array so the
+  // kernel's loads are all contiguous; stage_off_[s] is the start of stage
+  // len = 8 << s. Bit-identical copies of half_cos_/half_sin_ values.
+  std::vector<double> stage_cos_, stage_sin_;
+  std::vector<int> stage_off_;
   std::vector<int> bitrev_;                      // permutaton for m points
   std::vector<double> re_, im_;                  // half-length work buffers
   std::vector<double> spec_re_, spec_im_;        // full spectrum (m+1 bins)
