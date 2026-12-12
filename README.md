@@ -1,6 +1,6 @@
 # OpenAudio
 
-MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, and (later) ASR/TTS/generation.
+MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, and ASR (TTS/generation in exploration).
 
 **In-tree first, cross-platform audio I/O** — no vendored miniaudio.
 
@@ -75,8 +75,9 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `features` | Mel, MFCC |
 | `analysis` | energy VAD, speech segments, F0 (ACF) |
 | `highgui` | `play` + waveform/Mel render + PPM |
-| `dnn` | inference compat layer |
-| `asr` / `tts` / `generation` | task API stubs |
+| `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`) |
+| `asr` | whisper-tiny transcription via `oa::dnn` (real ONNX model) |
+| `tts` / `generation` | task API stubs (await real models) |
 | `capi` | C ABI (`#include <oa/capi/oa.h>`) for bindings |
 | `opencv_bridge` | optional `cv::Mat` convert (`-DWITH_OPENCV=ON`) |
 

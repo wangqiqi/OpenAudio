@@ -19,7 +19,7 @@ audiocodecs / audioio          file & device I/O
         │
       dnn                      inference compat layer (optional ORT)
         │
- asr / tts / generation        task facades (stubs → pipelines)
+ asr / tts / generation        task facades (asr: whisper pipeline; tts/generation: stubs)
         │
       capi                     C ABI (opaque handles) → bindings/
 ```
