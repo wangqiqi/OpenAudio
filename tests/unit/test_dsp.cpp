@@ -331,6 +331,99 @@ int main() {
     CHECK(!oa::dsp::stft(tiny, no_center).ok());
   }
 
+  // Griffin-Lim drives the magnitude spectrum back onto the target.
+  {
+    // Vowel-like: harmonics of a slowly wandering F0 under a slow envelope.
+    oa::AudioBuffer x(sr, oa::AudioFormat{sr, 1});
+    double phase = 0.0;
+    for (int i = 0; i < sr; ++i) {
+      const double t = static_cast<double>(i) / sr;
+      phase += 2.0 * 3.14159265358979323846 * (150.0 + 25.0 * std::sin(2 * 3.14159265358979323846 * 1.5 * t)) / sr;
+      double s = 0.0;
+      for (int h = 1; h <= 12; ++h) {
+        s += std::sin(h * phase) / h;
+      }
+      x.data()[i] = static_cast<float>(
+          0.08 * s * (0.6 + 0.4 * std::sin(2 * 3.14159265358979323846 * 2.0 * t)));
+    }
+
+    oa::dsp::StftOptions opt;
+    opt.n_fft = 512;
+    opt.hop_length = 128;
+    const auto target = oa::dsp::stft(x, opt);
+    CHECK(target.ok());
+    const auto rel_err = [&](const oa::AudioBuffer& y) {
+      const auto got = oa::dsp::stft(y, opt);
+      double num = 0.0;
+      double den = 0.0;
+      for (std::size_t k = 0; k < target->data.size(); ++k) {
+        const double d = static_cast<double>(got->data[k]) - target->data[k];
+        num += d * d;
+        den += static_cast<double>(target->data[k]) * target->data[k];
+      }
+      return std::sqrt(num / den);
+    };
+    const auto rms = [](const oa::AudioBuffer& b) {
+      double e = 0.0;
+      for (int i = 0; i < b.num_frames(); ++i) {
+        e += static_cast<double>(b.data()[i]) * b.data()[i];
+      }
+      return std::sqrt(e / std::max(1, b.num_frames()));
+    };
+
+    float errs[3] = {0.f, 0.f, 0.f};
+    oa::AudioBuffer recon;
+    const int counts[3] = {0, 32, 100};
+    for (int r = 0; r < 3; ++r) {
+      oa::dsp::GriffinLimOptions gl;
+      gl.iterations = counts[r];
+      auto y = oa::dsp::griffin_lim(*target, opt, gl);
+      CHECK(y.ok());
+      CHECK(y->num_channels() == 1 && y->sample_rate() == sr);
+      CHECK(y->num_frames() == oa::dsp::istft(*oa::dsp::stft_complex(x, opt))->num_frames());
+      errs[r] = static_cast<float>(rel_err(*y));
+      if (r == 1) {
+        CHECK(std::fabs(rms(*y) - rms(x)) < 0.15 * rms(x));
+        recon = *y;
+      }
+    }
+    // Monotone convergence, most of it in the first rounds.
+    CHECK(errs[0] > 0.5f);
+    CHECK(errs[1] < 0.4f * errs[0]);
+    CHECK(errs[2] < errs[1]);
+
+    // Deterministic for a given seed; another seed gives another estimate.
+    oa::dsp::GriffinLimOptions gl32;
+    gl32.iterations = 32;
+    CHECK(oa::dsp::griffin_lim(*target, opt, gl32)->num_samples() == recon.num_samples());
+    CHECK(std::memcmp(oa::dsp::griffin_lim(*target, opt, gl32)->data(), recon.data(),
+                      recon.num_samples() * sizeof(float)) == 0);
+    gl32.seed = 7u;
+    CHECK(std::memcmp(oa::dsp::griffin_lim(*target, opt, gl32)->data(), recon.data(),
+                      recon.num_samples() * sizeof(float)) != 0);
+    gl32.seed = 7u;
+    gl32.iterations = 8;
+    CHECK(static_cast<float>(rel_err(*oa::dsp::griffin_lim(*target, opt, gl32))) < errs[0]);
+
+    // A hand-built spectrogram (no n_fft / hop metadata) is accepted.
+    oa::Spectrogram bare;
+    bare.n_frames = target->n_frames;
+    bare.n_bins = target->n_bins;
+    bare.data = target->data;
+    CHECK(oa::dsp::griffin_lim(bare, opt).ok());
+
+    CHECK(!oa::dsp::griffin_lim(oa::Spectrogram{}, opt).ok());
+    oa::dsp::StftOptions other = opt;
+    other.n_fft = 256;
+    CHECK(!oa::dsp::griffin_lim(*target, other).ok());
+    other = opt;
+    other.hop_length = 100;
+    CHECK(!oa::dsp::griffin_lim(*target, other).ok());
+    oa::dsp::GriffinLimOptions bad;
+    bad.iterations = -1;
+    CHECK(!oa::dsp::griffin_lim(*target, opt, bad).ok());
+  }
+
   // real_autocorrelation shares one zero-padded workspace per thread: a call
   // with a smaller n right after a larger one must not see the old tail
   // (it would turn the linear correlation into a circular one).

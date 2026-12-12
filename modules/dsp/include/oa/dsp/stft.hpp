@@ -67,6 +67,24 @@ StatusOr<std::vector<ComplexSpectrogram>> stft_complex_channels(const AudioBuffe
 /// spectrogram, in order. All channels must share one framing.
 StatusOr<AudioBuffer> istft_channels(const std::vector<ComplexSpectrogram>& channels);
 
+// --- Spectral reconstruction ---
+
+struct GriffinLimOptions {
+  int iterations = 32;    // stft/istft projection rounds after the initial estimate
+  unsigned seed = 0;      // 0 => start from zero phase; otherwise random phases (reproducible)
+};
+
+/// Griffin-Lim: estimates a signal whose magnitude STFT matches `mag`
+/// (a magnitude spectrogram as produced by stft(), n_bins == n_fft/2+1) by
+/// alternating istft with re-imposing the magnitudes. The framing comes
+/// from `opt` and must agree with the n_fft / hop_length stored in `mag`.
+/// Deterministic for a given seed. The result is the istft() length for
+/// that framing; the phase is recovered, not the alignment, so a copy
+/// shifted in time or sign is an equally good answer. Quality improves with
+/// more iterations and with overlap (hop <= n_fft/2; n_fft/4 recommended).
+StatusOr<AudioBuffer> griffin_lim(const Spectrogram& mag, const StftOptions& opt = {},
+                                  const GriffinLimOptions& gl = {});
+
 /// Incremental istft for center=false framings: push complex frames one at
 /// a time, receive samples that no future frame can touch. flush() emits
 /// the tail with incomplete window normalization (edge fade).

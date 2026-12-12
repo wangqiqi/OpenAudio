@@ -18,3 +18,10 @@ oa_add_sample(stream_roundtrip
   SOURCES stream_roundtrip.cpp
   LIBS oa_dsp oa_core
 )
+
+oa_add_sample(griffin_lim_demo
+  GROUP dsp
+  REQUIRES audiocodecs dsp core
+  SOURCES griffin_lim_demo.cpp
+  LIBS oa_audiocodecs oa_dsp oa_core
+)

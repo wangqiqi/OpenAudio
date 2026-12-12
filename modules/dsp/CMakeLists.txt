@@ -6,4 +6,5 @@ oa_add_module(dsp
     src/resample.cpp
     src/stft.cpp
     src/stft_stream.cpp
+    src/griffin_lim.cpp
 )
