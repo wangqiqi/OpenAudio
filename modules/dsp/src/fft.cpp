@@ -1,0 +1,254 @@
+#include "fft.hpp"
+
+#include <oa/dsp/acf.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace oa {
+namespace dsp {
+namespace internal {
+
+namespace {
+
+constexpr double kTwoPi = 6.28318530717958647692;
+
+bool is_pow2(int n) { return n >= 2 && (n & (n - 1)) == 0; }
+
+}  // namespace
+
+bool is_real_fft_size(int n) { return is_pow2(n); }
+
+namespace {
+
+// In-place iterative Cooley-Tukey, decimation-in-time, using a precomputed
+// bit-reversal permutation. tw_cos/tw_sin hold e^{+2*pi*i*j/m} for j < m/2;
+// the butterfly uses the conjugate exponent e^{-2*pi*i*j/len}.
+void complex_fft_inplace(double* re, double* im, int m, const std::vector<double>& tw_cos,
+                         const std::vector<double>& tw_sin, const std::vector<int>& bitrev) {
+  for (int i = 0; i < m; ++i) {
+    const int j = bitrev[static_cast<std::size_t>(i)];
+    if (i < j) {
+      std::swap(re[i], re[j]);
+      std::swap(im[i], im[j]);
+    }
+  }
+  for (int len = 2; len <= m; len <<= 1) {
+    const int step = len >> 1;
+    const int stride = m / len;
+    for (int base = 0; base < m; base += len) {
+      for (int j = 0; j < step; ++j) {
+        const std::size_t t = static_cast<std::size_t>(j) * static_cast<std::size_t>(stride);
+        const double wr = tw_cos[t];
+        const double wi = -tw_sin[t];
+        const int a = base + j;
+        const int b = a + step;
+        const double vr = re[b] * wr - im[b] * wi;
+        const double vi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - vr;
+        im[b] = im[a] - vi;
+        re[a] += vr;
+        im[a] += vi;
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void dft_magnitude(const float* time, int n, float* mag_out) {
+  const int n_bins = n / 2 + 1;
+  for (int k = 0; k < n_bins; ++k) {
+    double re = 0.0;
+    double im = 0.0;
+    for (int t = 0; t < n; ++t) {
+      const double angle = -2.0 * 3.14159265358979323846 * static_cast<double>(k) *
+                           static_cast<double>(t) / static_cast<double>(n);
+      re += static_cast<double>(time[t]) * std::cos(angle);
+      im += static_cast<double>(time[t]) * std::sin(angle);
+    }
+    mag_out[k] = static_cast<float>(std::sqrt(re * re + im * im));
+  }
+}
+
+bool RealFft::setup(int n) {
+  if (!is_pow2(n)) {
+    return false;
+  }
+  n_ = n;
+  m_ = n / 2;
+
+  const std::size_t half = static_cast<std::size_t>(m_) / 2;
+  half_cos_.resize(half);
+  half_sin_.resize(half);
+  for (std::size_t j = 0; j < half; ++j) {
+    const double angle = kTwoPi * static_cast<double>(j) / static_cast<double>(m_);
+    half_cos_[j] = std::cos(angle);
+    half_sin_[j] = std::sin(angle);
+  }
+
+  const std::size_t unpack_count = static_cast<std::size_t>(m_) + 1;
+  unpack_cos_.resize(unpack_count);
+  unpack_sin_.resize(unpack_count);
+  for (std::size_t k = 0; k < unpack_count; ++k) {
+    const double angle = kTwoPi * static_cast<double>(k) / static_cast<double>(n_);
+    unpack_cos_[k] = std::cos(angle);
+    unpack_sin_[k] = std::sin(angle);
+  }
+
+  bitrev_.assign(static_cast<std::size_t>(m_), 0);
+  if (m_ > 1) {
+    int bits = 0;
+    for (int x = m_; x > 1; x >>= 1) {
+      ++bits;
+    }
+    for (int i = 0; i < m_; ++i) {
+      int r = 0;
+      for (int b = 0; b < bits; ++b) {
+        if (i & (1 << b)) {
+          r |= 1 << (bits - 1 - b);
+        }
+      }
+      bitrev_[static_cast<std::size_t>(i)] = r;
+    }
+  }
+
+  re_.assign(static_cast<std::size_t>(m_), 0.0);
+  im_.assign(static_cast<std::size_t>(m_), 0.0);
+  spec_re_.assign(unpack_count, 0.0);
+  spec_im_.assign(unpack_count, 0.0);
+  return true;
+}
+
+void RealFft::transform(const float* time, double* re_out, double* im_out) {
+  // Pack (x[2i], x[2i+1]) into one m-point complex signal.
+  for (int i = 0; i < m_; ++i) {
+    re_[static_cast<std::size_t>(i)] = static_cast<double>(time[2 * i]);
+    im_[static_cast<std::size_t>(i)] = static_cast<double>(time[2 * i + 1]);
+  }
+  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_);
+
+  // k=0 and k=m: X0 = Re(Z0) + Im(Z0), Xm = Re(Z0) - Im(Z0).
+  spec_re_[0] = re_[0] + im_[0];
+  spec_im_[0] = 0.0;
+  spec_re_[static_cast<std::size_t>(m_)] = re_[0] - im_[0];
+  spec_im_[static_cast<std::size_t>(m_)] = 0.0;
+
+  // X[k] = E[k] + e^{-2*pi*i*k/n} * O[k], with
+  // E[k] = (Z[k] + conj(Z[m-k])) / 2 and O[k] = (Z[k] - conj(Z[m-k])) / (2i).
+  for (int k = 1; k < m_; ++k) {
+    const std::size_t kk = static_cast<std::size_t>(k);
+    const double zr = re_[static_cast<std::size_t>(m_ - k)];
+    const double zi = -im_[static_cast<std::size_t>(m_ - k)];
+    const double e_re = 0.5 * (re_[kk] + zr);
+    const double e_im = 0.5 * (im_[kk] + zi);
+    const double o_re = 0.5 * (im_[kk] - zi);
+    const double o_im = -0.5 * (re_[kk] - zr);
+    const double wr = unpack_cos_[kk];
+    const double wi = -unpack_sin_[kk];
+    spec_re_[kk] = e_re + (wr * o_re - wi * o_im);
+    spec_im_[kk] = e_im + (wr * o_im + wi * o_re);
+  }
+
+  if (re_out != spec_re_.data()) {
+    for (int k = 0; k <= m_; ++k) {
+      re_out[k] = spec_re_[static_cast<std::size_t>(k)];
+    }
+  }
+  if (im_out != spec_im_.data()) {
+    for (int k = 0; k <= m_; ++k) {
+      im_out[k] = spec_im_[static_cast<std::size_t>(k)];
+    }
+  }
+}
+
+void RealFft::forward(const float* time, double* re_out, double* im_out) {
+  transform(time, re_out, im_out);
+}
+
+void RealFft::magnitude(const float* time, float* mag_out) {
+  transform(time, spec_re_.data(), spec_im_.data());
+  for (int k = 0; k <= m_; ++k) {
+    const std::size_t kk = static_cast<std::size_t>(k);
+    mag_out[k] = static_cast<float>(
+        std::sqrt(spec_re_[kk] * spec_re_[kk] + spec_im_[kk] * spec_im_[kk]));
+  }
+}
+
+void RealFft::inverse_power(const double* power, double* time_out) {
+  // c[q] = IDFT_n(|X|^2)[q] (the linear autocorrelation), avoiding an
+  // n-point transform. Split DFT_n(H) by even/odd k: with the Hermitian
+  // symmetry of H, h_e[i] = H[2i] and h_o[i] = H[2i+1] are real sequences;
+  // z = h_e + i*h_o; Z = DFT_m(z); unpack E' = DFT_m(h_e), O' = DFT_m(h_o)
+  // from Z; then G[q] = E'[q] + W_n^q O'[q] = n * c[n-q], so
+  // c[q] = Re(G[q]) / n for q = 0..m-1.
+  const int n = n_;
+  const int m = m_;
+  for (int i = 0; i < m; ++i) {
+    const std::size_t ii = static_cast<std::size_t>(i);
+    const int e_idx = 2 * i;
+    const int o_idx = 2 * i + 1;
+    re_[ii] = (e_idx <= m) ? power[static_cast<std::size_t>(e_idx)]
+                           : power[static_cast<std::size_t>(n - e_idx)];
+    im_[ii] = (o_idx <= m) ? power[static_cast<std::size_t>(o_idx)]
+                           : power[static_cast<std::size_t>(n - o_idx)];
+  }
+  complex_fft_inplace(re_.data(), im_.data(), m_, half_cos_, half_sin_, bitrev_);
+
+  for (int q = 0; q < m; ++q) {
+    const std::size_t qq = static_cast<std::size_t>(q);
+    const std::size_t qm = static_cast<std::size_t>((m - q) % m);
+    const double a = re_[qq], b = im_[qq];  // Z[q]
+    const double c = re_[qm], d = im_[qm];  // Z[m-q]
+    const double e_re = 0.5 * (a + c);
+    const double o_re = 0.5 * (b + d);
+    const double o_im = 0.5 * (c - a);
+    const double uc = unpack_cos_[qq], us = unpack_sin_[qq];  // W^q = uc - i*us
+    const double g_re = e_re + (uc * o_re + us * o_im);
+    time_out[q] = g_re / static_cast<double>(n);
+  }
+}
+
+}  // namespace internal
+
+void real_autocorrelation(const float* x, int n, int max_lag, double* c_out) {
+  if (n <= 0 || max_lag < 0 || x == nullptr || c_out == nullptr) {
+    return;
+  }
+  int fft_n = 2;
+  while (fft_n < n + max_lag) {
+    fft_n <<= 1;
+  }
+
+  static thread_local internal::RealFft tls_fft;
+  static thread_local int tls_fft_n = 0;
+  static thread_local std::vector<float> tls_padded;
+  static thread_local std::vector<double> tls_re, tls_im, tls_pow, tls_acf;
+  if (tls_fft_n != fft_n) {
+    tls_fft.setup(fft_n);
+    tls_padded.assign(static_cast<std::size_t>(fft_n), 0.f);
+    tls_re.resize(static_cast<std::size_t>(fft_n) / 2 + 1);
+    tls_im.resize(static_cast<std::size_t>(fft_n) / 2 + 1);
+    tls_pow.resize(static_cast<std::size_t>(fft_n) / 2 + 1);
+    tls_acf.resize(static_cast<std::size_t>(fft_n) / 2);
+    tls_fft_n = fft_n;
+  }
+
+  // tls_padded stays zero past n, so only the frame region needs a rewrite.
+  std::copy(x, x + n, tls_padded.begin());
+  tls_fft.forward(tls_padded.data(), tls_re.data(), tls_im.data());
+  const int bins = fft_n / 2 + 1;
+  for (int k = 0; k < bins; ++k) {
+    tls_pow[static_cast<std::size_t>(k)] =
+        tls_re[static_cast<std::size_t>(k)] * tls_re[static_cast<std::size_t>(k)] +
+        tls_im[static_cast<std::size_t>(k)] * tls_im[static_cast<std::size_t>(k)];
+  }
+  tls_fft.inverse_power(tls_pow.data(), tls_acf.data());
+  for (int lag = 0; lag <= max_lag; ++lag) {
+    c_out[lag] = tls_acf[static_cast<std::size_t>(lag)];
+  }
+}
+
+}  // namespace dsp
+}  // namespace oa
