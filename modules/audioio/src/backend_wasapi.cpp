@@ -5,6 +5,9 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX  // keep std::min/std::max usable; windows.h macros break them
+#endif
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
