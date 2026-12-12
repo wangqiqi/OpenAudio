@@ -4,6 +4,14 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-12
+
+First release on top of the 1.0.0 API freeze; no public API signature
+changed. Collects the work merged since 1.0.0 — full-range `time_stretch`
+transient protection, highgui palette PNG and an X11 `imshow` backend, an
+optional ONNX Runtime dnn backend, runtime-dispatched AVX2 dsp kernels, and
+opencv_bridge A/V alignment helpers.
+
 ### Added
 
 - **highgui**: `imwrite` now emits palette PNGs (color type 3 with a `PLTE`
