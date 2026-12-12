@@ -9,6 +9,7 @@ All notable changes to OpenAudio are documented in this file.
 - **analysis**: `vadSpectral` — VAD on level plus spectral periodicity (the normalized autocorrelation peak, read through the FFT); the gate sits on the noise floor read from the quietest frames and a frame must also be periodic, so loud noise-like frames are rejected. `estimateSnr` — blind SNR from the spread of short-time frame levels. `nonsilentSegments` — spans within `top_db` of the loudest frame. `detectOnsets` — onset times from peaks of the per-band level rise in the log-power mel spectrogram (mel pooling keeps a steady tone steady; a rising-level rule keeps decays and window-truncated file ends silent). `speechSegments` overload for `vadSpectral` results. `analyze_speech` demo covers all four.
 - **dsp**: per-channel transforms — `stft_channels` / `stft_complex_channels` return one spectrogram per input channel (no downmix; each entry is what the mono transform gives for that channel alone) and `istft_channels` inverts them to an interleaved multichannel buffer. The batch transforms now share one "padded mono → spectrum" kernel; the mono output is unchanged (golden-pinned). See `research/decisions/multichannel-stft.md`.
 - **dsp**: `griffin_lim` — Griffin-Lim resynthesis from a magnitude spectrogram (phase discarded), deterministic for a given seed; `griffin_lim_demo` writes the 0- and 32-iteration results and a band-limited rebuild for listening.
+- **dsp**: `time_stretch` (WSOLA — change duration without moving pitch; rate 1 returns the input bit for bit, multichannel keeps one timing) and `pitch_shift` (duration-preserving, ±1.4 cents on a synthetic 20-partial tone). The phase vocoder was prototyped first and lost on timbre and on polyphonic material — `research/decisions/time-stretch.md`, prototype in `research/spikes/`. `time_stretch_demo` writes slowed / sped-up / pitch-shifted speech for listening.
 
 ### Fixed
 
@@ -16,7 +17,7 @@ All notable changes to OpenAudio are documented in this file.
 
 ### Tests
 
-- ACF against a direct O(n²) reference after a longer call; `pitchF0` with a shorter frame after a longer one; equal-energy periodic-vs-noise VAD discrimination; click-train onset timing; per-channel STFT entries bit-identical to the single-channel transform, stereo round trip; Griffin-Lim monotone spectral convergence and seed determinism; 4-thread == serial; 4-thread == serial bit-equality for the new analysis entry points.
+- ACF against a direct O(n²) reference after a longer call; `pitchF0` with a shorter frame after a longer one; equal-energy periodic-vs-noise VAD discrimination; click-train onset timing; per-channel STFT entries bit-identical to the single-channel transform, stereo round trip; Griffin-Lim monotone spectral convergence and seed determinism; rate-1 identity, exact output lengths, F0 invariance and real-segment placement for the time stretch, pitch-shift accuracy, input-shorter-than-window handling; 4-thread == serial; 4-thread == serial bit-equality for the new analysis entry points.
 
 ## [0.8.0] - 2026-12-12
 

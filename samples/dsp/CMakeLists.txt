@@ -25,3 +25,10 @@ oa_add_sample(griffin_lim_demo
   SOURCES griffin_lim_demo.cpp
   LIBS oa_audiocodecs oa_dsp oa_core
 )
+
+oa_add_sample(time_stretch_demo
+  GROUP dsp
+  REQUIRES analysis features audiocodecs dsp core
+  SOURCES time_stretch_demo.cpp
+  LIBS oa_analysis oa_features oa_audiocodecs oa_dsp oa_core
+)

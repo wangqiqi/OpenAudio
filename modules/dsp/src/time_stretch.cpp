@@ -1,0 +1,197 @@
+#include <oa/dsp/time_stretch.hpp>
+
+#include <oa/core/parallel.hpp>
+#include <oa/dsp/resample.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+namespace oa {
+namespace dsp {
+namespace {
+
+constexpr double kMinRate = 1.0 / 8.0;
+constexpr double kMaxRate = 8.0;
+constexpr double kTwoPi = 6.283185307179586476925286766559;
+
+// Sample (frame i, channel c) with zero padding outside the buffer.
+inline float at(const AudioBuffer& in, long i, int c) {
+  return i >= 0 && i < in.num_frames()
+             ? in.data()[static_cast<std::size_t>(i) * in.num_channels() + c]
+             : 0.f;
+}
+
+// Normalized cross-correlation between the natural continuation of the
+// previous segment (starting at `natural`, `overlap` frames long) and the
+// candidate segment at `p`, summed over channels.
+double similarity(const AudioBuffer& in, long natural, long p, int overlap,
+                  double natural_energy) {
+  const int ch = in.num_channels();
+  double num = 0.0;
+  double energy = 0.0;
+  for (int c = 0; c < ch; ++c) {
+    for (int i = 0; i < overlap; ++i) {
+      const double b = at(in, p + i, c);
+      num += at(in, natural + i, c) * b;
+      energy += b * b;
+    }
+  }
+  return num / (std::sqrt(natural_energy * energy) + 1e-12);
+}
+
+Status check(const AudioBuffer& input, double rate, const TimeStretchOptions& opt, int& frame,
+             int& hop, int& tolerance) {
+  if (input.empty()) {
+    return Status::error(StatusCode::InvalidArg, "time_stretch: empty input");
+  }
+  if (!std::isfinite(rate) || rate < kMinRate || rate > kMaxRate) {
+    return Status::error(StatusCode::InvalidArg, "time_stretch: rate out of [1/8, 8]");
+  }
+  // ~32 ms, a power of two so the default hop and tolerance are exact.
+  int n = opt.frame_length;
+  if (n <= 0) {
+    n = 4;
+    while (n < input.sample_rate() / 31.25) {
+      n <<= 1;
+    }
+  }
+  const int h = opt.hop_length > 0 ? opt.hop_length : n / 2;
+  const int t = opt.tolerance > 0 ? opt.tolerance : n / 2;
+  if (n < 4 || h <= 0 || h > n || t <= 0) {
+    return Status::error(StatusCode::InvalidArg, "time_stretch: bad frame/hop/tolerance");
+  }
+  frame = n;
+  hop = h;
+  tolerance = t;
+  return Status::OK();
+}
+
+}  // namespace
+
+StatusOr<AudioBuffer> time_stretch(const AudioBuffer& input, double rate,
+                                   const TimeStretchOptions& opt) {
+  int frame = 0;
+  int hop = 0;
+  int tolerance = 0;
+  if (Status st = check(input, rate, opt, frame, hop, tolerance); !st.ok()) {
+    return st;
+  }
+  const int n = input.num_frames();
+  const int ch = input.num_channels();
+  const int n_out = std::max(1, static_cast<int>(std::lround(n / rate)));
+  AudioBuffer out(n_out, input.format());
+  if (n_out == n && rate == 1.0) {
+    std::copy(input.data(), input.data() + input.num_samples(), out.data());
+    return out;
+  }
+
+  // Periodic Hann: two of them at the default 50% overlap sum to exactly 1,
+  // so the untouched regions keep their level.
+  std::vector<float> win(static_cast<std::size_t>(frame));
+  for (int i = 0; i < frame; ++i) {
+    win[static_cast<std::size_t>(i)] =
+        static_cast<float>(0.5 - 0.5 * std::cos(kTwoPi * i / frame));
+  }
+  const int overlap = frame - hop;
+  const std::size_t ylen = static_cast<std::size_t>(n_out) + frame;  // frames start < n_out
+  std::vector<float> y(ylen * ch, 0.f);
+  std::vector<float> grid(ylen, 0.f);
+  std::vector<double> scores;
+
+  long p = 0;  // input position of the current segment
+  for (long k = 0; k * hop < n_out; ++k) {
+    const long out_pos = k * hop;
+    const int len = static_cast<int>(std::min<long>(frame, static_cast<long>(ylen) - out_pos));
+    for (int i = 0; i < len; ++i) {
+      const float w = win[static_cast<std::size_t>(i)];
+      grid[static_cast<std::size_t>(out_pos + i)] += w;
+      for (int c = 0; c < ch; ++c) {
+        y[(static_cast<std::size_t>(out_pos + i)) * ch + c] += w * at(input, p + i, c);
+      }
+    }
+
+    // Next segment: the natural continuation sits at p + hop; the rate asks
+    // for the segment near `target`. Search +-tolerance around it for the
+    // one that continues the previous segment most faithfully (all channels
+    // together, so they keep one shared timing). Candidates are scored in
+    // parallel; ties keep the natural continuation.
+    const long natural = p + hop;
+    const double target = static_cast<double>(k + 1) * rate * hop;
+    const long lo = std::max(0L, std::lround(target - tolerance));
+    const long hi = std::min<long>(std::lround(target + tolerance), n);
+    long best = std::min<long>(std::max<long>(std::lround(target), 0), n);
+    if (overlap > 0 && hi > lo) {
+      double natural_energy = 0.0;
+      for (int c = 0; c < ch; ++c) {
+        for (int i = 0; i < overlap; ++i) {
+          const double a = at(input, natural + i, c);
+          natural_energy += a * a;
+        }
+      }
+      const long count = hi - lo + 1;
+      scores.assign(static_cast<std::size_t>(count), 0.0);
+      oa::parallel_for(0, static_cast<int>(count), 16, [&](int jb, int je) {
+        for (int j = jb; j < je; ++j) {
+          scores[static_cast<std::size_t>(j)] =
+              similarity(input, natural, lo + j, overlap, natural_energy);
+        }
+      });
+      // `best` may sit outside [lo, hi] when the input is shorter than one
+      // search window; then any scored candidate beats it.
+      double best_score = (best >= lo && best <= hi)
+                              ? scores[static_cast<std::size_t>(best - lo)]
+                              : -std::numeric_limits<double>::infinity();
+      for (long j = 0; j < count; ++j) {
+        if (scores[static_cast<std::size_t>(j)] > best_score) {
+          best_score = scores[static_cast<std::size_t>(j)];
+          best = lo + j;
+        }
+      }
+    }
+    p = best;
+  }
+
+  for (std::size_t i = 0; i < static_cast<std::size_t>(n_out); ++i) {
+    const float g = grid[i] > 1e-8f ? grid[i] : 1.f;
+    for (int c = 0; c < ch; ++c) {
+      out.data()[i * ch + c] = y[i * ch + c] / g;
+    }
+  }
+  return out;
+}
+
+StatusOr<AudioBuffer> pitch_shift(const AudioBuffer& input, double semitones,
+                                  const TimeStretchOptions& opt) {
+  if (input.empty()) {
+    return Status::error(StatusCode::InvalidArg, "pitch_shift: empty input");
+  }
+  if (!std::isfinite(semitones) || std::fabs(semitones) > 36.0) {
+    return Status::error(StatusCode::InvalidArg, "pitch_shift: semitones out of [-36, 36]");
+  }
+  if (semitones == 0.0) {
+    AudioBuffer out(input.num_frames(), input.format());
+    std::copy(input.data(), input.data() + input.num_samples(), out.data());
+    return out;
+  }
+  const double ratio = std::pow(2.0, semitones / 12.0);
+  // Lengthen or shorten by the pitch ratio, then relabel the sample rate so
+  // the audio plays `ratio` times higher: the resample brings the frame
+  // count back to the original duration.
+  auto stretched = time_stretch(input, 1.0 / ratio, opt);
+  if (!stretched.ok()) {
+    return stretched.status();
+  }
+  const int shifted_rate =
+      std::max(1, static_cast<int>(std::lround(input.sample_rate() / ratio)));
+  auto shifted = resample(*stretched, shifted_rate);
+  if (!shifted.ok()) {
+    return shifted.status();
+  }
+  shifted->set_format(input.format());
+  return shifted;
+}
+
+}  // namespace dsp
+}  // namespace oa

@@ -1,3 +1,4 @@
+#include <oa/analysis/analysis.hpp>
 #include <oa/dsp/dsp.hpp>
 
 #include <cmath>
@@ -422,6 +423,199 @@ int main() {
     oa::dsp::GriffinLimOptions bad;
     bad.iterations = -1;
     CHECK(!oa::dsp::griffin_lim(*target, opt, bad).ok());
+  }
+
+  // Time stretch (WSOLA): duration changes, pitch does not; segments are
+  // real input segments near their nominal position.
+  {
+    const auto make_harmonic = [&](double f0, int frames, int channels, float amp2) {
+      oa::AudioBuffer b(frames, oa::AudioFormat{sr, channels});
+      for (int i = 0; i < frames; ++i) {
+        float s = 0.f;
+        for (int h = 1; h <= 12; ++h) {
+          s += std::sin(2.f * 3.14159265f * static_cast<float>(f0 * h) * i / sr) / h;
+        }
+        b.data()[static_cast<std::size_t>(i) * channels] = 0.08f * s;
+        if (channels == 2) {
+          b.data()[static_cast<std::size_t>(i) * 2 + 1] =
+              amp2 * std::sin(2.f * 3.14159265f * static_cast<float>(2 * f0) * i / sr);
+        }
+      }
+      return b;
+    };
+    const auto median_f0 = [](const oa::AudioBuffer& b) {
+      oa::analysis::PitchOptions po;
+      po.fmax = 400.f;
+      auto r = oa::analysis::pitchF0(b, po);
+      std::vector<float> v;
+      for (float f : r->f0_hz) {
+        if (f > 0.f) {
+          v.push_back(f);
+        }
+      }
+      CHECK(!v.empty());
+      if (v.empty()) {
+        return 0.f;
+      }
+      std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+      return v[v.size() / 2];
+    };
+    const auto rms = [](const oa::AudioBuffer& b) {
+      double e = 0.0;
+      for (int i = 0; i < b.num_frames(); ++i) {
+        e += static_cast<double>(b.data()[i]) * b.data()[i];
+      }
+      return std::sqrt(e / std::max(1, b.num_frames()));
+    };
+    // Best normalized correlation of one output frame with any input
+    // segment within +-tolerance of its nominal position.
+    const auto frame_match = [&](const oa::AudioBuffer& x, const oa::AudioBuffer& y, int frame,
+                                 int out_pos, double nominal) {
+      std::vector<float> seg(static_cast<std::size_t>(frame));
+      double seg_e = 0.0;
+      for (int i = 0; i < frame; ++i) {
+        const float w = 0.5f - 0.5f * std::cos(2.f * 3.14159265f * i / frame);
+        seg[static_cast<std::size_t>(i)] = y.data()[out_pos + i] * w;
+        seg_e += static_cast<double>(seg[static_cast<std::size_t>(i)]) * seg[i];
+      }
+      double best = -1.0;
+      const int lo = std::max(0, static_cast<int>(nominal) - 400);
+      const int hi = std::min(x.num_frames() - frame, static_cast<int>(nominal) + 400);
+      for (int p = lo; p <= hi; ++p) {
+        double num = 0.0;
+        double e = 0.0;
+        for (int i = 0; i < frame; ++i) {
+          const float w = 0.5f - 0.5f * std::cos(2.f * 3.14159265f * i / frame);
+          const double v = static_cast<double>(x.data()[p + i]) * w;
+          num += v * seg[static_cast<std::size_t>(i)];
+          e += v * v;
+        }
+        best = std::max(best, num / (std::sqrt(seg_e * e) + 1e-12));
+      }
+      return best;
+    };
+
+    const oa::AudioBuffer tone = make_harmonic(150.0, 2 * sr, 1, 0.f);
+    oa::dsp::TimeStretchOptions topt;
+    const int frame = 512;   // 32 ms at 16 kHz: what the zeroed options resolve to
+    const int hop = 256;
+    topt.frame_length = frame;
+    topt.hop_length = hop;
+    for (const double rate : {0.75, 1.5, 2.0}) {
+      auto y = oa::dsp::time_stretch(tone, rate, topt);
+      CHECK(y.ok());
+      CHECK(y->num_frames() == static_cast<int>(std::lround(tone.num_frames() / rate)));
+      CHECK(y->sample_rate() == sr && y->num_channels() == 1);
+      CHECK(std::fabs(median_f0(*y) - 150.f) < 3.f);
+      CHECK(std::fabs(rms(*y) - rms(tone)) < 0.15 * rms(tone));
+      // Interior output frames are (near) copies of input segments.
+      int good = 0;
+      int total = 0;
+      for (int k = 8; k * hop + frame <= y->num_frames() - 8; k += 7) {
+        ++total;
+        const double nominal = k * rate * hop;
+        if (frame_match(tone, *y, frame, k * hop, nominal) >= 0.9) {
+          ++good;
+        }
+      }
+      CHECK(total > 3);
+      CHECK(good * 10 >= total * 9);
+    }
+
+    // rate == 1 is an exact copy.
+    auto same = oa::dsp::time_stretch(tone, 1.0);
+    CHECK(same.ok() && same->num_samples() == tone.num_samples());
+    CHECK(std::memcmp(same->data(), tone.data(), tone.num_samples() * sizeof(float)) == 0);
+
+    // Stereo keeps one timing for both channels and each channel's content.
+    const oa::AudioBuffer stereo = make_harmonic(150.0, 2 * sr, 2, 0.1f);
+    auto wide = oa::dsp::time_stretch(stereo, 1.5);
+    CHECK(wide.ok());
+    CHECK(wide->num_channels() == 2 && wide->sample_rate() == sr);
+    CHECK(wide->num_frames() == static_cast<int>(std::lround(stereo.num_frames() / 1.5)));
+    oa::setNumThreads(4);
+    auto wide4 = oa::dsp::time_stretch(stereo, 1.5);
+    oa::setNumThreads(1);
+    CHECK(std::memcmp(wide4->data(), wide->data(), wide->num_samples() * sizeof(float)) == 0);
+    oa::AudioBuffer right(wide->num_frames(), oa::AudioFormat{sr, 1});
+    for (int i = 0; i < wide->num_frames(); ++i) {
+      right.data()[i] = wide->data()[2 * i + 1];
+    }
+    CHECK(std::fabs(median_f0(right) - 300.f) < 6.f);
+
+    // Shorter than one window and odd rates still produce exact lengths.
+    auto brief = oa::dsp::time_stretch(make_harmonic(150.0, 100, 1, 0.f), 1.5);
+    CHECK(brief.ok() && brief->num_frames() == 67);
+    auto tiny = oa::dsp::time_stretch(make_harmonic(150.0, 3000, 1, 0.f), 1.234567);
+    CHECK(tiny.ok() && tiny->num_frames() == static_cast<int>(std::lround(3000 / 1.234567)));
+
+    CHECK(!oa::dsp::time_stretch(tone, 0.0).ok());
+    CHECK(!oa::dsp::time_stretch(tone, -1.0).ok());
+    CHECK(!oa::dsp::time_stretch(tone, std::nan("")).ok());
+    CHECK(!oa::dsp::time_stretch(tone, 0.1).ok());
+    CHECK(!oa::dsp::time_stretch(tone, 9.0).ok());
+    CHECK(!oa::dsp::time_stretch(oa::AudioBuffer{}, 1.5).ok());
+    oa::dsp::TimeStretchOptions bad;
+    bad.frame_length = 2;
+    CHECK(!oa::dsp::time_stretch(tone, 1.5, bad).ok());
+    bad = oa::dsp::TimeStretchOptions{};
+    bad.hop_length = 1024;
+    CHECK(!oa::dsp::time_stretch(tone, 1.5, bad).ok());
+  }
+
+  // Pitch shift moves F0 by the requested interval and keeps the duration.
+  {
+    oa::AudioBuffer v(2 * sr, oa::AudioFormat{sr, 1});
+    for (int i = 0; i < v.num_frames(); ++i) {
+      float s = 0.f;
+      for (int h = 1; h <= 12; ++h) {
+        s += std::sin(2.f * 3.14159265f * 150.f * h * i / sr) / h;
+      }
+      v.data()[i] = 0.08f * s;
+    }
+    const auto f0_of = [](const oa::AudioBuffer& b, float fmin, float fmax,
+                          int frame_length = 640) {
+      oa::analysis::PitchOptions po;
+      po.fmin = fmin;
+      po.fmax = fmax;
+      po.frame_length = frame_length;
+      auto r = oa::analysis::pitchF0(b, po);
+      std::vector<float> f;
+      for (float q : r->f0_hz) {
+        if (q > 0.f) {
+          f.push_back(q);
+        }
+      }
+      if (f.empty()) {
+        return 0.f;
+      }
+      std::nth_element(f.begin(), f.begin() + f.size() / 2, f.end());
+      return f[f.size() / 2];
+    };
+    auto zero = oa::dsp::pitch_shift(v, 0.0);
+    CHECK(zero.ok() && std::memcmp(zero->data(), v.data(), v.num_samples() * sizeof(float)) == 0);
+    // Rises and moderate drops within a quarter tone.
+    for (const double semitones : {-5.0, -1.0, 3.0, 7.0, 12.0}) {
+      auto y = oa::dsp::pitch_shift(v, semitones);
+      CHECK(y.ok());
+      CHECK(y->sample_rate() == sr && y->num_channels() == 1);
+      CHECK(std::abs(y->num_frames() - v.num_frames()) <= 4);
+      const float want = 150.f * static_cast<float>(std::pow(2.0, semitones / 12.0));
+      const float got = f0_of(*y, 80.f, 500.f);
+      CHECK(std::fabs(1200.f * std::log2(got / want)) < 50.f);
+    }
+    // An octave down: the longer analysis window covers the 75 Hz period,
+    // which the default 640-frame one does not reach with fmin 80.
+    oa::dsp::TimeStretchOptions long_frame;
+    long_frame.frame_length = 1024;
+    long_frame.hop_length = 256;
+    long_frame.tolerance = 256;
+    auto down = oa::dsp::pitch_shift(v, -12.0, long_frame);
+    CHECK(down.ok());
+    CHECK(std::fabs(1200.f * std::log2(f0_of(*down, 60.f, 200.f, 1024) / 75.f)) < 50.f);
+    CHECK(!oa::dsp::pitch_shift(v, std::nan("")).ok());
+    CHECK(!oa::dsp::pitch_shift(v, 40.0).ok());
+    CHECK(!oa::dsp::pitch_shift(oa::AudioBuffer{}, 3.0).ok());
   }
 
   // real_autocorrelation shares one zero-padded workspace per thread: a call

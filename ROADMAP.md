@@ -114,15 +114,19 @@ forward opportunistically.
 
 **Signal processing**
 
-- Time-stretch and pitch-shift (WSOLA or phase vocoder — design spike first).
 - SIMD kernels: compile-time-dispatched SSE4/AVX2 for FFT, ACF, convolution
   and mel apply.
-- Spectral reconstruction: Griffin-Lim and vocoder frontends on top of
-  `istft`.
+- Time-scale modification beyond the safe 0.5-2x range and on strongly
+  polyphonic material (transient protection; a phase-locked vocoder as a
+  second engine behind the same signature).
 
 **Analysis breadth**
 
-- Spectral VAD, SNR estimation, onset/energy segmentation beyond RMS.
+- `pitchF0` octave robustness at low F0: with the default 640-frame window
+  the speaker in `sample-speech-noisy.wav` (F0 ~103 Hz) gets an octave error
+  on 13-20 % of voiced frames; a 2048-frame window brings that to 3-7 %
+  (measured on 3-5 s). Changing the default moves golden values, so it
+  needs a regenerated baseline in the same PR.
 
 **Platform backends**
 
@@ -141,8 +145,8 @@ forward opportunistically.
 | PNG encoder | **Resolved**: in-tree stored-deflate writer (`highgui/png_writer.cpp`); add a compressing stage only if size matters | — |
 | Thread pool vs fork-join | **Resolved**: persistent pool shipped; default serial, nested parallel degenerates gracefully | — |
 | GUI backend for `imshow` | X11 via dlopen (in-tree) vs headless-first (render + PNG, no window) | v1.x highgui |
-| Multi-channel STFT | stay mono-mixdown vs per-channel spectra API | v1.x dsp |
-| Time-stretch / pitch-shift | WSOLA vs phase vocoder | v1.x dsp |
+| Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
+| Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
 
 ## Non-goals (deliberate, not gaps)
 

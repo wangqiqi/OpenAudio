@@ -27,7 +27,7 @@ if(BUILD_oa_core)
 endif()
 
 if(BUILD_oa_dsp)
-  oa_add_test(dsp SOURCES unit/test_dsp.cpp LIBS oa_dsp oa_core)
+  oa_add_test(dsp SOURCES unit/test_dsp.cpp LIBS oa_analysis oa_features oa_dsp oa_core)
 endif()
 
 if(BUILD_oa_audiocodecs)
