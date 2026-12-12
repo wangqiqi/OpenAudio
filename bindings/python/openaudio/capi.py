@@ -194,6 +194,20 @@ class Audio:
     num_channels: int
     num_frames: int
 
+    def data(self) -> memoryview:
+        """Zero-copy float32 view over the interleaved PCM samples.
+
+        The view borrows the C buffer — keep this Audio object alive while
+        using it. With numpy, ``np.frombuffer(audio.data(), dtype=np.float32)``
+        wraps it without copying.
+        """
+        n = self.num_frames * self.num_channels
+        if n <= 0 or not self._ptr:
+            return memoryview(b"")
+        addr = ctypes.cast(self._ptr, ctypes.c_void_p).value
+        arr = (ctypes.c_float * n).from_address(addr)
+        return memoryview(arr)
+
     def __del__(self) -> None:
         if getattr(self, "_ptr", None) and _lib is not None:
             _lib.oa_audio_destroy(self._ptr)
@@ -205,6 +219,29 @@ class Mel:
     data: List[float]
     n_frames: int
     n_mels: int
+    _ptr: Optional[ctypes.c_void_p] = None  # set when copy=False; freed on __del__
+
+    def data_view(self) -> memoryview:
+        """Zero-copy float32 view over the mel matrix (row-major
+        [n_frames][n_mels]). Only meaningful on Mel(copy=False); keep the
+        Mel object alive while using the view. With numpy:
+        np.frombuffer(mel.data_view(), dtype=np.float32).reshape(n_frames, n_mels).
+        """
+        n = self.n_frames * self.n_mels
+        if self._ptr is None or n <= 0:
+            return memoryview(b"")
+        addr = ctypes.cast(self._ptr, ctypes.c_void_p).value
+        return memoryview((ctypes.c_float * n).from_address(addr))
+
+    def __del__(self) -> None:
+        ptr = getattr(self, "_ptr", None)
+        if ptr and _lib is not None:
+            m = _OaMel()
+            m.data = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_float))
+            m.n_frames = self.n_frames
+            m.n_mels = self.n_mels
+            _lib.oa_mel_free(ctypes.byref(m))
+            self._ptr = None
 
 
 @dataclass
@@ -238,7 +275,14 @@ def mel_spectrogram(
     hop_length: int = 160,
     n_mels: int = 80,
     log_mel: bool = True,
+    copy: bool = True,
 ) -> Mel:
+    """Compute the log-mel spectrogram.
+
+    copy=True (default) materializes a plain Python list. copy=False keeps
+    the C allocation and exposes it via data_view() — zero-copy for numpy,
+    but the memory is owned by the returned Mel (freed on __del__).
+    """
     lib = load_library()
     opt = _OaMelOptions()
     lib.oa_mel_options_default(ctypes.byref(opt))
@@ -252,7 +296,14 @@ def mel_spectrogram(
     n_frames = int(mel.n_frames)
     n_mels = int(mel.n_mels)
     n = n_frames * n_mels
-    data = [float(mel.data[i]) for i in range(n)] if mel.data and n > 0 else []
+    if not copy and mel.data and n > 0:
+        ptr = ctypes.cast(mel.data, ctypes.c_void_p)
+        return Mel(data=[], n_frames=n_frames, n_mels=n_mels, _ptr=ptr)
+    if mel.data and n > 0:
+        arr = ctypes.cast(mel.data, ctypes.POINTER(ctypes.c_float * n)).contents
+        data = list(arr)  # bulk copy, avoids per-sample ctypes indexing
+    else:
+        data = []
     lib.oa_mel_free(ctypes.byref(mel))
     return Mel(data=data, n_frames=n_frames, n_mels=n_mels)
 
@@ -264,8 +315,17 @@ def vad_energy(audio: Audio) -> VadResult:
     vad = _OaVadResult()
     st = lib.oa_vad_energy(audio._ptr, ctypes.byref(opt), ctypes.byref(vad))
     _check(st)
-    speech = [int(vad.speech[i]) for i in range(vad.n_frames)] if vad.speech else []
-    energy = [float(vad.energy[i]) for i in range(vad.n_frames)] if vad.energy else []
+    n_frames = int(vad.n_frames)
+    if vad.speech and n_frames > 0:
+        speech_arr = ctypes.cast(vad.speech, ctypes.POINTER(ctypes.c_ubyte * n_frames)).contents
+        speech = list(speech_arr)
+    else:
+        speech = []
+    if vad.energy and n_frames > 0:
+        energy_arr = ctypes.cast(vad.energy, ctypes.POINTER(ctypes.c_float * n_frames)).contents
+        energy = list(energy_arr)
+    else:
+        energy = []
     result = VadResult(
         speech=speech,
         energy=energy,

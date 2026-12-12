@@ -23,8 +23,14 @@ def main() -> int:
     audio = read_wav(wav)
     print(f"wav: {audio.sample_rate} Hz, {audio.num_channels} ch, {audio.num_frames} frames")
 
+    pcm = audio.data()  # zero-copy float32 view over the C buffer
+    print(f"pcm: {len(pcm)} samples (zero-copy view)")
+
     mel = mel_spectrogram(audio)
     print(f"mel: frames={mel.n_frames} mels={mel.n_mels}")
+
+    mel_zc = mel_spectrogram(audio, copy=False)
+    print(f"mel zero-copy view: {len(mel_zc.data_view())} floats")
 
     vad = vad_energy(audio)
     segs = speech_segments_from_audio(audio)
