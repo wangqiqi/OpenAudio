@@ -12,10 +12,12 @@ Link `oa_capi` (`OpenAudio::capi`). Default build produces a **shared** library 
 | Header | Surface |
 |--------|---------|
 | `oa_status.h` | `oa_status`, `oa_version`, `oa_free` |
-| `oa_audio.h` | opaque `oa_audio` buffer |
+| `oa_audio.h` | opaque `oa_audio` buffer, `oa_audio_resample` |
 | `oa_codecs.h` | `oa_read_wav` / `oa_write_wav` |
+| `oa_dsp.h` | `oa_stft` / `oa_stft_complex` / `oa_istft`, `oa_stft_stream` / `oa_istft_stream` handles |
 | `oa_features.h` | `oa_mel_spectrogram` |
-| `oa_analysis.h` | `oa_vad_energy` / `oa_speech_segments` |
+| `oa_analysis.h` | `oa_vad_energy` / `oa_speech_segments` / `oa_pitch_f0` |
+| `oa_ops.h` | buffer ops (`oa_ops_add` / `mix_weighted` / `concat` / `reverse` / `pad` / `clip` / `normalize_*` / `quantize` / `convert_channels` / `swap_stereo`) |
 
 Sample:
 
@@ -37,9 +39,12 @@ python3 bindings/python/examples/smoke_wav_mel.py
 ```
 
 ```python
-from openaudio import read_wav, mel_spectrogram, version
+from openaudio import read_wav, mel_spectrogram, resample, pitch_f0, version
 audio = read_wav("samples/testdata/speech/sample-speech-short.wav")
 mel = mel_spectrogram(audio)
+down = resample(audio, 8000)
+pitch = pitch_f0(audio, fmax=500.0)
+pcm = audio.data()          # zero-copy float32 memoryview over the C buffer
 ```
 
 Override library path with `OA_CAPI_LIB` if auto-discovery fails.

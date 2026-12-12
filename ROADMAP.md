@@ -5,9 +5,9 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v0.7.0 released**; the performance and streaming
-work described in v0.8 below is already merged in tree (12 commits on top of
-the release) and becomes the next release.
+Status reference point: **v0.8.0 released** — the v0.8 and v0.9 themes
+(performance, streaming, primitives, runtime ergonomics) are fully merged;
+see the landed list under v0.8. Next stop: v1.0 (API freeze).
 
 ---
 

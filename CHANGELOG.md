@@ -4,6 +4,43 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
+### Performance
+
+- **dsp**: radix-2 real FFT replaces the naive O(n²) DFT for power-of-two sizes (naive DFT stays as the fallback); transforms write straight into the output rows; stft runs ~580× faster on the 38.5 s reference clip.
+- **analysis**: `pitchF0` uses FFT-based autocorrelation (~4×); VAD frames run in parallel.
+- **features**: sparse mel filterbank (bit-identical numerics, ~an order of magnitude less work); precomputed MFCC DCT table.
+- **core**: `oa::parallel_for` / `oa::setNumThreads` over a persistent worker pool (spawn once, reuse). Default remains 1 thread with bit-for-bit deterministic output (locked by tests).
+
+### Added
+
+- **dsp**: `StftStream` (incremental STFT, batch-identical), `stft_complex` / `istft` / `IstftStream` (invertible spectral processing), anti-aliased polyphase sinc resampler (was linear interpolation), `real_autocorrelation`, `mix_to_mono_into`, filter family (RBJ biquads, `apply_fir`, `fft_convolve`), shared mono downmix.
+- **core**: buffer ops — `add` / `mix_weighted` / `concat` / `reverse` / `pad` / `clip` / `normalize_peak` / `normalize_rms` / `quantize` — and channel transforms (`split_channels` / `merge_channels` / `convert_channels` / `swap_stereo`). `AudioBuffer` copies now share storage (cv::Mat semantics); `view_shared()` gives zero-copy ROIs; `clone()` / `view()` stay deep copies.
+- **features**: spectral descriptors (centroid/bandwidth/rolloff/flatness/flux), `delta`, ASR frontend helpers (linear `fbankFromSpectrogram`, `power_to_db` / `db_to_power`, `cmvn`).
+- **audiocodecs**: 24-bit PCM and `WAVE_FORMAT_EXTENSIBLE` (SubFormat GUID) read, 24-bit write, streaming `read()` (large files no longer load twice into memory).
+- **highgui**: PNG writer for `imwrite` (in-tree stored-deflate, standard-compliant; PPM retained); 256-level color LUT for spectrogram rendering.
+- **capi**: `oa_audio_resample`, `oa_pitch_f0`, buffer ops (`oa_ops_*`), `oa_stft` / `oa_stft_complex` / `oa_istft` and the `oa_stft_stream` / `oa_istft_stream` handles.
+- **bindings/python**: zero-copy `Audio.data()` / `Mel(copy=False).data_view()`; `resample()` / `pitch_f0()`; bulk copies instead of per-sample reads.
+- **bench**: `bench/oa_bench_dsp` harness (`-DBUILD_OA_BENCH=ON`).
+- **ci**: ASan+UBSan job; observational benchmark job (artifact + step summary).
+- **install**: `cmake --install` + `find_package(OpenAudio)` with `OpenAudio::<module>` targets.
+
+### Changed
+
+- **build**: `CMAKE_BUILD_TYPE` defaults to `Release` (was empty = -O0); `-Wall -Wextra` on GCC/Clang (zero warnings).
+- **core**: copying an `AudioBuffer` now shares storage instead of deep-copying — use `clone()` where an independent buffer is needed.
+- **cmake**: dead `WITH_MUFFT` option removed.
+
+### Fixed
+
+- **dsp**: `IstftStream` window shrink (ASan), empty-stream flush, missing `n_bins` metadata on emitted spectrograms.
+- **dsp**: sinc resampler values preserved while removing the per-tap bounds check (three-range split).
+
+### Tests
+
+- Golden numerical baselines against an independent numpy reference (`oa_test_golden` + `gen_golden.py`), including 4-thread == serial bit-equality; streaming/batch equality; PNG roundtrip decode; WAV 24-bit/EXTENSIBLE; filter transfer-function checks; resampler alias-rejection; AudioCapture (soft-skip headless).
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

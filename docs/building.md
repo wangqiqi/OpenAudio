@@ -39,6 +39,7 @@ cmake -S . -B build \
 | `OPENAUDIO_SAMPLES_LIST` | `all` | Sample groups: `all` or `core,dsp,features,...` |
 | `BUILD_oa_sample_<name>` | `ON` | Per-sample toggle |
 | `BUILD_oa_world` | `OFF` | Aggregate INTERFACE target |
+| `BUILD_OA_BENCH` | `OFF` | Build `bench/oa_bench_dsp` performance harness |
 | `WITH_OPENCV` | `OFF` | Build `opencv_bridge` (`Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat`) |
 | `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
 
