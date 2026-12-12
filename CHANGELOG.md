@@ -4,8 +4,21 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **dnn / asr**: whisper-tiny integration infrastructure (SPRINT-04 spike).
+  Extended `dnn::Tensor` with `DataType::Int64` support for decoder `input_ids`;
+  updated `ort_backend.cpp` to handle int64 inputs/outputs. Implemented
+  `asr::transcribe` with mel preprocessing, encoder/decoder inference, BPE
+  tokenizer, and token suppression. Test harness with soft-skip when model
+  unavailable. Infrastructure validated (ORT backend loads and runs whisper-tiny
+  models); output quality blocked on preprocessing pipeline match (see
+  `research/decisions/dnn-real-models.md` for full findings).
+
 ### Fixed
 
+- **dnn**: CMake `target_link_directories` changed from PRIVATE to PUBLIC so
+  downstream targets (samples, tests) inherit the ORT library search path.
 - **tests**: the SIMD-vs-scalar ACF check no longer demands bit-identity.
   The `OA_DISABLE_SIMD=1` fallback is still compiled with `-O3` and
   auto-vectorised by the compiler, and on GitHub `ubuntu-latest`

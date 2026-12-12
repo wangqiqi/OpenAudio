@@ -192,16 +192,12 @@ Nothing from the first round is left dangling: everything else is landed
 above; the dnn gap and the deferred vocoder are carried forward, plus one
 piece of housekeeping.
 
-- **dnn real models — headline candidate.** The ORT backend runs models,
-  but the `asr` / `tts` / `generation` task APIs still have nothing real
-  to run. Spike first, per house rules: survey models under
-  MIT/public-domain/CC0 (no GPL/LGPL, ever), pick one target task where a
-  small permissively-licensed model exists, and prototype end-to-end
-  through the existing `oa::dnn` compat layer — never a new inference
-  engine. Models stay user-fetched, never vendored. If the survey comes
-  up empty for a task, that task API keeps its null-backend behavior and
-  the finding is written down — "measured losers stay" applies to models
-  too.
+- ~~**dnn real models — headline candidate.**~~ **Spike complete (SPRINT-04)**:
+  ASR infrastructure landed (ORT integration, Tensor int64 extension, test
+  harness); whisper-tiny output quality blocked on preprocessing match.
+  See `research/decisions/dnn-real-models.md` for full findings. TTS deferred
+  (G2P/espeak-ng frontend is GPL/LGPL-class); generation recorded as finding
+  (no small permissive ONNX candidate).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
@@ -224,7 +220,7 @@ piece of housekeeping.
 | GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see `research/decisions/imshow-backend.md` | — |
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
-| dnn real models | **Proposed**: which task first (asr/tts/generation), which permissively-licensed model (MIT/public-domain/CC0); user-fetched, never vendored; runs through the existing ORT compat layer (`oa::dnn`) — see the v1.x candidate | — |
+| dnn real models | **Resolved (SPRINT-04)**: ASR infrastructure landed; whisper-tiny preprocessing needs refinement — see `research/decisions/dnn-real-models.md` | — |
 
 ## Non-goals (deliberate, not gaps)
 
