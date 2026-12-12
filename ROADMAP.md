@@ -81,9 +81,8 @@ The post-v0.7 optimization wave; releasing it documents the new baseline.
 
 ## v0.9 — Runtime & ergonomics (fully landed)
 
-All v0.9 items are merged; the list above carries the details. Leftovers
-folded into v1.x: ctypes coverage for the new C handles (ops/streams), a
-compressing deflate stage for the PNG writer if size ever matters.
+All v0.9 items are merged; the list above carries the details. Leftover
+folded into v1.x: ctypes coverage for the new C handles (ops/streams).
 
 ## v1.0 — API freeze (stability release)
 
@@ -109,8 +108,12 @@ forward opportunistically.
 
 **Codecs / formats**
 
-- Compressing deflate stage for the PNG writer, only if file size becomes a
-  real concern (stored blocks are correct today).
+- Palette PNGs from `imwrite` when the image has at most 256 colours (what
+  the colormap renderers produce): one index byte per pixel instead of
+  three. ImageMagick writes `oa_mel.png` that way in 44 KB against the 61 KB
+  of the truecolor encoder, and a synthetic colormap in 16 KB against 22 KB.
+  Needs a PLTE chunk and the two filter strategies run on the index rows;
+  bit depth 8 keeps the encoder as it is.
 
 **Signal processing**
 
@@ -128,8 +131,16 @@ forward opportunistically.
   (measured on 3-5 s). Changing the default moves golden values, so it
   needs a regenerated baseline in the same PR.
 
-**Platform backends**
+**Known issue to reproduce**
 
+- `oa_test_dsp` under ASan+UBSan (Debug build) hung once on 2026-12-12, in a
+  ctest run right after a fresh build: about 11.6 s of CPU, then the main
+  thread in a futex wait with one pool worker left. 13 later runs (12 of the
+  test alone, one full ctest) passed. The thread pool in `core/parallel.cpp`
+  is the suspect (shutdown or a nested `parallel_for`); it needs a backtrace
+  from `gdb --args` when it shows up again.
+
+**Platform backends**
 - `imshow` window backend (see Spikes: X11 via dlopen vs headless-first).
 - dnn backend: ONNX Runtime behind `WITH_ORT` (asr/tts/generation modules
   come alive); never in the default build.
@@ -142,7 +153,7 @@ forward opportunistically.
 
 | Question | Status / Options | Blocks |
 |----------|------------------|--------|
-| PNG encoder | **Resolved**: in-tree stored-deflate writer (`highgui/png_writer.cpp`); add a compressing stage only if size matters | — |
+| PNG encoder | **Resolved**: in-tree deflate encoder with two whole-image filter strategies (`highgui/deflate.cpp`, `research/decisions/png-filter-selection.md`); palette PNGs are the next size step (v1.x) | — |
 | Thread pool vs fork-join | **Resolved**: persistent pool shipped; default serial, nested parallel degenerates gracefully | — |
 | GUI backend for `imshow` | X11 via dlopen (in-tree) vs headless-first (render + PNG, no window) | v1.x highgui |
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |

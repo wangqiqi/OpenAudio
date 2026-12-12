@@ -1,10 +1,11 @@
 #pragma once
 
 // Internal 8-bit RGB PNG writer — fully in-tree, no third-party code.
-// Uses zlib "stored" (BTYPE=00) deflate blocks, i.e. no compression: the
-// files are standard PNGs any reader can decode, just larger than what a
-// compressor would produce. Compression can be swapped in later without
-// touching the container logic.
+// Each image is encoded under two whole-image filter strategies (every row
+// as is, or each row under its smallest-sum filter) and the smaller stream
+// is kept; the deflate stage (`deflate.cpp`) is a real LZ77 + dynamic
+// Huffman encoder, so the files are about as small as zlib's default level
+// makes them.
 
 #include <oa/core/core.hpp>
 

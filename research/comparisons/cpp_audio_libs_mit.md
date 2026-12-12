@@ -10,7 +10,7 @@ OpenAudio prefers **implementing algorithms in this repo**. Third-party code is 
 | `dsp` (FFT, resample, window) | In-tree | Proven large win + MIT (e.g. muFFT, r8brain) behind optional `WITH_*` |
 | `audiocodecs` | In-tree WAV | Compressed formats later via small `dr_*` or custom — **not** full miniaudio |
 | `audioio` | In-tree OS backends | Linux ALSA (`dlopen`), Windows WASAPI, macOS CoreAudio AudioQueue |
-| `highgui` | In-tree PPM | Optional stb for PNG |
+| `highgui` | In-tree PPM and PNG (own deflate encoder) | — |
 | **`dnn`** | **Never reimplement** | External runtime (ONNX Runtime, …) via compatibility layer |
 | `asr` / `tts` / `generation` | Pipelines in-tree | Models + weights external; inference only through `dnn` |
 

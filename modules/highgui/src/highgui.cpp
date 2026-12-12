@@ -16,19 +16,25 @@ namespace {
 
 void colormap_turbo(float t, std::uint8_t& r, std::uint8_t& g, std::uint8_t& b) {
   t = std::max(0.f, std::min(1.f, t));
-  // Simple blue→cyan→yellow→red ramp
-  if (t < 0.33f) {
-    const float u = t / 0.33f;
+  // Simple dark-blue→blue→cyan→yellow→red ramp: the dark floor reads as
+  // near-black under the dB scale, so silence doesn't flood the plot.
+  if (t < 0.25f) {
+    const float u = t / 0.25f;
     r = 0;
-    g = static_cast<std::uint8_t>(255 * u);
+    g = static_cast<std::uint8_t>(60 * u);
+    b = static_cast<std::uint8_t>(60 + 195 * u);
+  } else if (t < 0.5f) {
+    const float u = (t - 0.25f) / 0.25f;
+    r = 0;
+    g = static_cast<std::uint8_t>(60 + 195 * u);
     b = 255;
-  } else if (t < 0.66f) {
-    const float u = (t - 0.33f) / 0.33f;
+  } else if (t < 0.75f) {
+    const float u = (t - 0.5f) / 0.25f;
     r = static_cast<std::uint8_t>(255 * u);
     g = 255;
     b = static_cast<std::uint8_t>(255 * (1.f - u));
   } else {
-    const float u = (t - 0.66f) / 0.34f;
+    const float u = (t - 0.75f) / 0.25f;
     r = 255;
     g = static_cast<std::uint8_t>(255 * (1.f - u));
     b = 0;
@@ -48,7 +54,7 @@ const std::uint8_t* turbo_lut() {
   return lut.data();
 }
 
-Image render_matrix(const Spectrogram& spec, Size size) {
+Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
   if (size.width <= 0 || size.height <= 0 || spec.n_frames <= 0 || spec.n_bins <= 0) {
     return Image(std::max(1, size.width), std::max(1, size.height), 3);
   }
@@ -60,16 +66,31 @@ Image render_matrix(const Spectrogram& spec, Size size) {
     vmin = std::min(vmin, v);
     vmax = std::max(vmax, v);
   }
+  // Amplitude spectrograms need a dB scale: linear min-max mapping spends
+  // nearly the whole colormap on the low-energy floor and hides harmonics.
+  // Mel input usually arrives log-compressed already, so it stays linear.
+  static constexpr float kDbEps = 1e-10f;  // -200 dB floor for log10()
+  static constexpr float kDbRange = 80.f;  // dynamic range below the peak
+  if (db_scale) {
+    vmin = 20.f * std::log10(std::max(vmax, kDbEps)) - kDbRange;
+    vmax = vmin + kDbRange;
+  }
   const float denom = std::max(1e-6f, vmax - vmin);
+
+  auto to_level = [&](float v) {
+    if (db_scale) {
+      v = 20.f * std::log10(std::max(v, kDbEps));
+    }
+    int level = static_cast<int>((v - vmin) / denom * 255.f);
+    return std::min(std::max(level, 0), 255);
+  };
 
   const std::uint8_t* lut = turbo_lut();
   for (int y = 0; y < size.height; ++y) {
     const int bin = (size.height - 1 - y) * spec.n_bins / size.height;
     for (int x = 0; x < size.width; ++x) {
       const int frame = x * spec.n_frames / size.width;
-      const float v = (spec.at(frame, std::min(bin, spec.n_bins - 1)) - vmin) / denom;
-      int level = static_cast<int>(v * 255.f);
-      level = std::min(std::max(level, 0), 255);
+      const int level = to_level(spec.at(frame, std::min(bin, spec.n_bins - 1)));
       const std::size_t idx = static_cast<std::size_t>(y * size.width + x) * 3;
       img.data()[idx + 0] = lut[level * 3 + 0];
       img.data()[idx + 1] = lut[level * 3 + 1];
@@ -129,14 +150,14 @@ Image renderSpectrogram(const Spectrogram& spec, Size size) {
   if (size.width <= 0 || size.height <= 0) {
     size = Size{640, 360};
   }
-  return render_matrix(spec, size);
+  return render_matrix(spec, size, /*db_scale=*/true);
 }
 
 Image renderMel(const Spectrogram& mel, Size size) {
   if (size.width <= 0 || size.height <= 0) {
     size = Size{640, 360};
   }
-  return render_matrix(mel, size);
+  return render_matrix(mel, size, /*db_scale=*/false);
 }
 
 Status imshow(const std::string& /*win*/, const Image& /*image*/) {
@@ -149,7 +170,7 @@ Status imwrite(const std::string& path, const Image& image) {
   if (image.empty() || image.channels() < 3) {
     return Status::error(StatusCode::InvalidArg, "imwrite: empty/non-RGB image");
   }
-  // .png -> in-tree PNG writer (stored-deflate); anything else keeps the
+  // .png -> in-tree PNG writer (deflate-compressed); anything else keeps the
   // portable binary PPM (P6) path.
   std::string ext = path;
   const auto dot = ext.find_last_of('.');
