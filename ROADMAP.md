@@ -5,11 +5,12 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.0.0 released** — the API freeze is cut. The
-v0.8 and v0.9 themes (performance, streaming, primitives, runtime
-ergonomics) and the v1.0 pre-freeze work are all merged and tagged; see
-the landed lists below and the 1.0.0 CHANGELOG section. Next stop: v1.x —
-exploration, pulled forward opportunistically (see the v1.x section).
+Status reference point: **v1.1.0 released** — the API freeze is cut, and
+v1.0.1 and v1.1.0 have shipped on top of it. The v0.8 and v0.9 themes
+(performance, streaming, primitives, runtime ergonomics), the v1.0
+pre-freeze work, and the first v1.x exploration round are all merged and
+tagged; see the landed lists below and the CHANGELOG. Next stop: the
+re-triaged v1.x section — the next exploration round.
 
 ---
 
@@ -79,28 +80,33 @@ The post-v0.7 optimization wave; releasing it documents the new baseline.
 
 ## v0.9 — Runtime & ergonomics (fully landed)
 
-All v0.9 items are merged; the list above carries the details. The one
-leftover (ctypes coverage of the new handles) has since landed — see the
-bindings note under v1.x.
+All v0.9 items are merged — details in the CHANGELOG 0.9.0 section. The
+one leftover (ctypes coverage of the new handles) has since landed — see
+the bindings note under v1.x.
 
 ## v1.0 — API freeze (released as v1.0.0)
 
 Theme: make downstreams able to commit. All five items are in place and
-the tag is cut; the remaining follow-up is filling the vcpkg/Homebrew
-checksums from the release archive and submitting the ports upstream.
+the tag is cut; the follow-up — filling the vcpkg/Homebrew checksums and
+submitting the ports upstream — is recorded as done in the 1.0.0
+CHANGELOG, and the templates track the current release archive (v1.1.0
+as of `8141253`).
 
 - ~~Full public-API audit~~ **Done**: `docs/api-conventions.md` collects
   the semantics (errors, units, sample-rate/channel propagation, framing,
   determinism, naming, header hygiene) with a per-header index of the
   public surface; a missing-comment sweep left one gap, now closed.
-- ~~Cross-platform CI~~ **Drafted**: macOS (CoreAudio backend compiles;
-  device test soft-skips) and Windows (MSVC) jobs alongside Linux, written
-  blind — the first push tunes the toolchain friction.
+- ~~Cross-platform CI~~ **Done — live**: six jobs per push — Linux
+  (default build + Python smoke, `WITH_OPENCV`, ASan+UBSan, benchmark),
+  macOS (CoreAudio backend compiles; device test soft-skips headless)
+  and Windows (MSVC). The toolchain friction flagged at drafting was
+  tuned through the v1.0.0 → v1.1.0 releases.
 - ~~Packaging~~: `examples/consumer` verifies the `FetchContent` /
   `find_package` flow end to end (and flushed out the CMAKE_SOURCE_DIR
   anchoring that broke subproject consumption — fixed); vcpkg and Homebrew
-  templates under `packaging/` target the v1.0.1 archive; REF/sha256 are
-  filled from it and the ports submitted upstream.
+  templates under `packaging/` track the current release archive (REF/
+  sha256 filled per release — v1.1.0 as of `8141253`); the ports were
+  submitted upstream (CHANGELOG 1.0.0).
 - ~~`capi` ABI versioning~~ **Done**: `OA_CAPI_ABI_VERSION` (currently 1),
   `OA_CAPI_ABI_AT_LEAST(n)`, `oa_abi_version()` at runtime; append-only
   contract documented in the status header and docs/capi.md.
@@ -154,7 +160,7 @@ exploration round.
   were measured neutral (0.95–1.02x) and stay scalar — the FFTs dominate
   that path. Bench on the 38.5 s clip (medians of five interleaved
   rounds): stft 1.23x, melSpectrogram 1.19x, mfcc 1.21x, pitchF0 1.23x
-  (see CHANGELOG Unreleased). Non-x86 SIMD is out of scope — the promise
+  (see CHANGELOG 1.1.0). Non-x86 SIMD is out of scope — the promise
   is AVX2 + scalar fallback.
 - ~~Time-scale modification beyond the safe 0.5-2x range and on strongly
   polyphonic material~~ **Landed (WSOLA)**: the transient lock now covers the
