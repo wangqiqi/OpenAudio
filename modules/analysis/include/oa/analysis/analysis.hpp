@@ -40,6 +40,108 @@ StatusOr<VadResult> vadEnergy(const AudioBuffer& input, const VadOptions& opt = 
 std::vector<TimeSegment> speechSegments(const VadResult& vad, int min_speech_frames = 3,
                                         int pad_frames = 1);
 
+// --- Spectral voice activity detection ---
+
+struct SpectralVadOptions {
+  int n_fft = 512;               // analysis window (≈32 ms @16kHz)
+  int hop_length = 160;          // @16kHz ≈ 10ms
+  float noise_percentile = 0.1f; // frame-level quantile read as the noise floor
+  float level_threshold_db = 8.f;   // frame must stand this far above the noise floor
+  float periodicity_min = 0.5f;  // shape gate: a periodic (voiced) spectrum is required ...
+  float strong_level_db = 20.f;  // ... unless the frame stands this far above the floor
+  float fmin = 80.f;             // periodicity search range (Hz)
+  float fmax = 400.f;
+  int hangover_frames = 5;       // decisions are widened by this many frames on each side
+};
+
+struct SpectralVadResult {
+  std::vector<bool> speech;       // per frame
+  std::vector<float> level_db;    // level per frame (dB)
+  std::vector<float> periodicity; // normalized autocorrelation peak per frame, [0, 1]
+  float noise_db = 0.f;           // estimated noise floor
+  int hop_length = 0;
+  int frame_length = 0;           // == n_fft
+  int sample_rate = 0;
+};
+
+/// VAD on level plus spectral shape. The noise floor is read from the
+/// quietest frames, so the signal needs a share of noise-only frames at
+/// least as large as `noise_percentile`; a frame is speech when it is loud
+/// enough and periodic enough (voiced), or loud enough on its own
+/// (fricatives, bursts). The gate sits on the noise floor where vadEnergy's
+/// sits on the peak, so on a clean recording this keeps quiet consonants
+/// that a peak-relative gate drops; in steady noise the periodicity gate is
+/// what rejects loud noise-like frames that a level gate alone accepts.
+StatusOr<SpectralVadResult> vadSpectral(const AudioBuffer& input,
+                                        const SpectralVadOptions& opt = {});
+
+/// speechSegments() for vadSpectral() results (same merging rules).
+std::vector<TimeSegment> speechSegments(const SpectralVadResult& vad, int min_speech_frames = 3,
+                                        int pad_frames = 1);
+
+// --- Level statistics and silence segmentation ---
+
+struct SnrOptions {
+  int frame_length = 400;           // @16kHz ≈ 25ms
+  int hop_length = 160;             // @16kHz ≈ 10ms
+  float noise_percentile = 0.1f;    // frame-level quantile read as the noise floor
+  float signal_percentile = 0.95f;  // frame-level quantile read as the signal level
+};
+
+struct SnrResult {
+  double snr_db = 0.0;     // signal_db - noise_db
+  double signal_db = 0.0;  // frame level at signal_percentile, dBFS
+  double noise_db = 0.0;   // frame level at noise_percentile, dBFS
+  std::vector<float> frame_db;  // RMS level of every frame, dBFS
+};
+
+/// Blind SNR estimate from the spread of short-time frame levels. Needs a
+/// share of noise-only frames (pauses) and of signal frames at least as
+/// large as the two percentiles; it is not meaningful for a steady tone or
+/// for continuous speech without pauses.
+StatusOr<SnrResult> estimateSnr(const AudioBuffer& input, const SnrOptions& opt = {});
+
+struct SilenceOptions {
+  int frame_length = 400;  // @16kHz ≈ 25ms
+  int hop_length = 160;    // @16kHz ≈ 10ms
+  float top_db = 60.f;     // frames more than top_db below the loudest frame are silent
+};
+
+/// Spans of non-silence: frames within `top_db` of the loudest frame are
+/// merged into [start, end) time segments (seconds).
+StatusOr<std::vector<TimeSegment>> nonsilentSegments(const AudioBuffer& input,
+                                                     const SilenceOptions& opt = {});
+
+// --- Onset detection ---
+
+struct OnsetOptions {
+  int n_fft = 512;       // analysis window
+  int hop_length = 160;  // @16kHz ≈ 10ms
+  int n_mels = 40;       // mel bands the flux is measured on
+  // A peak must rise this far (dB of mean per-band rise) above the local
+  // mean flux. Steady frames sit near 0; a note entering over other notes
+  // gives a few dB, an onset out of silence tens of dB. Lower it for dense
+  // material (music), raise it to keep only strong attacks.
+  float delta = 3.f;
+  int pre_max = 3;       // local-maximum window (frames) before a candidate ...
+  int post_max = 3;      // ... and after
+  int pre_avg = 10;      // adaptive-threshold averaging window before a candidate ...
+  int post_avg = 10;     // ... and after
+  int wait = 3;          // minimum spacing between two onsets (frames)
+};
+
+/// Onset times (seconds): peaks of the per-band level rise in the log-power
+/// mel spectrogram under an adaptive local-mean threshold. A transient
+/// registers in the first analysis frame that reaches it, and the time
+/// reported is that frame's right edge — the true onset lies within the
+/// preceding hop for a default window, and at most one window earlier
+/// otherwise. Only frames whose total level rises qualify, so a stationary
+/// or decaying signal yields none; so does a sound that fades in too slowly
+/// for any one frame step to stand out. The window and hop defaults are
+/// tuned for 16 kHz — scale them with the sample rate.
+StatusOr<std::vector<double>> detectOnsets(const AudioBuffer& input,
+                                           const OnsetOptions& opt = {});
+
 struct PitchOptions {
   int frame_length = 640;  // longer window helps low F0
   int hop_length = 160;

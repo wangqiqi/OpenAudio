@@ -9,7 +9,7 @@ Headers live under `modules/<name>/include/oa/<name>/`.
 | `audiocodecs` | `oa::audiocodecs` | `read` / `write` (WAV: 8/16/24/32-bit float, EXTENSIBLE, streaming) |
 | `audioio` | `oa::audioio` | `AudioPlayer`, `AudioCapture`, `play` (ALSA via dlopen) |
 | `features` | `oa::features` | `melSpectrogram`, `mfcc`, spectral descriptors, linear fbank, dB/CMVN helpers, `MelFilterbank` |
-| `analysis` | `oa::analysis` | `vadEnergy`, `speechSegments`, `pitchF0` (FFT-ACF) |
+| `analysis` | `oa::analysis` | `vadEnergy`, `vadSpectral` (level + periodicity), `speechSegments`, `pitchF0` (FFT-ACF), `estimateSnr`, `nonsilentSegments`, `detectOnsets` |
 | `highgui` | `oa::highgui` | `play`, `renderWaveform` / Mel, `imwrite` (PNG/PPM) |
 | `dnn` | `oa::dnn` | `Session`, `InferenceBackend` (null until ORT) |
 | `asr` / `tts` / `generation` | `oa::asr` … | Task stubs (`NotImplemented`) |

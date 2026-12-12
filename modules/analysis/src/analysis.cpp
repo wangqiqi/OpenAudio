@@ -3,6 +3,8 @@
 #include <oa/dsp/acf.hpp>
 #include <oa/dsp/mono.hpp>
 
+#include "internal.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -85,38 +87,14 @@ StatusOr<VadResult> vadEnergy(const AudioBuffer& input, const VadOptions& opt) {
 }
 
 std::vector<TimeSegment> speechSegments(const VadResult& vad, int min_speech_frames, int pad_frames) {
-  std::vector<TimeSegment> segs;
-  if (vad.speech.empty() || vad.hop_length <= 0 || vad.sample_rate <= 0) {
-    return segs;
-  }
-  const double hop_sec = static_cast<double>(vad.hop_length) / static_cast<double>(vad.sample_rate);
-  const int n = static_cast<int>(vad.speech.size());
+  return internal::segments_from_mask(vad.speech, min_speech_frames, pad_frames, vad.hop_length,
+                                      vad.frame_length, vad.sample_rate);
+}
 
-  int i = 0;
-  while (i < n) {
-    while (i < n && !vad.speech[static_cast<std::size_t>(i)]) {
-      ++i;
-    }
-    if (i >= n) {
-      break;
-    }
-    int start = i;
-    while (i < n && vad.speech[static_cast<std::size_t>(i)]) {
-      ++i;
-    }
-    int end = i;  // exclusive
-    if (end - start < min_speech_frames) {
-      continue;
-    }
-    start = std::max(0, start - pad_frames);
-    end = std::min(n, end + pad_frames);
-    TimeSegment seg;
-    seg.start_sec = start * hop_sec;
-    seg.end_sec = end * hop_sec +
-                  static_cast<double>(vad.frame_length) / static_cast<double>(vad.sample_rate);
-    segs.push_back(seg);
-  }
-  return segs;
+std::vector<TimeSegment> speechSegments(const SpectralVadResult& vad, int min_speech_frames,
+                                        int pad_frames) {
+  return internal::segments_from_mask(vad.speech, min_speech_frames, pad_frames, vad.hop_length,
+                                      vad.frame_length, vad.sample_rate);
 }
 
 StatusOr<PitchResult> pitchF0(const AudioBuffer& input, const PitchOptions& opt) {
