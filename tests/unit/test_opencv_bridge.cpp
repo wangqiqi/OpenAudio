@@ -1,6 +1,8 @@
 #include <oa/opencv_bridge/opencv_bridge.hpp>
+#include <oa/opencv_bridge/sync.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 
 static int g_failures = 0;
@@ -51,6 +53,42 @@ int main() {
   CHECK(sm.rows == 4);
   CHECK(sm.cols == 8);
   CHECK(std::fabs(sm.at<float>(2, 3) - 1.5f) < 1e-6f);
+
+  // A/V sync: frame <-> sample mapping and the audio span for a frame range.
+  {
+    oa::opencv_bridge::AvSync sync;
+    sync.sample_rate = 48000;
+    sync.fps = 30.0;
+    CHECK(oa::opencv_bridge::frame_to_sample(0, sync) == 0);
+    CHECK(oa::opencv_bridge::frame_to_sample(30, sync) == 48000);
+    CHECK(oa::opencv_bridge::sample_to_frame(48000, sync) == 30);
+    CHECK(oa::opencv_bridge::sample_to_frame(47999, sync) == 29);
+    CHECK(oa::opencv_bridge::frame_to_microseconds(30, 30.0) == 1000000);
+
+    oa::opencv_bridge::AvSync ntsc;
+    ntsc.sample_rate = 48000;
+    ntsc.fps = 30000.0 / 1001.0;  // 29.97
+    const std::int64_t ntsc_sample = oa::opencv_bridge::frame_to_sample(300, ntsc);
+    CHECK(std::llabs(oa::opencv_bridge::sample_to_frame(ntsc_sample, ntsc) - 300) <= 1);
+
+    oa::AudioBuffer audio(48000, oa::AudioFormat{48000, 2});
+    for (int i = 0; i < audio.num_frames(); ++i) {
+      audio.data()[static_cast<std::size_t>(i) * 2] = static_cast<float>(i);
+      audio.data()[static_cast<std::size_t>(i) * 2 + 1] = -static_cast<float>(i);
+    }
+    auto slice = oa::opencv_bridge::audio_slice_for_frames(audio, 10, 10, 30.0);
+    CHECK(slice.num_frames() == 16000);
+    CHECK(slice.sample_rate() == 48000 && slice.num_channels() == 2);
+    CHECK(slice.data()[0] == 16000.f);
+    CHECK(slice.data()[1] == -16000.f);
+    CHECK(slice.data()[static_cast<std::size_t>(15999) * 2] == 31999.f);
+
+    auto past = oa::opencv_bridge::audio_slice_for_frames(audio, 2000, 10, 30.0);
+    CHECK(past.num_frames() == 0);
+    auto before = oa::opencv_bridge::audio_slice_for_frames(audio, -5, 2, 30.0);
+    CHECK(before.num_frames() == 0);
+    CHECK(audio.num_frames() == 48000);  // slicing does not touch the source
+  }
 
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";

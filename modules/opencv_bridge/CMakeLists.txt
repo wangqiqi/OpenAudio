@@ -6,6 +6,7 @@ oa_add_module(opencv_bridge
   DEPENDS core
   SOURCES
     src/opencv_bridge.cpp
+    src/sync.cpp
 )
 
 target_link_libraries(oa_opencv_bridge PUBLIC ${OpenCV_LIBS})

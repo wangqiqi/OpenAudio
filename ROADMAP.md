@@ -187,8 +187,8 @@ forward opportunistically.
 - ~~dnn backend~~ **Backend done**: ONNX Runtime behind `WITH_ONNXRUNTIME`
   (private `.cpp`, never in the default build) — `Session` loads and runs
   ONNX models; the asr/tts/generation task APIs still need real models.
-- opencv_bridge sync: audio/video alignment primitives now that capture
-  exists.
+- ~~opencv_bridge sync~~ **Done**: `frame_to_sample` / `sample_to_frame` /
+  `frame_to_microseconds` / `audio_slice_for_frames` (`sync.hpp`).
 
 ---
 

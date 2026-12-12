@@ -41,6 +41,11 @@ All notable changes to OpenAudio are documented in this file.
   Known limits: at 0.25x WSOLA repeats a transient, and at 2x an attack on
   an analysis-window edge is diluted by the overlap-add.
 
+- **opencv_bridge**: A/V alignment primitives — `frame_to_sample` /
+  `sample_to_frame` / `frame_to_microseconds` and `audio_slice_for_frames`
+  (the audio span covering a run of video frames, clamped and channel-safe),
+  with 29.97 fps and out-of-range tests.
+
 ## [1.0.0] - 2026-12-12
 
 First stable release: the public API is frozen for 1.x. No library code
