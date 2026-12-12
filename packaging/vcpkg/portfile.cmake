@@ -8,7 +8,7 @@
 vcpkg_download_distfile(ARCHIVE
     URLS "https://github.com/wangqiqi/OpenAudio/archive/refs/tags/v1.0.0.tar.gz"
     FILENAME "openaudio-1.0.0.tar.gz"
-    SHA512 0  # TODO: sha512 of the v1.0.0 tarball (vcpkg tells you when wrong)
+    SHA512 b141e4a2d7fb6dfd62a9fc84a2cd4f07fa7e3648dd8aa4edf0d7a07971f8cb36239f8f8a39b6e0d894533f8ee727b1e5b1f50bdb1496cbdcdf223d3065482ea0
 )
 vcpkg_extract_source_archive_ex(
     OUT_SOURCE_PATH SOURCE_PATH
