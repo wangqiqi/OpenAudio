@@ -221,6 +221,29 @@ int main() {
       maxd2 = std::max(maxd2, static_cast<double>(std::fabs(back2->data()[i] - buf.data()[i])));
     }
     CHECK(maxd2 <= 2e-3);
+
+    // Streaming istft: frame-by-frame equals batch istft.
+    oa::dsp::StftOptions sopt;
+    sopt.center = false;
+    sopt.hop_length = 256;
+    auto sfx = oa::dsp::stft_complex(buf, sopt);
+    CHECK(sfx.ok());
+    auto batch_s = oa::dsp::istft(*sfx);
+    CHECK(batch_s.ok());
+    auto stream = oa::dsp::IstftStream::create(512, 256, 512, oa::dsp::WindowType::Hann, 16000);
+    CHECK(stream.ok());
+    std::vector<float> samples;
+    for (int f = 0; f < sfx->n_frames; ++f) {
+      CHECK(stream->push(&sfx->re_at(f, 0), &sfx->im_at(f, 0), &samples));
+    }
+    CHECK(stream->flush(&samples));
+    CHECK(samples.size() == static_cast<std::size_t>(batch_s->num_frames()));
+    double sdiff = 0.0;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+      sdiff = std::max(sdiff, static_cast<double>(std::fabs(samples[i] - batch_s->data()[i])));
+    }
+    CHECK(sdiff <= 1e-4);
+    CHECK(!stream->push(sfx->re.data(), sfx->im.data(), &samples).ok());  // after flush
   }
 
   if (g_failures) {

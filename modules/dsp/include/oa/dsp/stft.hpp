@@ -51,6 +51,48 @@ StatusOr<ComplexSpectrogram> stft_complex(const AudioBuffer& input, const StftOp
 /// center=true). Serial by design — adjacent frames share OLA taps.
 StatusOr<AudioBuffer> istft(const ComplexSpectrogram& spec);
 
+/// Incremental istft for center=false framings: push complex frames one at
+/// a time, receive samples that no future frame can touch. flush() emits
+/// the tail with incomplete window normalization (edge fade).
+class IstftStream {
+ public:
+  /// Default-constructed streams are inert; obtain a working instance via
+  /// create() (StatusOr needs the public default constructor).
+  IstftStream() = default;
+
+  /// n_fft must be a power of two; hop < win_length is required for full
+  /// window normalization (not enforced).
+  static StatusOr<IstftStream> create(int n_fft, int hop_length, int win_length,
+                                      WindowType window, int sample_rate);
+
+  /// Push one complex frame (n_bins() re/im values); completed samples are
+  /// appended to *out. Invalid after flush().
+  Status push(const float* re_bins, const float* im_bins, std::vector<float>* out);
+
+  /// Signal end of frames: emits the remaining samples. Idempotent (a
+  /// second flush appends nothing).
+  Status flush(std::vector<float>* out);
+
+  int n_bins() const { return n_bins_; }
+  std::int64_t frames_pushed() const { return frames_pushed_; }
+  std::int64_t samples_emitted() const { return head_; }
+
+ private:
+  Status emit_ready(std::vector<float>* out, bool flushing);
+
+  int n_fft_ = 0;
+  int hop_ = 0;
+  int win_ = 0;
+  int n_bins_ = 0;
+  bool flushed_ = false;
+  std::int64_t frames_pushed_ = 0;
+  std::int64_t head_ = 0;      // absolute index of the first un-emitted sample
+  std::vector<float> window_;
+  std::vector<double> acc_;
+  std::vector<double> norm_;
+  std::vector<double> xre_, xim_, seg_;
+};
+
 /// Incremental STFT: push arbitrary-size mono chunks and receive frames as
 /// soon as their window is fully available; flush() applies the same tail
 /// padding as batch stft(), so emitted frames match the batch output exactly.
