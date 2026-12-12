@@ -166,9 +166,9 @@ decision docs, not here.
   `NotImplemented` (`research/decisions/imshow-backend.md`; CHANGELOG 1.0.1).
 - **dnn ORT backend** — ONNX Runtime behind `WITH_ONNXRUNTIME` (private
   `.cpp`, never the default build); `Session` loads and runs ONNX models,
-  pinned by a 1x3 identity-model test. **The asr/tts/generation task APIs
-  still need real models — the one open gap, re-triaged into the next
-  round** (CHANGELOG 1.0.1).
+  pinned by a 1x3 identity-model test. **asr now runs whisper-tiny end-to-end
+  (SPRINT-04); tts/generation task APIs still await real models** (CHANGELOG
+  1.0.1 + Unreleased).
 - **opencv_bridge A/V sync** — `frame_to_sample` / `sample_to_frame` /
   `frame_to_microseconds` / `audio_slice_for_frames` (`sync.hpp`;
   CHANGELOG 1.0.1).
@@ -189,13 +189,14 @@ decision docs, not here.
 **Next round — candidates (re-triaged 2026-12-12)**
 
 Nothing from the first round is left dangling: everything else is landed
-above; the dnn gap and the deferred vocoder are carried forward, plus one
-piece of housekeeping.
+above; the dnn headline (asr) landed in SPRINT-04, so what remains is the
+deferred vocoder plus one piece of housekeeping.
 
-- ~~**dnn real models — headline candidate.**~~ **Spike complete (SPRINT-04)**:
-  ASR infrastructure landed (ORT integration, Tensor int64 extension, test
-  harness); whisper-tiny output quality blocked on preprocessing match.
-  See `research/decisions/dnn-real-models.md` for full findings. TTS deferred
+- ~~**dnn real models — headline candidate.**~~ **Landed (SPRINT-04)**:
+  asr runs whisper-tiny end-to-end through `oa::dnn` — ORT integration, Tensor
+  int64 extension, whisper log-mel preprocessing, greedy decode, soft-skip
+  test. On the CC0 clip whisper-tiny transcribes exactly. See
+  `research/decisions/dnn-real-models.md` for full findings. TTS deferred
   (G2P/espeak-ng frontend is GPL/LGPL-class); generation recorded as finding
   (no small permissive ONNX candidate).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
@@ -220,7 +221,7 @@ piece of housekeeping.
 | GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see `research/decisions/imshow-backend.md` | — |
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
-| dnn real models | **Resolved (SPRINT-04)**: ASR infrastructure landed; whisper-tiny preprocessing needs refinement — see `research/decisions/dnn-real-models.md` | — |
+| dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `research/decisions/dnn-real-models.md` | — |
 
 ## Non-goals (deliberate, not gaps)
 

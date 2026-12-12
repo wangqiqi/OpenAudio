@@ -1,8 +1,8 @@
 # DNN Real Models — SPRINT-04 Findings
 
 **Date**: 2026-12-12  
-**Status**: Spike complete — infrastructure validated, preprocessing refinement needed  
-**Decision**: ASR infrastructure landed; whisper-tiny output quality blocked on preprocessing match
+**Status**: Spike complete — infrastructure validated, whisper-tiny produces a correct transcription  
+**Decision**: ASR infrastructure landed; whisper-tiny output quality RESOLVED by matching whisper's exact preprocessing
 
 ---
 
@@ -56,7 +56,7 @@ Which task (asr/tts/generation) should use real models first, and which permissi
 3. **ASR infrastructure** (TASK-002):
    - Implemented `asr::transcribe` with:
      - Audio preprocessing (resample, mono mix, pad/trim to 30s)
-     - Mel spectrogram computation (in-tree `features::melSpectrogram`)
+     - Whisper log-mel preprocessing (STFT, Slaney mel filterbank, log10, clamp/normalize)
      - Encoder inference (whisper-tiny encoder: [1,80,3000] → [1,1500,384])
      - Decoder inference (greedy decoding with token suppression)
      - BPE tokenizer (vocab.json parsing, id→token mapping)
@@ -64,54 +64,60 @@ Which task (asr/tts/generation) should use real models first, and which permissi
    - Token suppression (`begin_suppress_tokens: [220, 50257]`) prevents immediate endoftext
 
 4. **Build verification**:
-   - Main build: 10/10 tests green (no regression)
-   - build-ort: 10/10 tests green (including test_dnn ORT branch)
+   - Main build (CI parity): 10/10 tests green
+   - build-ort (`WITH_ONNXRUNTIME=ON`): 11/11 tests green, including `oa_test_asr` running whisper-tiny end-to-end
 
-### What Didn't Work ❌
+### Root Cause & Resolution
 
-**Whisper-tiny output quality**: Decoder generates repeated replacement characters (token 5342, `'ï¿½'`) instead of useful transcription.
+**Initial failure**: whisper-tiny's decoder generated repeated replacement characters (token 5342, `'ï¿½'`) instead of a transcription.
 
-**Root cause**: Preprocessing pipeline doesn't match whisper's exact expectations:
+**Root cause** (found by building a numpy + onnxruntime Python reference and diffing features): the in-tree `features::melSpectrogram` did not match whisper's preprocessing, so the encoder saw features far outside its training distribution:
 
-1. **Mel normalization**: Current implementation uses `power=true` (power spectrogram) + `log_mel=true` (log10). Whisper may require different scaling or normalization.
-2. **STFT details**: n_fft=400 is not power-of-2, falls back to direct DFT (correct but potentially different numerical precision).
-3. **Feature scaling**: Whisper training may use specific scaling factors not present in current implementation.
-4. **Padding method**: Whisper uses reflect padding; current implementation uses zero padding (center=true).
+| Step | whisper expects | in-tree `features::mel` gave |
+|------|-----------------|------------------------------|
+| mel scale | Slaney (librosa) + area norm | HTK, no area norm |
+| log | `log10` | natural `log` |
+| dynamic range | `max(x, x.max()-8)`, then `(x+4)/4` | none |
+| frame count | drop final STFT frame (L/hop) | kept all L/hop+1 |
 
-**Debugging evidence**:
-- Encoder output shape correct: [1, 1500, 384]
-- Encoder output range reasonable: min=-9.5, max=28.1
-- Decoder accepts inputs but produces meaningless output
-- Token suppression works (prevents immediate endoftext) but decoder gets stuck in repetition loop
+The resulting feature range was `[-23.0, 6.5]` (mean ≈ -20) versus whisper's `[-0.70, 1.30]` (mean ≈ -0.58) — a large distribution shift that made the encoder output garbage and left the decoder stuck in a repetition loop.
+
+**Fix** (landed in `modules/asr/src/asr.cpp`):
+
+1. Replaced `features::melSpectrogram` with a whisper-specific log-mel path: `dsp::stft` (magnitude) → power → locally built **Slaney** mel filterbank with area normalization → `log10` (floor 1e-10) → drop last frame → `max(x, x.max()-8)` → `(x+4)/4` → `[1, 80, 3000]`.
+2. Narrowed decoder token suppression to the first generated step only (`step == 0`), matching HF `begin_suppress_tokens` (was `step < 4`).
+3. Filter special tokens (`>= 50257`: decoder prefix + EOS) out before BPE decode, and trim the transcript.
+
+**Verified robust**: symmetric-vs-periodic Hann and zero-vs-reflect center padding were both tested against the reference and yield the identical transcript, so the in-tree `dsp::stft` conventions are safe to reuse.
+
+**Result**: whisper-tiny now transcribes the CC0 test clip exactly:
+`"This sample voice recording is used for testing speech recognition systems."`
 
 ---
 
 ## Measurements
 
-- **Test audio**: `sample-speech-short.wav` (CC0, 4s English speech, eSpeak NG synthesized)
+- **Test audio**: `sample-speech-short.wav` (CC0, ~5s English speech, eSpeak NG synthesized)
 - **Expected transcript**: "This sample voice recording is used for testing speech recognition systems."
-- **Actual output**: Repeated `'ï¿½'` characters (replacement characters)
-- **Latency**: 5.92s total for 4s audio clip (includes model loading, preprocessing, encoder, 128 decoder steps)
+- **Actual output** (after fix): exact match — `"This sample voice recording is used for testing speech recognition systems."`
+- **Latency**: ~3.4s end-to-end for the ~5s clip (model load + preprocessing + encoder + ~19 greedy decoder steps to EOS)
 - **Model size**: encoder 32MB + decoder 118MB = 150MB total
 
 ---
 
 ## Decision
 
-**ASR infrastructure landed** as a spike finding:
+**ASR infrastructure landed** and whisper-tiny output quality is **resolved**:
 
-1. **Won**: ORT integration, Tensor int64 extension, test harness, token suppression mechanism
-2. **Lost**: Whisper-tiny output quality (preprocessing mismatch)
-3. **Reason**: The in-tree mel/STFT implementation doesn't precisely match whisper's preprocessing pipeline. Matching requires:
-   - Studying openai/whisper's exact `log_mel_spectrogram` implementation
-   - Matching reflect padding, mel filterbank details, normalization
-   - Possibly adding whisper-specific preprocessing options to the features module
+1. **Won**: ORT integration, Tensor int64 extension, test harness, token suppression, and (after root-causing) the exact whisper preprocessing match.
+2. **Lesson**: the in-tree `features::mel` (HTK scale, natural log, no normalization) is a fine general-purpose mel but is *not* whisper's frontend. Whisper needs its own log-mel path (Slaney + log10 + clamp/normalize), which now lives in `asr.cpp` rather than polluting the shared `features` module.
+3. **Kept as-is**: zero-padding and symmetric Hann in `dsp::stft` — both proven transcript-neutral against the reference, so no dsp changes were needed.
 
-**Next steps** (not in SPRINT-04 scope):
+**Optional follow-ups** (not blocking):
 
-1. **Precise preprocessing match**: Research whisper's original code, add whisper-specific options if needed
-2. **Validation toolchain**: Install onnxruntime Python package, use transformers library to generate reference outputs
-3. **Alternative models**: Try sherpa-onnx pre-built models (may be easier to integrate) or use whisper.cpp as reference implementation
+1. **Speed**: n_fft=400 is not a power of two, so `dsp::stft` falls back to an O(n²) DFT (~3.4s end-to-end). A Bluestein or twiddle-cached path would cut this; correctness is unaffected.
+2. **Larger models**: the same pipeline should carry to whisper base/small; only the model bundle changes.
+3. **KV-cache decoder**: `decoder_with_past_model.onnx` is present but unused; wiring it would avoid re-running the full prefix each step.
 
 ---
 

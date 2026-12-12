@@ -6,13 +6,14 @@ All notable changes to OpenAudio are documented in this file.
 
 ### Added
 
-- **dnn / asr**: whisper-tiny integration infrastructure (SPRINT-04 spike).
-  Extended `dnn::Tensor` with `DataType::Int64` support for decoder `input_ids`;
-  updated `ort_backend.cpp` to handle int64 inputs/outputs. Implemented
-  `asr::transcribe` with mel preprocessing, encoder/decoder inference, BPE
-  tokenizer, and token suppression. Test harness with soft-skip when model
-  unavailable. Infrastructure validated (ORT backend loads and runs whisper-tiny
-  models); output quality blocked on preprocessing pipeline match (see
+- **dnn / asr**: whisper-tiny integration (SPRINT-04). Extended `dnn::Tensor`
+  with `DataType::Int64` support for decoder `input_ids`; updated
+  `ort_backend.cpp` to handle int64 inputs/outputs. Implemented
+  `asr::transcribe` end-to-end through `oa::dnn`: whisper log-mel
+  preprocessing (Slaney mel filterbank, `log10`, dynamic-range normalization),
+  encoder/decoder inference, BPE tokenizer, and greedy decoding with
+  `begin_suppress_tokens`. On the CC0 test clip whisper-tiny now transcribes
+  exactly. Test harness soft-skips when the model bundle is absent (see
   `research/decisions/dnn-real-models.md` for full findings).
 
 ### Fixed
