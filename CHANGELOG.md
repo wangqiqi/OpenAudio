@@ -32,6 +32,19 @@ All notable changes to OpenAudio are documented in this file.
   tolerance (1e-12, normalised by lag-0 energy) between dispatch paths and
   keeps the DFT-reference correctness gate (1e-8). Library code unchanged.
 
+### Performance
+
+- **dsp**: the non-power-of-two DFT magnitude path (`internal::dft_magnitude`,
+  the `dsp::stft` fallback for `n_fft` values `RealFft` cannot handle — e.g.
+  whisper's `n_fft=400` frontend) now uses a cached twiddle table instead of
+  recomputing a `cos`/`sin` pair for every `(k, t)` sample. Transcendental work
+  drops from O(n²) to O(n) per frame; results differ only by float rounding, so
+  the golden `kStftC` case (this path) passes within its existing tolerance with
+  no regeneration and the whisper-tiny transcript is byte-identical.
+  Back-to-back A/B on the ASR sample: preprocessing ~2776 ms → ~232 ms (~12×),
+  end-to-end transcribe ~3671 ms → ~1055 ms (~3.5×). See
+  `research/decisions/dnn-real-models.md`.
+
 ## [1.1.0] - 2026-12-12
 
 Performance release: completes the runtime-dispatched AVX2 sweep started

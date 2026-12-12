@@ -100,7 +100,7 @@ The resulting feature range was `[-23.0, 6.5]` (mean ≈ -20) versus whisper's `
 - **Test audio**: `sample-speech-short.wav` (CC0, ~5s English speech, eSpeak NG synthesized)
 - **Expected transcript**: "This sample voice recording is used for testing speech recognition systems."
 - **Actual output** (after fix): exact match — `"This sample voice recording is used for testing speech recognition systems."`
-- **Latency**: ~3.4s end-to-end for the ~5s clip (model load + preprocessing + encoder + ~19 greedy decoder steps to EOS)
+- **Latency**: ~3.4s end-to-end for the ~5s clip (model load + preprocessing + encoder + ~19 greedy decoder steps to EOS). *Superseded by the SPRINT-05 twiddle-table fix below — ~1.1s end-to-end now; the remaining time is model load + greedy decode.*
 - **Model size**: encoder 32MB + decoder 118MB = 150MB total
 
 ---
@@ -115,9 +115,43 @@ The resulting feature range was `[-23.0, 6.5]` (mean ≈ -20) versus whisper's `
 
 **Optional follow-ups** (not blocking):
 
-1. **Speed**: n_fft=400 is not a power of two, so `dsp::stft` falls back to an O(n²) DFT (~3.4s end-to-end). A Bluestein or twiddle-cached path would cut this; correctness is unaffected.
+1. **Speed**: n_fft=400 is not a power of two, so `dsp::stft` falls back to an O(n²) DFT (~3.4s end-to-end). The twiddle-cached path **landed in SPRINT-05** (see below); a Bluestein chirp-z path (O(n log n)) remains the further option if more is needed; correctness is unaffected either way.
 2. **Larger models**: the same pipeline should carry to whisper base/small; only the model bundle changes.
-3. **KV-cache decoder**: `decoder_with_past_model.onnx` is present but unused; wiring it would avoid re-running the full prefix each step.
+3. **KV-cache decoder**: `decoder_with_past_model.onnx` is present but unused; wiring it would avoid re-running the full prefix each step. After SPRINT-05 this is the largest remaining latency lever (greedy decode + decoder load now dominate).
+
+---
+
+## Speed Follow-up: Non-Pow2 DFT Twiddle Table (SPRINT-05)
+
+**Date**: 2026-12-13  
+**Status**: Landed — `internal::dft_magnitude` (the `dsp::stft` fallback for non-power-of-two `n_fft`) now uses a cached twiddle table.
+
+### What was measured
+
+Lap-timing the SPRINT-04 `transcribe` path put ~84% of a call in preprocessing. The cause: whisper's frontend uses `n_fft=400`, which is not a power of two, so `RealFft::setup` fails and `dsp::stft` falls back to `internal::dft_magnitude` — a naive DFT that recomputed a `cos`/`sin` pair for every `(k, t)` sample pair, i.e. O(n²) transcendentals per frame (~80k pairs × ~3000 frames for the 30 s whisper window).
+
+### The fix
+
+`dft_magnitude` now precomputes `e^{-2πi·j/n}` (`cos`/`sin` for `j = 0..n-1`) once per size into a thread-local table (mirroring the `RealFft` workspace pattern in `stft.cpp`) and indexes it by `(k·t) mod n` with an incremental wrap. The inner loop becomes table lookups + FMA only. The identity `e^{-2πi·kt/n} = e^{-2πi·((kt) mod n)/n}` makes this exact up to float rounding; reducing the angle up front keeps the argument small, so it is at least as accurate as the per-pair form.
+
+### Why no golden regeneration was needed
+
+The golden `kStftC` case (`n_fft=100`, this exact path) is pinned with a loose `5e-4` relative tolerance (`near_f`); the twiddle table shifts values by ~`1e-13` (angle-argument rounding only), far inside tolerance. `oa_test_golden` passes unmodified, and the whisper-tiny transcript is byte-identical. Per the repo rule, regeneration via `gen_golden.py` is only for deliberate behavior changes — this is a same-result speedup, so the baselines stand.
+
+### Result (back-to-back A/B, same machine, same load)
+
+| Stage | Before (naive) | After (twiddle) | Speedup |
+|-------|----------------|-----------------|---------|
+| preprocess | ~2776 ms | ~232 ms | **~12×** |
+| end-to-end `transcribe` | ~3671 ms | ~1055 ms | **~3.5×** |
+
+End-to-end is Amdahl-limited: model load, encoder run, and greedy decode are unchanged and now dominate. Measurement caveat recorded: on this shared machine, single-shot and cross-session absolute latencies are unreliable (a load spike to 30/32 inflated every CPU-bound stage), so the number of record is a back-to-back A/B ratio, not a cross-session comparison.
+
+### Won / kept / deferred
+
+- **Won**: the twiddle table — preprocess ~12×, transcript and goldens unchanged, one focused diff (`modules/dsp/src/fft.cpp`).
+- **Kept as-is**: `RealFft` power-of-two path and the golden baselines; no public signature changed.
+- **Deferred (not lost)**: Bluestein chirp-z for non-pow2 (O(n log n), higher complexity/risk); the identical naive-DFT fallback in `complex_from_mono` (only `stft_complex`/capi use it, ASR does not); and the decoder KV-cache, now the biggest remaining lever.
 
 ---
 

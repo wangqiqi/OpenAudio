@@ -189,8 +189,9 @@ decision docs, not here.
 **Next round — candidates (re-triaged 2026-12-12)**
 
 Nothing from the first round is left dangling: everything else is landed
-above; the dnn headline (asr) landed in SPRINT-04, so what remains is the
-deferred vocoder plus one piece of housekeeping.
+above; the dnn headline (asr) landed in SPRINT-04 and its preprocess
+bottleneck was cut in SPRINT-05, so what remains is the deferred vocoder, one
+piece of housekeeping, and the next ASR latency lever.
 
 - ~~**dnn real models — headline candidate.**~~ **Landed (SPRINT-04)**:
   asr runs whisper-tiny end-to-end through `oa::dnn` — ORT integration, Tensor
@@ -198,7 +199,15 @@ deferred vocoder plus one piece of housekeeping.
   test. On the CC0 clip whisper-tiny transcribes exactly. See
   `research/decisions/dnn-real-models.md` for full findings. TTS deferred
   (G2P/espeak-ng frontend is GPL/LGPL-class); generation recorded as finding
-  (no small permissive ONNX candidate).
+  (no small permissive ONNX candidate). **SPRINT-05**: the non-pow2 DFT
+  preprocess bottleneck behind it was cut ~12× (twiddle-cached `dft_magnitude`),
+  ~3.5× end-to-end (CHANGELOG Unreleased).
+- **ASR inference latency — decoder KV-cache (next lever).** After SPRINT-05
+  the remaining time is model load + greedy decode, not the frontend. Wiring
+  `decoder_with_past_model.onnx` (already shipped in the bundle, currently
+  unused) would stop re-running the full prefix each step. Bluestein chirp-z
+  (O(n log n) non-pow2 DFT) and the matching `complex_from_mono` fallback are
+  further, smaller options (`research/decisions/dnn-real-models.md`).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
