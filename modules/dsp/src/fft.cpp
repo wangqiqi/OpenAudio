@@ -127,14 +127,38 @@ void complex_fft_inplace(double* re, double* im, int m, const std::vector<double
 
 void dft_magnitude(const float* time, int n, float* mag_out) {
   const int n_bins = n / 2 + 1;
+  // Twiddle table e^{-2*pi*i*j/n} for j in [0, n). The naive form recomputed a
+  // cos/sin pair for every (k, t), i.e. O(n^2) transcendentals per frame; the
+  // table reduces that to O(n) once per size. Indexing by (k*t) % n is exact
+  // because e^{-2*pi*i*k*t/n} = e^{-2*pi*i*((k*t)%n)/n}; reducing the angle up
+  // front also keeps the argument small, so this is at least as accurate as the
+  // per-pair form (differences are floating-point rounding only). Cached per
+  // thread per n, mirroring the RealFft workspace pattern in stft.cpp.
+  static thread_local int tls_n = 0;
+  static thread_local std::vector<double> tls_cos;
+  static thread_local std::vector<double> tls_sin;
+  if (tls_n != n) {
+    tls_n = n;
+    tls_cos.assign(static_cast<std::size_t>(n), 0.0);
+    tls_sin.assign(static_cast<std::size_t>(n), 0.0);
+    for (int j = 0; j < n; ++j) {
+      const double angle = -kTwoPi * static_cast<double>(j) / static_cast<double>(n);
+      tls_cos[j] = std::cos(angle);
+      tls_sin[j] = std::sin(angle);
+    }
+  }
   for (int k = 0; k < n_bins; ++k) {
     double re = 0.0;
     double im = 0.0;
+    int j = 0;  // (k * t) % n, advanced incrementally as t increases.
     for (int t = 0; t < n; ++t) {
-      const double angle = -2.0 * 3.14159265358979323846 * static_cast<double>(k) *
-                           static_cast<double>(t) / static_cast<double>(n);
-      re += static_cast<double>(time[t]) * std::cos(angle);
-      im += static_cast<double>(time[t]) * std::sin(angle);
+      const double x = static_cast<double>(time[t]);
+      re += x * tls_cos[j];
+      im += x * tls_sin[j];
+      j += k;
+      if (j >= n) {
+        j -= n;
+      }
     }
     mag_out[k] = static_cast<float>(std::sqrt(re * re + im * im));
   }
