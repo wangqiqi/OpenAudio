@@ -1,7 +1,16 @@
 #include <oa/features/features.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
+
+namespace {
+#if defined(_WIN32)
+void set_simd_env(const char* value) { _putenv_s("OA_DISABLE_SIMD", value); }
+#else
+void set_simd_env(const char* value) { setenv("OA_DISABLE_SIMD", value, 1); }
+#endif
+}  // namespace
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                          \
@@ -122,6 +131,29 @@ int main() {
       m /= norm->n_frames;
       CHECK(std::fabs(m) < 1e-3);
     }
+  }
+
+  // SIMD-vs-scalar consistency for mel apply: the AVX2 band dot reorders the
+  // double accumulation, so results may differ by a few ulp from scalar.
+  {
+    set_simd_env("");
+    auto mel_log = oa::features::melFromSpectrogram(*spec, *fb, true, true);
+    auto mel_pow = oa::features::melFromSpectrogram(*spec, *fb, true, false);
+    set_simd_env("1");
+    auto mel_log_slow = oa::features::melFromSpectrogram(*spec, *fb, true, true);
+    auto mel_pow_slow = oa::features::melFromSpectrogram(*spec, *fb, true, false);
+    set_simd_env("");
+    CHECK(mel_log.ok() && mel_pow.ok() && mel_log_slow.ok() && mel_pow_slow.ok());
+    double worst = 0.0;
+    for (std::size_t i = 0; i < mel_log->data.size(); ++i) {
+      worst = std::max(worst, std::fabs(static_cast<double>(mel_log->data[i]) -
+                                        static_cast<double>(mel_log_slow->data[i])) /
+                                  std::max(1.0, std::fabs(static_cast<double>(mel_log_slow->data[i]))));
+      worst = std::max(worst, std::fabs(static_cast<double>(mel_pow->data[i]) -
+                                        static_cast<double>(mel_pow_slow->data[i])) /
+                                  std::max(1.0, std::fabs(static_cast<double>(mel_pow_slow->data[i]))));
+    }
+    CHECK(worst < 1e-5);
   }
 
   if (g_failures) {

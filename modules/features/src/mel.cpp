@@ -2,6 +2,14 @@
 
 #include <oa/core/parallel.hpp>
 
+#include "simd.hpp"
+
+// AVX2 kernels below: x86 with GCC/Clang intrinsics (mirrors modules/dsp).
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+#define OA_FEATURES_HAVE_AVX2 1
+#include <immintrin.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -71,6 +79,52 @@ StatusOr<MelFilterbank> build_mel_filterbank(int n_mels, int n_fft, int sample_r
 
 }  // namespace
 
+#ifdef OA_FEATURES_HAVE_AVX2
+namespace {
+
+// AVX2 mel-apply kernels (private; dispatched by internal::simd_available()).
+// The power row is elementwise, hence bit-identical to the scalar loop. The
+// band dot accumulates four double lanes and reorders the scalar sum, so its
+// result may differ by a few ulp — pinned by the consistency test in
+// tests/unit/test_features.cpp.
+
+/// row[k] = src[k] * src[k], eight bins per iteration.
+__attribute__((target("avx2"))) void power_row_avx2(const float* src, float* row, int n) {
+  int k = 0;
+  for (; k + 8 <= n; k += 8) {
+    const __m256 v = _mm256_loadu_ps(src + k);
+    _mm256_storeu_ps(row + k, _mm256_mul_ps(v, v));
+  }
+  for (; k < n; ++k) {
+    row[static_cast<std::size_t>(k)] = src[k] * src[k];
+  }
+}
+
+/// Double-precision dot of one mel band, four bins per iteration. Only used
+/// for bands at least 4 bins wide (one full vector) so the horizontal reduce
+/// amortizes; narrower bands stay on the scalar loop (low mel edges are
+/// narrow at small n_fft).
+__attribute__((target("avx2"))) double mel_band_dot_avx2(const float* src, const float* w,
+                                                         int n) {
+  __m256d acc = _mm256_setzero_pd();
+  int k = 0;
+  for (; k + 4 <= n; k += 4) {
+    const __m256d s = _mm256_cvtps_pd(_mm_loadu_ps(src + k));
+    const __m256d v = _mm256_cvtps_pd(_mm_loadu_ps(w + k));
+    acc = _mm256_add_pd(acc, _mm256_mul_pd(s, v));
+  }
+  __m128d half = _mm_add_pd(_mm256_castpd256_pd128(acc), _mm256_extractf128_pd(acc, 1));
+  half = _mm_add_sd(half, _mm_unpackhi_pd(half, half));
+  double out = _mm_cvtsd_f64(half);
+  for (; k < n; ++k) {
+    out += static_cast<double>(src[k]) * static_cast<double>(w[k]);
+  }
+  return out;
+}
+
+}  // namespace
+#endif
+
 StatusOr<MelFilterbank> makeMelFilterbank(int n_mels, int n_fft, int sample_rate, float fmin,
                                           float fmax) {
   return build_mel_filterbank(n_mels, n_fft, sample_rate, fmin, fmax);
@@ -113,14 +167,28 @@ StatusOr<Spectrogram> melFromSpectrogram(const Spectrogram& spec, const MelFilte
   mel.data.assign(static_cast<std::size_t>(mel.n_frames) * mel.n_bins, 0.f);
 
   // Frames are independent: per-thread power row, direct writes per row.
+  // One SIMD decision per call; OA_DISABLE_SIMD is read there (tests flip it
+  // between calls, never within one).
+#ifdef OA_FEATURES_HAVE_AVX2
+  const bool use_simd = internal::simd_available();
+#else
+  [[maybe_unused]] constexpr bool use_simd = false;
+#endif
   oa::parallel_for(0, spec.n_frames, 16, [&](int fbegin, int fend) {
     static thread_local std::vector<float> row;
     row.resize(static_cast<std::size_t>(n_bins));
     for (int t = fbegin; t < fend; ++t) {
       const float* src = spec.ptr() + static_cast<std::size_t>(t) * n_bins;
       if (power) {
-        for (int k = 0; k < n_bins; ++k) {
-          row[static_cast<std::size_t>(k)] = src[k] * src[k];
+#ifdef OA_FEATURES_HAVE_AVX2
+        if (use_simd) {
+          power_row_avx2(src, row.data(), n_bins);
+        } else
+#endif
+        {
+          for (int k = 0; k < n_bins; ++k) {
+            row[static_cast<std::size_t>(k)] = src[k] * src[k];
+          }
         }
         src = row.data();
       }
@@ -129,9 +197,17 @@ StatusOr<Spectrogram> melFromSpectrogram(const Spectrogram& spec, const MelFilte
         const int k0 = fb.start[static_cast<std::size_t>(m)];
         const int k1 = fb.stop[static_cast<std::size_t>(m)];
         const float* w = fb.weights.data() + fb.offset[static_cast<std::size_t>(m)];
+        const int width = k1 - k0;
         double acc = 0.0;
-        for (int k = k0; k < k1; ++k) {
-          acc += static_cast<double>(src[k]) * static_cast<double>(w[k - k0]);
+#ifdef OA_FEATURES_HAVE_AVX2
+        if (use_simd && width >= 4) {
+          acc = mel_band_dot_avx2(src + k0, w, width);
+        } else
+#endif
+        {
+          for (int k = k0; k < k1; ++k) {
+            acc += static_cast<double>(src[k]) * static_cast<double>(w[k - k0]);
+          }
         }
         float out = static_cast<float>(acc);
         if (log_mel) {

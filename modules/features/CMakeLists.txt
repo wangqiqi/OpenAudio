@@ -3,5 +3,6 @@ oa_add_module(features
   SOURCES
     src/mel.cpp
     src/mfcc.cpp
+    src/simd.cpp
     src/spectral.cpp
 )
