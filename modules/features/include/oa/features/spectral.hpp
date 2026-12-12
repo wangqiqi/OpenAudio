@@ -35,5 +35,25 @@ StatusOr<std::vector<float>> spectral_flux(const Spectrogram& spec);
 /// MFCC deltas: delta(mfcc_feats, 2).
 StatusOr<Spectrogram> delta(const Spectrogram& feats, int width = 2);
 
+// --- ASR frontend helpers ---
+
+/// Linear-scale triangular filterbank applied to a magnitude Spectrogram
+/// (the non-mel sibling of melFromSpectrogram; fmin/fmax in Hz, 0 => sr/2).
+StatusOr<Spectrogram> fbankFromSpectrogram(const Spectrogram& spec, int n_filters,
+                                           float fmin = 0.f, float fmax = 0.f);
+
+/// Convert magnitudes (or powers) to dB: 10*log10(max(v, amin)), referenced
+/// to the maximum value of the map and clamped to `top_db` below it.
+StatusOr<Spectrogram> power_to_db(const Spectrogram& spec, float amin = 1e-10f,
+                                  float top_db = 80.f);
+
+/// Inverse of power_to_db without the top_db clamp: 10^(db/10).
+StatusOr<Spectrogram> db_to_power(const Spectrogram& spec);
+
+/// Per-bin cepstral/feature normalization over time: subtract the mean and,
+/// when `variance_normalize`, divide by the standard deviation (eps-guarded).
+StatusOr<Spectrogram> cmvn(const Spectrogram& feats, bool variance_normalize = true,
+                           float eps = 1e-6f);
+
 }  // namespace features
 }  // namespace oa

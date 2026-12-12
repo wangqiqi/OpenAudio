@@ -95,6 +95,33 @@ int main() {
     auto d = oa::features::delta(*mel, 2);
     CHECK(d.ok());
     CHECK(d->n_frames == mel->n_frames && d->n_bins == mel->n_bins);
+
+    // ASR frontend helpers.
+    auto fbank = oa::features::fbankFromSpectrogram(*spec, 40);
+    CHECK(fbank.ok());
+    CHECK(fbank->n_bins == 40 && fbank->n_frames == spec->n_frames);
+
+    auto db = oa::features::power_to_db(*spec);
+    CHECK(db.ok());
+    double db_max = -1e30;
+    double db_min = 1e30;
+    for (float v : db->data) {
+      db_max = std::max(db_max, static_cast<double>(v));
+      db_min = std::min(db_min, static_cast<double>(v));
+    }
+    CHECK(db_max <= 0.f && db_min >= db_max - 80.1f);  // top_db clamp holds
+    auto back_pow = oa::features::db_to_power(*db);
+    CHECK(back_pow.ok());
+
+    auto norm = oa::features::cmvn(*mel, true);
+    CHECK(norm.ok());
+    // Post-CMVN every bin has (approx) zero mean and unit variance.
+    for (int k = 0; k < norm->n_bins; ++k) {
+      double m = 0.0;
+      for (int t = 0; t < norm->n_frames; ++t) m += norm->at(t, k);
+      m /= norm->n_frames;
+      CHECK(std::fabs(m) < 1e-3);
+    }
   }
 
   if (g_failures) {

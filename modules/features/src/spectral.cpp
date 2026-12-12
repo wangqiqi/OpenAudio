@@ -179,5 +179,132 @@ StatusOr<Spectrogram> delta(const Spectrogram& feats, int width) {
   return out;
 }
 
+StatusOr<Spectrogram> fbankFromSpectrogram(const Spectrogram& spec, int n_filters, float fmin,
+                                           float fmax) {
+  if (Status st = spec_check(spec, "fbank"); !st.ok()) {
+    return st;
+  }
+  if (n_filters <= 0) {
+    return Status::error(StatusCode::InvalidArg, "fbank: bad n_filters");
+  }
+  const int sr = spec_sample_rate(spec);
+  if (fmax <= 0.f) {
+    fmax = static_cast<float>(sr) * 0.5f;
+  }
+
+  // Linear-scale triangle centers, converted to bin indices the same way as
+  // the mel filterbank (floor((n_fft+1)*f/sr), clipped).
+  const int n_bins = spec.n_bins;
+  std::vector<int> bins(static_cast<std::size_t>(n_filters + 2));
+  for (int i = 0; i < n_filters + 2; ++i) {
+    const float f =
+        fmin + (fmax - fmin) * static_cast<float>(i) / static_cast<float>(n_filters + 1);
+    int b = static_cast<int>(std::floor((spec_n_fft(spec) + 1) * f / static_cast<float>(sr)));
+    bins[static_cast<std::size_t>(i)] = std::min(std::max(b, 0), n_bins - 1);
+  }
+
+  Spectrogram out;
+  out.n_frames = spec.n_frames;
+  out.n_bins = n_filters;
+  out.hop_length = spec.hop_length;
+  out.n_fft = spec.n_fft;
+  out.source_format = spec.source_format;
+  out.data.assign(static_cast<std::size_t>(out.n_frames) * n_filters, 0.f);
+
+  // Sparse rows: filter m sums bins [bins[m], bins[m+2]) with the two-ramp
+  // weights; identical application structure to the mel filterbank.
+  for (int m = 0; m < n_filters; ++m) {
+    const int left = bins[static_cast<std::size_t>(m)];
+    const int center = bins[static_cast<std::size_t>(m + 1)];
+    const int right = bins[static_cast<std::size_t>(m + 2)];
+    for (int t = 0; t < spec.n_frames; ++t) {
+      const float* row = spec_row(spec, t);
+      double acc = 0.0;
+      for (int k = left; k < center; ++k) {
+        if (center != left) {
+          acc += static_cast<double>(row[k]) *
+                 (static_cast<double>(k - left) / static_cast<double>(center - left));
+        }
+      }
+      for (int k = center; k < right; ++k) {
+        if (right != center) {
+          acc += static_cast<double>(row[k]) *
+                 (static_cast<double>(right - k) / static_cast<double>(right - center));
+        }
+      }
+      out.at(t, m) = static_cast<float>(acc);
+    }
+  }
+  return out;
+}
+
+StatusOr<Spectrogram> power_to_db(const Spectrogram& spec, float amin, float top_db) {
+  if (Status st = spec_check(spec, "power_to_db"); !st.ok()) {
+    return st;
+  }
+  if (amin <= 0.f || top_db < 0.f) {
+    return Status::error(StatusCode::InvalidArg, "power_to_db: bad amin/top_db");
+  }
+  Spectrogram out = spec;  // copies metadata; values rewritten below
+  double ref_db = -1e300;
+  for (float& v : out.data) {
+    v = 10.f * std::log10(std::max(static_cast<double>(v), static_cast<double>(amin)));
+    ref_db = std::max(ref_db, static_cast<double>(v));
+  }
+  // Reference the whole map to its maximum, then clamp to top_db below it.
+  for (float& v : out.data) {
+    v = static_cast<float>(static_cast<double>(v) - ref_db);
+    if (top_db > 0.f) {
+      v = std::max(v, -top_db);
+    }
+  }
+  return out;
+}
+
+StatusOr<Spectrogram> db_to_power(const Spectrogram& spec) {
+  if (Status st = spec_check(spec, "db_to_power"); !st.ok()) {
+    return st;
+  }
+  Spectrogram out = spec;
+  for (float& v : out.data) {
+    v = std::pow(10.f, v / 10.f);
+  }
+  return out;
+}
+
+StatusOr<Spectrogram> cmvn(const Spectrogram& feats, bool variance_normalize, float eps) {
+  if (Status st = spec_check(feats, "cmvn"); !st.ok()) {
+    return st;
+  }
+  Spectrogram out;
+  out.n_frames = feats.n_frames;
+  out.n_bins = feats.n_bins;
+  out.hop_length = feats.hop_length;
+  out.n_fft = feats.n_fft;
+  out.source_format = feats.source_format;
+  out.data.assign(feats.data.size(), 0.f);
+  for (int k = 0; k < feats.n_bins; ++k) {
+    double mean = 0.0;
+    for (int t = 0; t < feats.n_frames; ++t) {
+      mean += feats.at(t, k);
+    }
+    mean /= static_cast<double>(feats.n_frames);
+    double var = 0.0;
+    for (int t = 0; t < feats.n_frames; ++t) {
+      const double d = feats.at(t, k) - mean;
+      var += d * d;
+    }
+    var /= static_cast<double>(feats.n_frames);
+    const float shift = static_cast<float>(mean);
+    const float scale = variance_normalize
+                            ? static_cast<float>(1.0 / (std::sqrt(var) + static_cast<double>(eps)))
+                            : 1.f;
+    for (int t = 0; t < feats.n_frames; ++t) {
+      out.at(t, k) = (feats.at(t, k) - shift) * scale;
+    }
+  }
+  return out;
+}
+
 }  // namespace features
 }  // namespace oa
