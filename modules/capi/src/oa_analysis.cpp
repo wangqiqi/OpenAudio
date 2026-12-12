@@ -4,11 +4,83 @@
 
 #include <oa/analysis/analysis.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
 
 extern "C" {
+
+void oa_pitch_options_default(oa_pitch_options* opt) {
+  if (!opt) {
+    return;
+  }
+  opt->frame_length = 640;
+  opt->hop_length = 160;
+  opt->fmin = 80.f;
+  opt->fmax = 400.f;
+  opt->clarity_threshold = 0.35f;
+}
+
+oa_status oa_pitch_f0(const oa_audio* audio, const oa_pitch_options* opt, oa_pitch_result* out) {
+  if (!audio || !out) {
+    return oa::capi::invalid_arg("oa_pitch_f0: null");
+  }
+  std::memset(out, 0, sizeof(*out));
+
+  oa::analysis::PitchOptions popt;
+  if (opt) {
+    if (opt->frame_length > 0) {
+      popt.frame_length = opt->frame_length;
+    }
+    if (opt->hop_length > 0) {
+      popt.hop_length = opt->hop_length;
+    }
+    if (opt->fmin > 0.f) {
+      popt.fmin = opt->fmin;
+    }
+    if (opt->fmax > popt.fmin) {
+      popt.fmax = opt->fmax;
+    }
+    if (opt->clarity_threshold > 0.f) {
+      popt.clarity_threshold = opt->clarity_threshold;
+    }
+  }
+
+  auto pitch = oa::analysis::pitchF0(audio->buffer, popt);
+  if (!pitch) {
+    return oa::capi::from_status(pitch.status());
+  }
+
+  const int n = static_cast<int>(pitch->f0_hz.size());
+  auto* f0 = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+  auto* clarity = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+  if (!f0 || !clarity) {
+    std::free(f0);
+    std::free(clarity);
+    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+  }
+  for (int i = 0; i < n; ++i) {
+    f0[i] = pitch->f0_hz[static_cast<std::size_t>(i)];
+    clarity[i] = pitch->clarity[static_cast<std::size_t>(i)];
+  }
+  out->f0_hz = f0;
+  out->clarity = clarity;
+  out->n_frames = n;
+  out->hop_length = pitch->hop_length;
+  out->frame_length = pitch->frame_length;
+  out->sample_rate = pitch->sample_rate;
+  return oa::capi::make_ok();
+}
+
+void oa_pitch_result_free(oa_pitch_result* pitch) {
+  if (!pitch) {
+    return;
+  }
+  oa_free(pitch->f0_hz);
+  oa_free(pitch->clarity);
+  std::memset(pitch, 0, sizeof(*pitch));
+}
 
 void oa_vad_options_default(oa_vad_options* opt) {
   if (!opt) {

@@ -34,6 +34,35 @@ typedef struct oa_time_segment {
   double end_sec;
 } oa_time_segment;
 
+typedef struct oa_pitch_options {
+  int frame_length;        /* default 640 if <= 0 */
+  int hop_length;          /* default 160 if <= 0 */
+  float fmin;              /* default 80 if <= 0 */
+  float fmax;              /* default 400 if <= 0 */
+  float clarity_threshold; /* default 0.35 if <= 0 */
+} oa_pitch_options;
+
+typedef struct oa_pitch_result {
+  float* f0_hz;   /* per frame; 0 => unvoiced; owned — oa_pitch_result_free */
+  float* clarity; /* [0,1]-ish peak strength; owned — oa_pitch_result_free */
+  int n_frames;
+  int hop_length;
+  int frame_length;
+  int sample_rate;
+} oa_pitch_result;
+
+OA_API void oa_pitch_options_default(oa_pitch_options* opt);
+
+/**
+ * Frame-wise F0 via normalized autocorrelation (FFT-based).
+ * On success fills out (caller must oa_pitch_result_free).
+ * out must be zero-initialized.
+ */
+OA_API oa_status oa_pitch_f0(const oa_audio* audio, const oa_pitch_options* opt,
+                             oa_pitch_result* out);
+
+OA_API void oa_pitch_result_free(oa_pitch_result* pitch);
+
 OA_API void oa_vad_options_default(oa_vad_options* opt);
 
 /**

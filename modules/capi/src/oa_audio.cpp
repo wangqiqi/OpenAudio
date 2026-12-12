@@ -2,6 +2,11 @@
 
 #include "capi_internal.hpp"
 
+#include <oa/dsp/resample.hpp>
+
+#include <new>
+#include <utility>
+
 extern "C" {
 
 oa_audio* oa_audio_create(int sample_rate, int num_channels, int num_frames) {
@@ -18,6 +23,23 @@ oa_audio* oa_audio_create(int sample_rate, int num_channels, int num_frames) {
 }
 
 void oa_audio_destroy(oa_audio* audio) { delete audio; }
+
+oa_audio* oa_audio_resample(const oa_audio* audio, int target_sample_rate) {
+  if (!audio) {
+    return nullptr;
+  }
+  try {
+    auto resampled = oa::dsp::resample(audio->buffer, target_sample_rate);
+    if (!resampled.ok()) {
+      return nullptr;
+    }
+    auto* out = new oa_audio;
+    out->buffer = std::move(*resampled);
+    return out;
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+}
 
 oa_status oa_audio_get_info(const oa_audio* audio, oa_audio_info* out) {
   if (!audio || !out) {

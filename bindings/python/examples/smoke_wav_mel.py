@@ -9,7 +9,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "bindings" / "python"))
 
-from openaudio import mel_spectrogram, read_wav, version  # noqa: E402
+from openaudio import (  # noqa: E402
+    mel_spectrogram,
+    pitch_f0,
+    read_wav,
+    resample,
+    version,
+)
 from openaudio.capi import speech_segments_from_audio, vad_energy  # noqa: E402
 
 
@@ -37,6 +43,13 @@ def main() -> int:
     print(f"vad: frames={vad.n_frames} segments={len(segs)}")
     if segs:
         print(f"  first segment: {segs[0][0]:.2f} .. {segs[0][1]:.2f} s")
+
+    pitch = pitch_f0(audio, fmax=500.0)
+    voiced = sum(1 for f in pitch.f0_hz if f > 0)
+    print(f"pitch: frames={pitch.n_frames} voiced={voiced}")
+
+    down = resample(audio, 8000)
+    print(f"resampled: {down.sample_rate} Hz, {down.num_frames} frames")
     return 0
 
 

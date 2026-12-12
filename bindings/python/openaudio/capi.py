@@ -68,6 +68,27 @@ class _OaTimeSegment(ctypes.Structure):
     _fields_ = [("start_sec", ctypes.c_double), ("end_sec", ctypes.c_double)]
 
 
+class _OaPitchOptions(ctypes.Structure):
+    _fields_ = [
+        ("frame_length", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("fmin", ctypes.c_float),
+        ("fmax", ctypes.c_float),
+        ("clarity_threshold", ctypes.c_float),
+    ]
+
+
+class _OaPitchResult(ctypes.Structure):
+    _fields_ = [
+        ("f0_hz", ctypes.POINTER(ctypes.c_float)),
+        ("clarity", ctypes.POINTER(ctypes.c_float)),
+        ("n_frames", ctypes.c_int),
+        ("hop_length", ctypes.c_int),
+        ("frame_length", ctypes.c_int),
+        ("sample_rate", ctypes.c_int),
+    ]
+
+
 def _candidate_paths() -> List[Path]:
     env = os.environ.get("OA_CAPI_LIB")
     out: List[Path] = []
@@ -175,6 +196,22 @@ def _bind(lib: ctypes.CDLL) -> None:
         ctypes.POINTER(ctypes.c_int),
     ]
 
+    lib.oa_audio_resample.restype = ctypes.c_void_p
+    lib.oa_audio_resample.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+    lib.oa_pitch_options_default.restype = None
+    lib.oa_pitch_options_default.argtypes = [ctypes.POINTER(_OaPitchOptions)]
+
+    lib.oa_pitch_f0.restype = _OaStatus
+    lib.oa_pitch_f0.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_OaPitchOptions),
+        ctypes.POINTER(_OaPitchResult),
+    ]
+
+    lib.oa_pitch_result_free.restype = None
+    lib.oa_pitch_result_free.argtypes = [ctypes.POINTER(_OaPitchResult)]
+
 
 def _check(st: _OaStatus) -> None:
     if st.code != 0:
@@ -253,6 +290,15 @@ class VadResult:
     sample_rate: int
 
 
+@dataclass
+class PitchResult:
+    f0_hz: List[float]  # 0 => unvoiced
+    clarity: List[float]
+    n_frames: int
+    hop_length: int
+    sample_rate: int
+
+
 def read_wav(path: str | os.PathLike[str]) -> Audio:
     lib = load_library()
     out = ctypes.c_void_p()
@@ -266,6 +312,61 @@ def read_wav(path: str | os.PathLike[str]) -> Audio:
         num_channels=info.num_channels,
         num_frames=info.num_frames,
     )
+
+
+def resample(audio: Audio, target_sample_rate: int) -> Audio:
+    """Anti-aliased resampling; returns a new owned Audio handle."""
+    lib = load_library()
+    ptr = lib.oa_audio_resample(audio._ptr, int(target_sample_rate))
+    if not ptr:
+        raise RuntimeError("oa_audio_resample failed (invalid input or OOM)")
+    info = _OaAudioInfo()
+    _check(lib.oa_audio_get_info(ptr, ctypes.byref(info)))
+    return Audio(
+        _ptr=ptr,
+        sample_rate=info.sample_rate,
+        num_channels=info.num_channels,
+        num_frames=info.num_frames,
+    )
+
+
+def pitch_f0(
+    audio: Audio,
+    *,
+    frame_length: int = 640,
+    hop_length: int = 160,
+    fmin: float = 80.0,
+    fmax: float = 400.0,
+    clarity_threshold: float = 0.35,
+) -> PitchResult:
+    """Frame-wise F0 via normalized autocorrelation."""
+    lib = load_library()
+    opt = _OaPitchOptions()
+    lib.oa_pitch_options_default(ctypes.byref(opt))
+    opt.frame_length = frame_length
+    opt.hop_length = hop_length
+    opt.fmin = fmin
+    opt.fmax = fmax
+    opt.clarity_threshold = clarity_threshold
+    pitch = _OaPitchResult()
+    st = lib.oa_pitch_f0(audio._ptr, ctypes.byref(opt), ctypes.byref(pitch))
+    _check(st)
+    n = int(pitch.n_frames)
+    if pitch.f0_hz and n > 0:
+        f0_arr = ctypes.cast(pitch.f0_hz, ctypes.POINTER(ctypes.c_float * n)).contents
+        cl_arr = ctypes.cast(pitch.clarity, ctypes.POINTER(ctypes.c_float * n)).contents
+        f0, clarity = list(f0_arr), list(cl_arr)
+    else:
+        f0, clarity = [], []
+    result = PitchResult(
+        f0_hz=f0,
+        clarity=clarity,
+        n_frames=n,
+        hop_length=int(pitch.hop_length),
+        sample_rate=int(pitch.sample_rate),
+    )
+    lib.oa_pitch_result_free(ctypes.byref(pitch))
+    return result
 
 
 def mel_spectrogram(

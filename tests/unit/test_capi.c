@@ -76,6 +76,36 @@ int main(void) {
   }
   oa_vad_result_free(&vad);
 
+  /* resample: 16k -> 8k halves the frame count. */
+  oa_audio* down = oa_audio_resample(tone, 8000);
+  CHECK(down != NULL);
+  oa_audio_info dinfo;
+  st = oa_audio_get_info(down, &dinfo);
+  CHECK(oa_status_ok(&st));
+  CHECK(dinfo.sample_rate == 8000);
+  CHECK(dinfo.num_frames == info.num_frames / 2);
+  oa_audio_destroy(down);
+  CHECK(oa_audio_resample(NULL, 8000) == NULL);
+
+  /* pitch: a 440 Hz tone needs fmax above 440 to be detectable. */
+  oa_pitch_options popt;
+  oa_pitch_options_default(&popt);
+  popt.fmax = 500.0f;
+  oa_pitch_result pitch;
+  memset(&pitch, 0, sizeof(pitch));
+  st = oa_pitch_f0(tone, &popt, &pitch);
+  CHECK(oa_status_ok(&st));
+  CHECK(pitch.n_frames > 0);
+  CHECK(pitch.f0_hz != NULL && pitch.clarity != NULL);
+  int voiced = 0;
+  for (int i = 0; i < pitch.n_frames; ++i) {
+    if (pitch.f0_hz[i] > 0.0f) {
+      ++voiced;
+    }
+  }
+  CHECK(voiced > pitch.n_frames / 2);
+  oa_pitch_result_free(&pitch);
+
   oa_audio_destroy(tone);
 
   if (g_failures) {
