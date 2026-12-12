@@ -6,6 +6,7 @@
 #include <complex>
 #include <cstdlib>
 #include <cstring>
+#include <iomanip>
 #include <iostream>
 #include <vector>
 
@@ -850,27 +851,118 @@ int main() {
   // The AVX2 FFT butterflies are elementwise-identical to the scalar loop, so
   // the pure-double ACF path must come out bit-identical with SIMD on vs off
   // (OA_DISABLE_SIMD=1) — exact equality, no tolerance (SPRINT-02 TASK-003).
+  //
+  // The diagnostics below localize any toolchain where that does not hold:
+  // how many lags differ, the first one at full precision, and — critically —
+  // whether each dispatch path still matches an independent O(n^2) DFT
+  // reference within tolerance. "Both match the reference but differ from each
+  // other" points at a benign rounding-order difference the toolchain exposed;
+  // "one path misses the reference" would be a real miscompile. The extra
+  // sizes/inputs show whether a split is size- or data-specific.
   {
-    const int n = 1024;
-    std::vector<float> x(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
-      x[static_cast<std::size_t>(i)] =
-          0.6f * std::sin(0.021f * static_cast<float>(i)) +
-          0.2f * std::cos(0.13f * static_cast<float>(i) + 1.0f);
-    }
-    std::vector<double> a(static_cast<std::size_t>(n / 2)), b(static_cast<std::size_t>(n / 2));
-    oa::dsp::real_autocorrelation(x.data(), n, n / 2 - 1, a.data());
-    set_simd_env("1");
-    oa::dsp::real_autocorrelation(x.data(), n, n / 2 - 1, b.data());
-    set_simd_env("");
-    bool identical = true;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-      if (a[i] != b[i]) {
-        identical = false;
-        break;
+    const auto acf_pair = [](const std::vector<float>& x, int max_lag, std::vector<double>& a,
+                             std::vector<double>& b) {
+      const int n = static_cast<int>(x.size());
+      a.assign(static_cast<std::size_t>(max_lag) + 1, 0.0);
+      b.assign(static_cast<std::size_t>(max_lag) + 1, 0.0);
+      oa::dsp::real_autocorrelation(x.data(), n, max_lag, a.data());
+      set_simd_env("1");
+      oa::dsp::real_autocorrelation(x.data(), n, max_lag, b.data());
+      set_simd_env("");
+    };
+    const auto dft_ref = [](const std::vector<float>& x, int max_lag) {
+      const int n = static_cast<int>(x.size());
+      std::vector<double> ref(static_cast<std::size_t>(max_lag) + 1, 0.0);
+      for (int lag = 0; lag <= max_lag; ++lag) {
+        double c = 0.0;
+        for (int i = 0; i + lag < n; ++i) {
+          c += static_cast<double>(x[static_cast<std::size_t>(i)]) *
+               static_cast<double>(x[static_cast<std::size_t>(i + lag)]);
+        }
+        ref[static_cast<std::size_t>(lag)] = c;
       }
+      return ref;
+    };
+    const auto rel_dev = [](const std::vector<double>& got, const std::vector<double>& ref) {
+      double err = 0.0;
+      for (std::size_t i = 0; i < got.size(); ++i) {
+        err = std::max(err, std::fabs(got[i] - ref[i]) / ref[0]);
+      }
+      return err;
+    };
+    const auto report = [&](const char* label, const std::vector<double>& a,
+                            const std::vector<double>& b, const std::vector<double>& ref) {
+      std::size_t ndiff = 0;
+      int first = -1;
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i] != b[i]) {
+          if (first < 0) {
+            first = static_cast<int>(i);
+          }
+          ++ndiff;
+        }
+      }
+      if (ndiff != 0) {
+        const std::size_t f = static_cast<std::size_t>(first);
+        std::cerr << "[simd-acf] " << label << ": " << ndiff << "/" << a.size()
+                  << " lags differ; first at lag " << first << " simd=" << std::setprecision(17)
+                  << a[f] << " scalar=" << b[f] << " absdiff=" << std::fabs(a[f] - b[f])
+                  << std::defaultfloat << "\n";
+      }
+      std::cerr << "[simd-acf] " << label << ": identical=" << (ndiff == 0) << " maxrel simd="
+                << std::setprecision(6) << rel_dev(a, ref) << " scalar=" << rel_dev(b, ref)
+                << std::defaultfloat << "\n";
+    };
+
+    // Case 1 — the exact CI failure: n=1024 dual-tone.
+    {
+      const int n = 1024;
+      std::vector<float> x(static_cast<std::size_t>(n));
+      for (int i = 0; i < n; ++i) {
+        x[static_cast<std::size_t>(i)] =
+            0.6f * std::sin(0.021f * static_cast<float>(i)) +
+            0.2f * std::cos(0.13f * static_cast<float>(i) + 1.0f);
+      }
+      const int max_lag = n / 2 - 1;
+      std::vector<double> a, b;
+      acf_pair(x, max_lag, a, b);
+      const std::vector<double> ref = dft_ref(x, max_lag);
+      report("n=1024 signal", a, b, ref);
+      CHECK(a == b);
+      CHECK(rel_dev(a, ref) < 1e-8);
+      CHECK(rel_dev(b, ref) < 1e-8);
     }
-    CHECK(identical);
+    // Isolation — smaller n, impulse input (flat spectrum, sparse data).
+    {
+      const int n = 256;
+      std::vector<float> x(static_cast<std::size_t>(n), 0.0f);
+      x[0] = 1.0f;
+      const int max_lag = n / 2 - 1;
+      std::vector<double> a, b;
+      acf_pair(x, max_lag, a, b);
+      const std::vector<double> ref = dft_ref(x, max_lag);
+      report("n=256 impulse", a, b, ref);
+      CHECK(a == b);
+      CHECK(rel_dev(a, ref) < 1e-8);
+      CHECK(rel_dev(b, ref) < 1e-8);
+    }
+    // Isolation — larger n, pure tone (more butterfly stages).
+    {
+      const int n = 4096;
+      std::vector<float> x(static_cast<std::size_t>(n));
+      for (int i = 0; i < n; ++i) {
+        x[static_cast<std::size_t>(i)] =
+            0.5f * std::sin(2.0f * 3.14159265f * 220.0f * static_cast<float>(i) / 16000.0f);
+      }
+      const int max_lag = n / 2 - 1;
+      std::vector<double> a, b;
+      acf_pair(x, max_lag, a, b);
+      const std::vector<double> ref = dft_ref(x, max_lag);
+      report("n=4096 tone", a, b, ref);
+      CHECK(a == b);
+      CHECK(rel_dev(a, ref) < 1e-8);
+      CHECK(rel_dev(b, ref) < 1e-8);
+    }
   }
 
   if (g_failures) {
