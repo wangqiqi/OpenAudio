@@ -56,12 +56,12 @@ function(oa_add_sample name)
   add_executable(oa_sample_${name} ${S_SOURCES})
   target_link_libraries(oa_sample_${name} PRIVATE ${_libs})
   target_include_directories(oa_sample_${name} PRIVATE
-    ${CMAKE_BINARY_DIR}/include
-    ${CMAKE_SOURCE_DIR}/samples
+    ${PROJECT_BINARY_DIR}/include
+    ${PROJECT_SOURCE_DIR}/samples
   )
   target_compile_features(oa_sample_${name} PRIVATE cxx_std_17)
   target_compile_definitions(oa_sample_${name} PRIVATE
-    OA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/samples/testdata"
+    OA_TESTDATA_DIR="${PROJECT_SOURCE_DIR}/samples/testdata"
   )
   set_target_properties(oa_sample_${name} PROPERTIES OUTPUT_NAME "${name}")
   message(STATUS "OpenAudio sample: ${name} (group=${S_GROUP})")

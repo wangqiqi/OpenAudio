@@ -1,4 +1,4 @@
-include(${CMAKE_SOURCE_DIR}/cmake/OpenAudioSamples.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/OpenAudioSamples.cmake)
 
 message(STATUS "OpenAudio samples list: ${OPENAUDIO_SAMPLES_LIST}")
 

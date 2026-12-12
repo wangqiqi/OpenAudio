@@ -64,7 +64,7 @@ function(oa_add_module name)
   cmake_parse_arguments(OA_MOD "" "" "DEPENDS;SOURCES;HEADERS" ${ARGN})
 
   set(_target oa_${name})
-  set(_mod_dir ${CMAKE_SOURCE_DIR}/modules/${name})
+  set(_mod_dir ${PROJECT_SOURCE_DIR}/modules/${name})
 
   add_library(${_target} ${OA_MOD_SOURCES})
   add_library(OpenAudio::${name} ALIAS ${_target})
@@ -74,7 +74,7 @@ function(oa_add_module name)
       $<BUILD_INTERFACE:${_mod_dir}/include>
       $<INSTALL_INTERFACE:include>
     PRIVATE
-      ${CMAKE_SOURCE_DIR}/3rdparty
+      ${PROJECT_SOURCE_DIR}/3rdparty
   )
 
   target_compile_features(${_target} PUBLIC cxx_std_17)
@@ -93,8 +93,8 @@ function(oa_add_module name)
 endfunction()
 
 function(oa_generate_umbrella_header)
-  set(_path ${CMAKE_BINARY_DIR}/include/oa/oa.hpp)
-  file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/include/oa)
+  set(_path ${PROJECT_BINARY_DIR}/include/oa/oa.hpp)
+  file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/include/oa)
   set(_content "// Auto-generated umbrella header — only enabled modules\n#pragma once\n\n")
   string(APPEND _content "#include <oa/core/core.hpp>\n")
   foreach(m ${OA_ENABLED_MODULES})
@@ -102,7 +102,7 @@ function(oa_generate_umbrella_header)
     if(m STREQUAL "core" OR m STREQUAL "opencv_bridge" OR m STREQUAL "capi")
       continue()
     endif()
-    if(EXISTS ${CMAKE_SOURCE_DIR}/modules/${m}/include/oa/${m}/${m}.hpp)
+    if(EXISTS ${PROJECT_SOURCE_DIR}/modules/${m}/include/oa/${m}/${m}.hpp)
       string(APPEND _content "#include <oa/${m}/${m}.hpp>\n")
     endif()
   endforeach()

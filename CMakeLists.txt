@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.16)
 project(OpenAudio VERSION 0.8.0 LANGUAGES C CXX)
 
 include(CTest)
-include(${CMAKE_SOURCE_DIR}/cmake/OpenAudioOptions.cmake)
-include(${CMAKE_SOURCE_DIR}/cmake/OpenAudioModule.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/OpenAudioOptions.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/OpenAudioModule.cmake)
 
 oa_expand_build_list()
 
@@ -70,7 +70,7 @@ oa_generate_umbrella_header()
 # Expose generated umbrella + all module includes to consumers via INTERFACE
 add_library(openaudio_interface INTERFACE)
 target_include_directories(openaudio_interface INTERFACE
-  $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include>
+  $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
 foreach(m ${OA_ENABLED_MODULES})
@@ -90,7 +90,7 @@ if(BUILD_oa_world)
     endif()
   endforeach()
   target_include_directories(openaudio_world INTERFACE
-    $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/include>
+    $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
     $<INSTALL_INTERFACE:include>
   )
   add_library(OpenAudio::world ALIAS openaudio_world)
@@ -109,7 +109,7 @@ endif()
 foreach(m ${OA_ENABLED_MODULES})
   if(TARGET oa_${m})
     list(APPEND OA_INSTALL_TARGETS oa_${m})
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/modules/${m}/include/oa/
+    install(DIRECTORY ${PROJECT_SOURCE_DIR}/modules/${m}/include/oa/
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/oa
             FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
   endif()
@@ -121,10 +121,10 @@ install(TARGETS ${OA_INSTALL_TARGETS} EXPORT OpenAudioTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
-install(FILES ${CMAKE_BINARY_DIR}/include/oa/oa.hpp
+install(FILES ${PROJECT_BINARY_DIR}/include/oa/oa.hpp
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/oa)
-if(EXISTS ${CMAKE_BINARY_DIR}/include/oa/core/version.hpp)
-  install(FILES ${CMAKE_BINARY_DIR}/include/oa/core/version.hpp
+if(EXISTS ${PROJECT_BINARY_DIR}/include/oa/core/version.hpp)
+  install(FILES ${PROJECT_BINARY_DIR}/include/oa/core/version.hpp
           DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/oa/core)
 endif()
 install(EXPORT OpenAudioTargets
@@ -132,18 +132,18 @@ install(EXPORT OpenAudioTargets
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenAudio
 )
 configure_package_config_file(
-  ${CMAKE_SOURCE_DIR}/cmake/OpenAudioConfig.cmake.in
-  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfig.cmake
+  ${PROJECT_SOURCE_DIR}/cmake/OpenAudioConfig.cmake.in
+  ${PROJECT_BINARY_DIR}/cmake/OpenAudioConfig.cmake
   INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenAudio
 )
 write_basic_package_version_file(
-  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfigVersion.cmake
+  ${PROJECT_BINARY_DIR}/cmake/OpenAudioConfigVersion.cmake
   VERSION ${PROJECT_VERSION}
   COMPATIBILITY SameMajorVersion
 )
 install(FILES
-  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfig.cmake
-  ${CMAKE_BINARY_DIR}/cmake/OpenAudioConfigVersion.cmake
+  ${PROJECT_BINARY_DIR}/cmake/OpenAudioConfig.cmake
+  ${PROJECT_BINARY_DIR}/cmake/OpenAudioConfigVersion.cmake
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/OpenAudio
 )
 
