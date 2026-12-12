@@ -39,6 +39,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 
 ## Docs & tests
 
+- Roadmap: [`ROADMAP.md`](ROADMAP.md)
 - Documentation: [`docs/`](docs/README.md) (incl. [samples](docs/samples.md), [C API / Python](docs/capi.md))
 - One-key local loop: [`./onekey_start.sh`](onekey_start.sh)
 - Samples: [`samples/`](samples/README.md) (per-module, on-demand)
