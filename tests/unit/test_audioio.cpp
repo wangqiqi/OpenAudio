@@ -51,6 +51,30 @@ int main() {
   CHECK(play_st);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
+  // Capture: soft-skip when no recording device is available in CI/headless.
+  // NOTE: the ALSA capture path has not been verified against real hardware.
+  oa::audioio::AudioCapture capture;
+  auto cst = capture.open(0, oa::AudioFormat{16000, 1});
+  if (!cst) {
+    std::cout << "capture SKIP (no recording device): " << cst.message() << "\n";
+  } else {
+    CHECK(capture.isOpened());
+    oa::AudioBuffer captured(4000, oa::AudioFormat{16000, 1});
+    auto rst = capture.read(captured, 4000);
+    CHECK(rst.ok());
+    CHECK(captured.num_frames() > 0 && captured.num_frames() <= 4000);
+    bool in_range = true;
+    for (int i = 0; i < captured.num_frames(); ++i) {
+      if (captured.data()[i] < -1.05f || captured.data()[i] > 1.05f) {
+        in_range = false;
+      }
+    }
+    CHECK(in_range);
+    capture.release();
+    CHECK(!capture.isOpened());
+    CHECK(!capture.read(captured, 100).ok());  // closed capture must error
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;
