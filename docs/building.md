@@ -44,6 +44,8 @@ cmake -S . -B build \
 | `BUILD_OA_BENCH` | `OFF` | Build `bench/oa_bench_dsp` performance harness |
 | `WITH_OPENCV` | `OFF` | Build `opencv_bridge` (`Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat`) |
 | `WITH_ONNXRUNTIME` | `OFF` | Build the `dnn` ONNX Runtime backend; set `ONNXRUNTIME_ROOT` to an extracted ORT release (`include/` + `lib/`) |
+
+On Linux, building `highgui` needs the X11 development headers (`libx11-dev`) for the `imshow` backend; the library still loads `libX11.so.6` with `dlopen` at runtime.
 | `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
 
 ## Install

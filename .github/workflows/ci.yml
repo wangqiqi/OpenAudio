@@ -84,7 +84,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build
+            build-essential cmake ninja-build libx11-dev
 
       - name: Configure
         run: |

@@ -9,6 +9,14 @@
 #include <iostream>
 #include <vector>
 
+namespace {
+#if defined(_WIN32)
+void set_simd_env(const char* value) { _putenv_s("OA_DISABLE_SIMD", value); }
+#else
+void set_simd_env(const char* value) { setenv("OA_DISABLE_SIMD", value, 1); }
+#endif
+}  // namespace
+
 static int g_failures = 0;
 #define CHECK(cond)                                                                          \
   do {                                                                                       \
@@ -761,10 +769,10 @@ int main() {
     }
     const auto fast_fir = oa::dsp::apply_fir(sig, taps);
     const auto fast_spec = oa::dsp::stft(sig);
-    setenv("OA_DISABLE_SIMD", "1", 1);
+    set_simd_env("1");
     const auto slow_fir = oa::dsp::apply_fir(sig, taps);
     const auto slow_spec = oa::dsp::stft(sig);
-    unsetenv("OA_DISABLE_SIMD");
+    set_simd_env("");
     CHECK(fast_fir.ok() && slow_fir.ok() && fast_spec.ok() && slow_spec.ok());
     if (fast_fir.ok() && slow_fir.ok()) {
       double diff = 0.0;
