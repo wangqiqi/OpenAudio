@@ -107,6 +107,11 @@ class Container : public Widget {
   /// Non-owning child access; nullptr when out of range.
   Widget* child(std::size_t i) const;
 
+  /// Removes and disowns the child at `index` (later children shift down);
+  /// false when out of range. Lets containers rebuild their child lists
+  /// (e.g. the annotation editor re-laying out its tier lanes).
+  bool remove(std::size_t index);
+
   /// Routes mouse/key messages to the topmost hit child that consumes
   /// them; every other kind falls through to Widget::handle_message.
   /// A capturing child (see Widget::captures_mouse) is searched first

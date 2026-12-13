@@ -8,6 +8,7 @@
 // this repo's conventions (Status/StatusOr, no exceptions, C++17).
 // No GuiLite code is used; see docs/gui.md for the credit note.
 
+#include <oa/gui/annotation_editor.hpp>
 #include <oa/gui/annotation_layer.hpp>
 #include <oa/gui/app.hpp>
 #include <oa/gui/button.hpp>
@@ -18,6 +19,7 @@
 #include <oa/gui/slider.hpp>
 #include <oa/gui/stack.hpp>
 #include <oa/gui/surface.hpp>
+#include <oa/gui/tier_lane.hpp>
 #include <oa/gui/types.hpp>
 #include <oa/gui/waveform_view.hpp>
 #include <oa/gui/widget.hpp>

@@ -60,6 +60,8 @@ endif()
 
 if(BUILD_oa_gui)
   oa_add_test(gui SOURCES unit/test_gui.cpp LIBS oa_gui oa_core)
+  oa_add_test(gui_annotation_editor SOURCES unit/test_gui_annotation_editor.cpp
+    LIBS oa_gui oa_annotation oa_core)
 endif()
 
 if(BUILD_oa_analysis)

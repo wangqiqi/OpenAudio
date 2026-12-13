@@ -53,6 +53,12 @@ Widget* Container::child(std::size_t i) const {
   return i < children_.size() ? children_[i].get() : nullptr;
 }
 
+bool Container::remove(std::size_t index) {
+  if (index >= children_.size()) return false;
+  children_.erase(children_.begin() + static_cast<std::ptrdiff_t>(index));
+  return true;
+}
+
 bool Container::handle_message(const Message& msg) {
   if (is_positional(msg)) {
     // A capturing child (pressed button, dragged slider) gets mouse
