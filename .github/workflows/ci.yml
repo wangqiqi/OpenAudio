@@ -107,6 +107,48 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+  thread-sanitize:
+    name: build-test (TSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          # clang for -fsanitize=thread; libx11-dev is headers only for
+          # the gui/highgui X11 backends (runtime dlopen, see above).
+          # audioio joins the sanitizer build list for the first time:
+          # its device test soft-skips when headless (dlopen'd ALSA
+          # absent on the runner), same as the macOS job.
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build clang libx11-dev
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=thread" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=thread" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=thread" \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,highgui,annotation,gui,audioio \
+            -DOPENAUDIO_CAPI_SHARED=OFF \
+            -DBUILD_OA_TESTS=ON \
+            -DBUILD_OA_SAMPLES=OFF
+
+      - name: Build
+        run: cmake --build build -j
+
+      # setarch -R: TSan's fixed shadow mapping clashes with kernels
+      # exposing vm.mmap_rnd_bits=32 (a hang at startup, seen on 6.8);
+      # ADDR_NO_RANDOMIZE sidesteps it unprivileged, locally in docker
+      # and on runners alike.
+      - name: Test
+        run: setarch x86_64 -R ctest --test-dir build --output-on-failure
+
   bench:
     name: benchmark (budgets warn, not a gate)
     runs-on: ubuntu-latest
