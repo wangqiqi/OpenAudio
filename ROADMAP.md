@@ -5,12 +5,13 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.3.0 released** — the API freeze is cut, and
-v1.0.1, v1.1.0, v1.2.0, v1.2.1, and v1.3.0 have shipped on top of it. The v0.8 and v0.9 themes
+Status reference point: **v1.7.0 released** — the API freeze is cut, and
+v1.0.1 through v1.7.0 have shipped on top of it. The v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics), the v1.0
-pre-freeze work, and the first v1.x exploration round are all merged and
-tagged; see the landed lists below and the CHANGELOG. Next stop: the
-re-triaged v1.x section — the next exploration round.
+pre-freeze work, and the first v1.x exploration rounds (GUI widgets, X11
+window backend, annotation model + editor, undo/redo, ASR prefill quality)
+are all merged and tagged; see the landed lists below and the CHANGELOG.
+Next stop: the re-triaged v1.x section — the next exploration round.
 
 ---
 
@@ -89,8 +90,8 @@ the bindings note under v1.x.
 Theme: make downstreams able to commit. All five items are in place and
 the tag is cut; the follow-up — filling the vcpkg/Homebrew checksums and
 submitting the ports upstream — is recorded as done in the 1.0.0
-CHANGELOG, and the templates track the current release archive (v1.1.0
-as of `8141253`).
+CHANGELOG, and the templates track the current release archive (v1.7.0,
+refreshed 2026-12-13).
 
 - ~~Full public-API audit~~ **Done**: `docs/api-conventions.md` collects
   the semantics (errors, units, sample-rate/channel propagation, framing,
@@ -105,7 +106,7 @@ as of `8141253`).
   `find_package` flow end to end (and flushed out the CMAKE_SOURCE_DIR
   anchoring that broke subproject consumption — fixed); vcpkg and Homebrew
   templates under `packaging/` track the current release archive (REF/
-  sha256 filled per release — v1.1.0 as of `8141253`); the ports were
+  sha256 filled per release — v1.7.0 as of 2026-12-13); the ports were
   submitted upstream (CHANGELOG 1.0.0).
 - ~~`capi` ABI versioning~~ **Done**: `OA_CAPI_ABI_VERSION` (currently 1),
   `OA_CAPI_ABI_AT_LEAST(n)`, `oa_abi_version()` at runtime; append-only
