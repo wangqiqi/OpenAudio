@@ -2,6 +2,55 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [Unreleased]
+
+First Batch close-out (SPRINT-14, from the 2026-12 six-dimension review
+`docs/review-2026-12.md`; FB-1 atomic persistence landed separately in
+1.7.0's follow-ups): the remaining FB-2..FB-9 hardening items.
+
+### Added
+
+- **ci**: `annotation` and `gui` join the default and ASan+UBSan CI jobs —
+  the seven `test_annotation*` / `test_gui*` targets had never been built
+  or run in CI (the default job also installs `libx11-dev`, headers only:
+  the X11 backends still `dlopen` libX11 at runtime).
+- **dnn**: the linked ONNX Runtime version is announced once, on the first
+  successful env creation (`dnn::onnxruntime: runtime version ...`) —
+  `ONNXRUNTIME_ROOT` is an unchecked free path and a header/lib mismatch
+  is silent UB. `docs/building.md` gains an "ONNX Runtime version"
+  section pinning the tested release (1.26.0).
+
+### Fixed
+
+- **annotation**: the JSON parser now rejects nesting deeper than 256
+  with an error `Status` instead of overflowing the native stack (a
+  200 000-deep `[` file used to SIGSEGV; the v2 schema nests ~6 levels).
+- **capi**: no C++ exception can escape an `extern "C"` entry any more —
+  `OA_CAPI_TRY_STAT` / `OA_CAPI_TRY_HANDLE` guard every entry that calls
+  library code or allocates (an escaping exception ran `std::terminate`
+  in the host process; `oa_read_wav`'s library call, the FIR/convolve
+  vector constructions, and the whole analysis/features/ops files had no
+  guards at all). `oa_istft` also rejects non-positive `n_frames`/`n_bins`
+  before any size math (a negative int wrapped to a huge `size_t` read
+  past the buffers; same guard as `oa_istft_channels`).
+- **audiocodecs**: the WAV frame math is bounded instead of wrapping —
+  the read side rejects data chunks implying more than `INT_MAX` frames
+  (8-bit mono >2 GiB used to wrap the count negative and throw through
+  `StatusOr`), and the write side rejects payloads past the uint32 RIFF
+  size ceiling instead of writing a corrupt header.
+- **samples**: the annotator `--window` session passes a ~30 Hz tick hook
+  (same throttle as the player), so the advertised Space transport
+  actually advances the playhead — the editor only moves it on Timer
+  messages, and the backend posts none without a tick.
+- **gui / highgui**: the X11 error handler is now actually installed —
+  `XSetErrorHandler` takes only the handler, not a `(Display*, handler)`
+  pair; the previous two-argument form passed the `Display*` in the
+  handler register position under SysV ABI, so the "print and continue"
+  handler guarded nothing and the first X protocol error killed the
+  process. The gui loop also quits when the window is destroyed
+  externally (some window managers close without delivering WM_DELETE —
+  previously the loop kept blitting the dead window forever).
+
 ## [1.7.0] - 2026-12-13
 
 ASR prefill quality sprint (SPRINT-13): annotator ASR prefill word boundaries

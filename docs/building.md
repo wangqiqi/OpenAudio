@@ -61,10 +61,11 @@ mismatch fails silently (undefined behaviour), not at configure time:
   (all SPRINT dnn/ASR work ran on it); other versions are unverified — pin
   `ONNXRUNTIME_ROOT` to a 1.26.x release unless you can re-run the tests
   against your copy.
-- The first successful `Session::load` prints the linked runtime version to
-  stderr (`dnn::onnxruntime: runtime version ...`). If that line disagrees
-  with the headers you compiled against, stop and realign — that mismatch is
-  the UB case above.
+- The first `Session::load` prints the linked runtime version to stderr
+  (`dnn::onnxruntime: runtime version ...`) — it fires when the load
+  creates the shared ORT env, i.e. before the model session is built, and
+  only once per process. If that line disagrees with the headers you
+  compiled against, stop and realign — that mismatch is the UB case above.
 
 ## Install
 
