@@ -27,7 +27,13 @@ constexpr unsigned long kXKDelete = 0xfffful;
 /// Latin-1 keysyms for printable ASCII (0x20–0x7e: letters, digits, space,
 /// punctuation) map directly; the control keys above need the special
 /// cases because their keysyms live in the 0xff00+ function-key range.
-inline int keysym_to_ascii(unsigned long keysym) {
+///
+/// `ctrl` (the X Control mask seen on the KeyPress) folds Ctrl+letter onto
+/// the terminal-convention C0 codes (letter-'A'+1), so Ctrl+Z arrives as
+/// 26 / Ctrl+Y as 25 and the editor can consume them without the backend
+/// knowing the app's key contract. Both cases are accepted (Ctrl+Shift+Z
+/// shows up as 'Z' with the mask set). Non-letter keysyms ignore `ctrl`.
+inline int keysym_to_ascii(unsigned long keysym, bool ctrl = false) {
   switch (keysym) {
     case kXKBackSpace:
       return 8;
@@ -42,6 +48,11 @@ inline int keysym_to_ascii(unsigned long keysym) {
       return 127;
     default:
       break;
+  }
+  if (ctrl && ((keysym >= 'a' && keysym <= 'z') ||
+               (keysym >= 'A' && keysym <= 'Z'))) {
+    const unsigned long upper = (keysym >= 'a') ? keysym - 32ul : keysym;
+    return static_cast<int>(upper - 'A' + 1ul);
   }
   if (keysym >= 0x20ul && keysym <= 0x7eul) {
     return static_cast<int>(keysym);

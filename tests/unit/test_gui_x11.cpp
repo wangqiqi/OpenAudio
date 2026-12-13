@@ -72,6 +72,15 @@ int main() {
     CHECK(km::keysym_to_ascii(0xffbeul) == 0);  // F1
     CHECK(km::keysym_to_ascii(0xffe3ul) == 0);  // Shift_L modifier
     CHECK(km::keysym_to_ascii(0xdeadbeeful) == 0);
+    // Ctrl+letter → C0 codes (terminal convention letter-'A'+1); both cases
+    // accepted (Ctrl+Shift+Z arrives as 'Z' + mask). Non-letters ignore ctrl.
+    CHECK(km::keysym_to_ascii('z', true) == keys::kCtrlZ);
+    CHECK(km::keysym_to_ascii('Z', true) == keys::kCtrlZ);
+    CHECK(km::keysym_to_ascii('y', true) == keys::kCtrlY);
+    CHECK(km::keysym_to_ascii('a', true) == 1);
+    CHECK(km::keysym_to_ascii('z', false) == 'z');
+    CHECK(km::keysym_to_ascii('0', true) == '0');
+    CHECK(km::keysym_to_ascii(km::kXKTab, true) == keys::kTab);
     // Button numbers: X 1/2/3 → gui 0/1/2; wheel drops.
     CHECK(km::x11_button_to_gui(1) == 0);
     CHECK(km::x11_button_to_gui(2) == 1);

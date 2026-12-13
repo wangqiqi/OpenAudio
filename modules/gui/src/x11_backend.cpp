@@ -384,7 +384,8 @@ Status run_x11(App& app, const std::string& title, int width, int height,
         app.queue().post(m);
       } else if (event.type == KeyPress) {
         const unsigned long keysym = s.lib.lookup_keysym(&event.xkey, 0);
-        const int ascii = x11_detail::keysym_to_ascii(keysym);
+        const bool ctrl = (event.xkey.state & ControlMask) != 0;
+        const int ascii = x11_detail::keysym_to_ascii(keysym, ctrl);
         if (ascii != 0) {
           Message m;
           m.type = MessageType::KeyDown;
