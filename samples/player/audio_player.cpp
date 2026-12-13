@@ -37,6 +37,8 @@
 #include <oa/audiocodecs/io.hpp>
 #include <oa/gui/gui.hpp>
 
+#include "common/write_ppm.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -56,6 +58,7 @@ namespace {
 
 using oa::AudioBuffer;
 using oa::AudioFormat;
+using oa::samples::write_ppm;
 namespace gui = oa::gui;
 using gui::Annotation;
 using gui::Button;
@@ -324,20 +327,6 @@ class DeviceFeed {
   std::thread thread_;
 };
 #endif  // OA_SAMPLE_HAVE_AUDIOIO
-
-bool write_ppm(const std::string& path, const gui::RasterSurface& s) {
-  std::FILE* f = std::fopen(path.c_str(), "wb");
-  if (!f) return false;
-  std::fprintf(f, "P6\n%d %d\n255\n", s.width(), s.height());
-  const std::uint8_t* px = s.data();
-  const std::size_t n = static_cast<std::size_t>(s.width()) * s.height();
-  for (std::size_t i = 0; i < n; ++i) {
-    const std::uint8_t rgb[3] = {px[i * 4 + 0], px[i * 4 + 1], px[i * 4 + 2]};
-    std::fwrite(rgb, 1, 3, f);
-  }
-  std::fclose(f);
-  return true;
-}
 
 }  // namespace
 
