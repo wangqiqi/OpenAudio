@@ -442,7 +442,12 @@ Status run_x11(App& app, const std::string& title, int width, int height,
 
 bool x11_available() { return false; }
 
-Status run_x11(App&, const std::string&, int width, int height) {
+// Signature mirrors x11.hpp (including on_tick): this TU compiles on the
+// primary platform with the Linux branch live, so a drift here only breaks
+// the link on other platforms — exactly what happened before it was caught
+// (review-2026-12 S-6).
+Status run_x11(App&, const std::string&, int width, int height,
+               const std::function<void()>& /*on_tick*/) {
   if (width <= 0 || height <= 0) {
     return Status::error(StatusCode::InvalidArg, "gui::run_x11: window size must be positive");
   }
