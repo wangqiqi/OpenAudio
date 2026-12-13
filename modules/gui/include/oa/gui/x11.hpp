@@ -4,6 +4,7 @@
 
 #include <oa/core/core.hpp>
 
+#include <functional>
 #include <string>
 
 namespace oa {
@@ -30,7 +31,14 @@ bool x11_available();
 /// Single-threaded: call from the app's owning thread; the backend spawns
 /// no threads. Returns NotImplemented when no display is available (see
 /// x11_available()); InvalidArg on non-positive sizes.
-Status run_x11(App& app, const std::string& title, int width = 640, int height = 400);
+///
+/// `on_tick` is optional and runs on the event-loop thread at the top of
+/// every iteration (before the drain/step round). It is the sanctioned place
+/// to post timed messages: the message queue has no mutex, so only this
+/// thread may touch app.queue() — a wall-clock playhead sample throttles
+/// inside the hook and posts Timer messages from there.
+Status run_x11(App& app, const std::string& title, int width = 640, int height = 400,
+               const std::function<void()>& on_tick = nullptr);
 
 }  // namespace gui
 }  // namespace oa

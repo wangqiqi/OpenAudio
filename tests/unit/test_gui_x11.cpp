@@ -102,6 +102,22 @@ int main() {
     CHECK(st.ok());
     CHECK(app->quit_requested());
     std::cout << "  live window round OK\n";
+
+    // Tick-hook round: the hook fires on the loop thread every iteration and
+    // may post to the queue safely; quitting from the hook proves both the
+    // hook cadence and the sanctioned cross-message path.
+    auto app2 = make_app();
+    int ticks = 0;
+    const oa::Status st2 =
+        oa::gui::run_x11(*app2, "OpenAudio gui_x11 test tick", 320, 200, [&] {
+          if (++ticks == 3) {
+            app2->queue().post(oa::gui::Message{oa::gui::MessageType::Quit});
+          }
+        });
+    CHECK(st2.ok());
+    CHECK(ticks >= 3 && ticks <= 4);
+    CHECK(app2->quit_requested());
+    std::cout << "  tick-hook round OK (" << ticks << " ticks)\n";
   } else {
     // Headless: must fail cleanly, never crash.
     auto app = make_app();

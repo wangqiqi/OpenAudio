@@ -302,7 +302,8 @@ bool x11_available() {
   return ensure_display(s);
 }
 
-Status run_x11(App& app, const std::string& title, int width, int height) {
+Status run_x11(App& app, const std::string& title, int width, int height,
+               const std::function<void()>& on_tick) {
   if (width <= 0 || height <= 0) {
     return Status::error(StatusCode::InvalidArg, "gui::run_x11: window size must be positive");
   }
@@ -342,6 +343,9 @@ Status run_x11(App& app, const std::string& title, int width, int height) {
   X11Surface surf(width, height);
   bool first = true;
   for (;;) {
+    // Per-iteration hook on the loop thread: the only sanctioned place
+    // outside dispatch to post timed messages (queue has no mutex).
+    if (on_tick) on_tick();
     bool expose = false;
     bool resized = false;
     while (s.lib.pending(s.dpy) > 0) {

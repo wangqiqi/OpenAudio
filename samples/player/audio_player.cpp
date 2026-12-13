@@ -21,10 +21,14 @@
 //
 // Usage:
 //   player [wav] [--demo] [--out frame.ppm] [--save ann.txt] [--load ann.txt]
+//   player [wav] --window  interactive X11 window (needs a display; Space
+//                          toggles play/pause, transport by mouse)
 //   player [wav]            interactive: stdin commands (see banner)
 //     p=play u=pause s=stop k <sec>=seek a <sec>=annotate r=remove-last
 //     t=tick w=save-annotations l=load-annotations q=quit
 //   --demo        scripted, deterministic run with a fake clock (CI-friendly)
+//   --window      interactive X11 window session (run_x11 owns the loop;
+//                 --demo and --window are mutually exclusive)
 //   --out <path>  also write the final frame as a PPM image
 //   --save <path>  write annotations on exit (interactive w/l default to
 //                  <wav>.ann.txt when no path is given)
@@ -163,6 +167,17 @@ class PlayerRoot : public gui::Container {
       return true;  // other User messages: consumed, nothing to do
     }
     if (msg.type == MessageType::Timer) {
+      refresh();
+      return true;
+    }
+    if (msg.type == MessageType::KeyDown && msg.key == gui::keys::kSpace) {
+      // Window-mode transport: Space toggles play/pause (the stdin loop and
+      // the buttons cover the rest).
+      if (playing_.load()) {
+        pause();
+      } else {
+        play();
+      }
       refresh();
       return true;
     }
@@ -308,6 +323,7 @@ bool write_ppm(const std::string& path, const gui::RasterSurface& s) {
 int main(int argc, char** argv) {
   std::string wav_path = std::string(OA_TESTDATA_DIR) + "/speech/sample-speech-short.wav";
   bool demo = false;
+  bool window = false;
   std::string out_path;
   std::string save_path;
   std::string load_path;
@@ -315,6 +331,8 @@ int main(int argc, char** argv) {
     const std::string a = argv[i];
     if (a == "--demo") {
       demo = true;
+    } else if (a == "--window") {
+      window = true;
     } else if (a == "--out" && i + 1 < argc) {
       out_path = argv[++i];
     } else if (a == "--save" && i + 1 < argc) {
@@ -324,6 +342,10 @@ int main(int argc, char** argv) {
     } else {
       wav_path = a;
     }
+  }
+  if (demo && window) {
+    std::cerr << "player: --demo and --window are alternative session modes\n";
+    return 1;
   }
 
   auto loaded = oa::audiocodecs::read(wav_path);
@@ -421,7 +443,38 @@ int main(int argc, char** argv) {
            "  annots=" + std::to_string(layer->size());
   };
 
-  if (demo) {
+  if (window) {
+    // ---- interactive window -------------------------------------------------
+    // run_x11 owns the event loop on this thread. The tick hook fires on that
+    // same thread every iteration and posts Timer messages (~30 Hz) so the
+    // wall-clock playhead repaints in real time — the message queue has no
+    // mutex, so this hook is the only sanctioned posting path outside dispatch
+    // (DeviceFeed stays atomic-only, still safe).
+    int64_t last_post_ms = 0;
+    auto tick = [&] {
+      const int64_t now = steady_ms();
+      if (now - last_post_ms >= 33) {
+        last_post_ms = now;
+        app.queue().post(Message{MessageType::Timer});
+      }
+    };
+    std::cout << "  [window] interactive window (" << kWidth << "x" << kHeight
+              << "): Space = play/pause, mouse for buttons/seek/annotate, "
+                 "close the window to finish\n";
+    const auto wst = gui::run_x11(app, "OpenAudio player", kWidth, kHeight, tick);
+    if (!wst.ok()) {
+      std::cerr << "player: --window: " << wst.message() << "\n";
+#ifdef OA_SAMPLE_HAVE_AUDIOIO
+      if (feed) feed->stop_and_join();
+      if (device_ok) {
+        device.drain();
+        device.release();
+      }
+#endif
+      return 1;
+    }
+    std::cout << "  [window] session ended — " << state_line() << "\n";
+  } else if (demo) {
     // ---- scripted, deterministic run (fake clock) ----
     int64_t fake_now = 1000;
     pr->set_time_provider([&fake_now] { return fake_now; });
