@@ -23,3 +23,4 @@
 #include <oa/gui/types.hpp>
 #include <oa/gui/waveform_view.hpp>
 #include <oa/gui/widget.hpp>
+#include <oa/gui/x11.hpp>

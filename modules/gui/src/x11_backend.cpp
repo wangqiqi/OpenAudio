@@ -1,0 +1,366 @@
+#include "oa/gui/x11.hpp"
+
+#include "oa/gui/surface.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#if defined(__linux__) && OA_GUI_X11_HEADERS
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <dlfcn.h>
+
+// Xlib defines `Status` as a macro for its own int typedef; oa::Status must
+// keep its meaning in this translation unit (same trick as highgui).
+#undef Status
+#endif
+
+namespace oa {
+namespace gui {
+
+#if defined(__linux__) && OA_GUI_X11_HEADERS
+
+namespace {
+
+// Xlib is loaded at runtime: the public API/ABI stays free of X11 headers
+// and the default build keeps no link-time dependency — the same pattern
+// highgui (libX11) and audioio (libasound) use. Only the Linux backend
+// exists so far; other platforms report NotImplemented.
+struct X11Lib {
+  void* handle = nullptr;
+  Display* (*open_display)(const char*) = nullptr;
+  int (*default_screen)(Display*) = nullptr;
+  Window (*root_window)(Display*, int) = nullptr;
+  Visual* (*default_visual)(Display*, int) = nullptr;
+  int (*default_depth)(Display*, int) = nullptr;
+  GC (*default_gc)(Display*, int) = nullptr;
+  Window (*create_simple_window)(Display*, Window, int, int, unsigned, unsigned, unsigned,
+                                 unsigned long, unsigned long) = nullptr;
+  int (*destroy_window)(Display*, Window) = nullptr;
+  int (*store_name)(Display*, Window, const char*) = nullptr;
+  int (*select_input)(Display*, Window, long) = nullptr;
+  int (*map_window)(Display*, Window) = nullptr;
+  int (*resize_window)(Display*, Window, unsigned, unsigned) = nullptr;
+  int (*flush)(Display*) = nullptr;
+  XImage* (*create_image)(Display*, Visual*, unsigned, int, int, char*, unsigned, unsigned,
+                          int, int) = nullptr;
+  int (*put_image)(Display*, Drawable, GC, XImage*, int, int, int, int, unsigned,
+                   unsigned) = nullptr;
+  int (*put_pixel)(XImage*, int, int, unsigned long) = nullptr;
+  int (*pending)(Display*) = nullptr;
+  int (*next_event)(Display*, XEvent*) = nullptr;
+  Atom (*intern_atom)(Display*, const char*, Bool) = nullptr;
+  // XSetWMProtocols returns X11's `Status` (an int), not oa::Status — the
+  // name collides inside namespace oa, so spell the type out.
+  int (*set_wm_protocols)(Display*, Window, Atom*, int) = nullptr;
+};
+
+bool load_x11(X11Lib* lib) {
+  lib->handle = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);
+  if (lib->handle == nullptr) {
+    return false;
+  }
+  bool ok = true;
+#define OA_LOAD(field, symbol)                                   \
+  do {                                                           \
+    lib->field = reinterpret_cast<decltype(lib->field)>(         \
+        dlsym(lib->handle, symbol));                             \
+    if (lib->field == nullptr) {                                 \
+      ok = false;                                                \
+    }                                                            \
+  } while (0)
+  OA_LOAD(open_display, "XOpenDisplay");
+  OA_LOAD(default_screen, "XDefaultScreen");
+  OA_LOAD(root_window, "XRootWindow");
+  OA_LOAD(default_visual, "XDefaultVisual");
+  OA_LOAD(default_depth, "XDefaultDepth");
+  OA_LOAD(default_gc, "XDefaultGC");
+  OA_LOAD(create_simple_window, "XCreateSimpleWindow");
+  OA_LOAD(destroy_window, "XDestroyWindow");
+  OA_LOAD(store_name, "XStoreName");
+  OA_LOAD(select_input, "XSelectInput");
+  OA_LOAD(map_window, "XMapWindow");
+  OA_LOAD(resize_window, "XResizeWindow");
+  OA_LOAD(flush, "XFlush");
+  OA_LOAD(create_image, "XCreateImage");
+  OA_LOAD(put_image, "XPutImage");
+  OA_LOAD(put_pixel, "XPutPixel");
+  OA_LOAD(pending, "XPending");
+  OA_LOAD(next_event, "XNextEvent");
+  OA_LOAD(intern_atom, "XInternAtom");
+  OA_LOAD(set_wm_protocols, "XSetWMProtocols");
+#undef OA_LOAD
+  return ok;
+}
+
+// Event mask the window listens for. TASK-001 covers painting (Expose) and
+// geometry (StructureNotify); the input masks land with the event pump.
+constexpr long kInputMask = ExposureMask | StructureNotifyMask;
+
+struct WindowState {
+  Window win = 0;
+  int width = 0;
+  int height = 0;
+  std::vector<std::uint8_t> rgba;  // last frame, for Expose redraws
+};
+
+struct X11State {
+  X11Lib lib;
+  bool loaded = false;
+  Display* dpy = nullptr;
+  int screen = 0;
+  Window root = 0;
+  GC gc = nullptr;
+  Atom wm_delete = 0;
+  WindowState win;  // one window per process: a gui app is single-window
+  std::mutex mu;
+};
+
+// Process-lifetime singleton: opening/closing Xlib repeatedly (or closing
+// the display from a static destructor) is exactly the teardown class of
+// bug the thread pool already paid for. The OS reclaims the display at
+// exit (same policy as highgui's backend).
+X11State& state() {
+  static X11State* s = new X11State();
+  return *s;
+}
+
+bool ensure_display(X11State& s) {
+  if (s.dpy != nullptr) {
+    return true;
+  }
+  if (!s.loaded) {
+    s.loaded = load_x11(&s.lib);
+    if (!s.loaded) {
+      return false;
+    }
+  }
+  s.dpy = s.lib.open_display(nullptr);  // retried on every call: DISPLAY may come back
+  if (s.dpy == nullptr) {
+    return false;
+  }
+  s.screen = s.lib.default_screen(s.dpy);
+  s.root = s.lib.root_window(s.dpy, s.screen);
+  s.gc = s.lib.default_gc(s.dpy, s.screen);
+  s.wm_delete = s.lib.intern_atom(s.dpy, "WM_DELETE_WINDOW", False);
+  return true;
+}
+
+// 8-bit channel -> visual channel of the given mask, the highgui blit's
+// scaling trick (TrueColor visuals place the channels at different bits).
+unsigned long scaled_component(int value, unsigned long mask) {
+  if (mask == 0) {
+    return 0;
+  }
+  int shift = 0;
+  while (((mask >> shift) & 1ul) == 0) {
+    ++shift;
+  }
+  const unsigned long max = mask >> shift;
+  return (static_cast<unsigned long>(value) * max / 255ul) << shift;
+}
+
+// Push one RGBA8 frame to the window and remember it for Expose redraws.
+void blit_frame(X11State& s, WindowState& w, const std::uint8_t* rgba, int width, int height) {
+  if (w.win == 0 || rgba == nullptr || width <= 0 || height <= 0) {
+    return;
+  }
+  w.rgba.assign(rgba, rgba + static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+  w.width = width;
+  w.height = height;
+  Visual* const visual = s.lib.default_visual(s.dpy, s.screen);
+  XImage* const image =
+      s.lib.create_image(s.dpy, visual, s.lib.default_depth(s.dpy, s.screen), ZPixmap, 0, nullptr,
+                         static_cast<unsigned>(width), static_cast<unsigned>(height), 32, 0);
+  if (image == nullptr) {
+    return;
+  }
+  // XCreateImage allocates no pixel storage when handed a null data pointer
+  // in this Xlib; own the buffer here and hand it back before destroying the
+  // image so the teardown cannot free memory it does not own (highgui's fix,
+  // kept verbatim).
+  std::vector<char> pixels(static_cast<std::size_t>(image->bytes_per_line) *
+                           static_cast<std::size_t>(height));
+  image->data = pixels.data();
+  const unsigned long red = visual->red_mask;
+  const unsigned long green = visual->green_mask;
+  const unsigned long blue = visual->blue_mask;
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      const std::size_t o = (static_cast<std::size_t>(y) * width + x) * 4;
+      const unsigned long pixel =
+          scaled_component(rgba[o + 0], red) | scaled_component(rgba[o + 1], green) |
+          scaled_component(rgba[o + 2], blue);
+      s.lib.put_pixel(image, x, y, pixel);
+    }
+  }
+  s.lib.put_image(s.dpy, w.win, s.gc, image, 0, 0, 0, 0, static_cast<unsigned>(width),
+                  static_cast<unsigned>(height));
+  s.lib.flush(s.dpy);
+  image->data = nullptr;
+  // XDestroyImage is a macro over image->f.destroy_image: it frees the
+  // struct and the data XCreateImage allocated.
+  XDestroyImage(image);
+}
+
+/// Window-backed surface: widgets paint into an internal RGBA8 buffer, the
+/// backend blits it to the X window. Drawing honors the Surface clip stack
+/// directly (a nested RasterSurface would carry its own, empty, clip stack).
+class X11Surface final : public Surface {
+ public:
+  X11Surface(int width, int height)
+      : width_(std::max(0, width)), height_(std::max(0, height)) {
+    px_.resize(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_) * 4, 0);
+  }
+
+  int width() const override { return width_; }
+  int height() const override { return height_; }
+
+  void fill(Color c) override {
+    const Rect cl = clip();
+    for (int y = cl.y; y < cl.bottom(); ++y) {
+      for (int x = cl.x; x < cl.right(); ++x) put(x, y, c);
+    }
+  }
+
+  void fill_rect(const Rect& r, Color c) override {
+    const Rect cl = r.intersection(clip());
+    for (int y = cl.y; y < cl.bottom(); ++y) {
+      for (int x = cl.x; x < cl.right(); ++x) put(x, y, c);
+    }
+  }
+
+  void set_pixel(Point p, Color c) override {
+    if (!clip().contains(p)) return;
+    put(p.x, p.y, c);
+  }
+
+  /// New backing size (window resize). Contents are dropped; the next
+  /// repaint fills them.
+  void resize(int width, int height) {
+    width_ = std::max(0, width);
+    height_ = std::max(0, height);
+    px_.assign(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_) * 4, 0);
+  }
+
+  const std::uint8_t* rgba() const { return px_.data(); }
+
+ private:
+  void put(int x, int y, Color c) {
+    std::uint8_t* p = &px_[(static_cast<std::size_t>(y) * width_ + x) * 4];
+    p[0] = c.r;
+    p[1] = c.g;
+    p[2] = c.b;
+    p[3] = c.a;
+  }
+
+  int width_ = 0;
+  int height_ = 0;
+  std::vector<std::uint8_t> px_;
+};
+
+}  // namespace
+
+bool x11_available() {
+  X11State& s = state();
+  const std::lock_guard<std::mutex> lock(s.mu);
+  return ensure_display(s);
+}
+
+Status run_x11(App& app, const std::string& title, int width, int height) {
+  if (width <= 0 || height <= 0) {
+    return Status::error(StatusCode::InvalidArg, "gui::run_x11: window size must be positive");
+  }
+  X11State& s = state();
+  const std::lock_guard<std::mutex> lock(s.mu);
+  if (!ensure_display(s)) {
+    return Status::error(StatusCode::NotImplemented,
+                         "gui::run_x11: no window backend (no X display; set DISPLAY)");
+  }
+
+  WindowState& w = s.win;
+  if (w.win != 0) {  // fresh window per run; retire any previous one
+    s.lib.destroy_window(s.dpy, w.win);
+    w = WindowState{};
+  }
+  w.win = s.lib.create_simple_window(s.dpy, s.root, 0, 0, static_cast<unsigned>(width),
+                                     static_cast<unsigned>(height), 0, 0, 0);
+  if (w.win == 0) {
+    return Status::error(StatusCode::BackendError, "gui::run_x11: XCreateSimpleWindow failed");
+  }
+  s.lib.select_input(s.dpy, w.win, kInputMask);
+  s.lib.store_name(s.dpy, w.win, title.c_str());
+  if (s.wm_delete != 0) {
+    Atom protocol = s.wm_delete;
+    s.lib.set_wm_protocols(s.dpy, w.win, &protocol, 1);
+  }
+  s.lib.map_window(s.dpy, w.win);
+  w.width = width;
+  w.height = height;
+
+  X11Surface surf(width, height);
+  bool first = true;
+  for (;;) {
+    bool expose = false;
+    bool resized = false;
+    while (s.lib.pending(s.dpy) > 0) {
+      XEvent event;
+      s.lib.next_event(s.dpy, &event);
+      if (event.type == Expose) {
+        expose = true;
+      } else if (event.type == ConfigureNotify) {
+        const int cw = event.xconfigure.width;
+        const int ch = event.xconfigure.height;
+        if (cw > 0 && ch > 0 && (cw != surf.width() || ch != surf.height())) {
+          surf.resize(cw, ch);
+          resized = true;
+        }
+      } else if (event.type == ClientMessage) {
+        if (static_cast<Atom>(event.xclient.data.l[0]) == s.wm_delete) {
+          app.request_quit();
+        }
+      }
+      // Key/pointer events arrive with the TASK-002 input pump.
+    }
+
+    // One dispatch round + one repaint. step() always repaints, so the
+    // surface is fresh; the blit is what costs, so gate it on change.
+    const int dispatched = app.step(surf);
+    if (expose || first || resized || dispatched > 0) {
+      blit_frame(s, w, surf.rgba(), surf.width(), surf.height());
+    }
+    first = false;
+
+    if (app.quit_requested()) {
+      break;
+    }
+    // Busy while messages flow, idle-poll otherwise.
+    std::this_thread::sleep_for(std::chrono::milliseconds(dispatched > 0 ? 1 : 10));
+  }
+
+  s.lib.destroy_window(s.dpy, w.win);
+  w = WindowState{};
+  return Status::OK();
+}
+
+#else  // not Linux, or no complete X11 headers at build time
+
+bool x11_available() { return false; }
+
+Status run_x11(App&, const std::string&, int width, int height) {
+  if (width <= 0 || height <= 0) {
+    return Status::error(StatusCode::InvalidArg, "gui::run_x11: window size must be positive");
+  }
+  return Status::error(StatusCode::NotImplemented,
+                       "gui::run_x11: no X11 backend (non-Linux host, or built "
+                       "without complete X11 headers)");
+}
+
+#endif
+
+}  // namespace gui
+}  // namespace oa
