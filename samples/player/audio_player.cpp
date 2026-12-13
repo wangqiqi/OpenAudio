@@ -379,6 +379,13 @@ int main(int argc, char** argv) {
   std::cout << "player: " << wav_path << "\n"
             << "  " << total << " frames @ " << rate << " Hz, " << wav.num_channels()
             << " ch (" << fmt_time(total, rate) << ")\n";
+  if (total == 0) {
+    // Zero-frame wavs are legal but every transport action is a no-op —
+    // say so instead of leaving the user to discover it by pressing keys
+    // (review-2026-12.md P2, empty-state feedback).
+    std::cout << "  NOTE: zero frames — play/seek/annotate will have no "
+                 "visible effect\n";
+  }
 
   // ---- device (optional, soft-skipped when unavailable) ----
 #ifdef OA_SAMPLE_HAVE_AUDIOIO
