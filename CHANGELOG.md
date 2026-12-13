@@ -2,6 +2,49 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [1.8.1] - 2026-12-13
+
+Research/docs-only close-out of the forced-alignment route A question
+(SPRINT-16). **Documentation and research records only — no code changes**:
+no public API, build option, or behaviour delta from v1.8.0; the version
+bump exists to keep releases auditable and the tarball self-consistent
+(S-13 policy: the bump precedes the tag).
+
+### Added
+
+- **research**: the `whisper-tiny_timestamped` bundle record
+  (`research/decisions/dnn-real-models.md`, SPRINT-16 section) — the fp32
+  conversion of the Apache-2.0 base is pinned by `SHA256SUMS` (identity by
+  checksum, not by name: same-named "_timestamped" assets exist that are
+  NOT permissive); output counts measured on load — encoder 1 ·
+  `decoder_model` **21** · `decoder_with_past_model` **13** against the
+  baseline bundle's 1/17/17, the delta being the exposed cross-attention
+  signal; license posture recorded (no license tag on the HF conversion,
+  treated as a mechanical conversion of the permissive base).
+- **research**: forced-alignment route A final verdict
+  (`research/spikes/forced-alignment.md`) — **route A3 stands**: the
+  bundle's `decoder_with_past_model.onnx` exposes `cross_attentions.0..3`
+  in-graph (post-softmax), no torch and no graph surgery needed; the
+  official alignment heads (`[[2,2],[3,0],[3,2],[3,3],[3,4],[3,5]]`) all
+  land on layers 2–3 and are confirmed against the bundle's
+  `generation_config.json`. The zero-torch prototype (numpy +
+  onnxruntime, openai/whisper `timing.py` pipeline) measured word-start
+  MAE **110.0 ms** (continuous speech) / **293.6 ms** (pause-dense) /
+  **201.8 ms** overall against two CC0 goldens — inside the frozen
+  200–500 ms band: **no production**, 1.8 ms above the line, thresholds
+  not relaxed. Route B (character-count spreading + energy-valley
+  snapping, SPRINT-13) stays the only in-tree alignment path; a future
+  restart would point the same prototype at whisper-base/small.
+- **docs**: ROADMAP status reference point and the exploration-round
+  notes rewritten to record the route A no-production verdict
+  (SPRINT-16) and the v1.8.0 close-out state.
+
+### Changed
+
+- Release housekeeping: CMake `project(VERSION)` bumped to 1.8.1 before
+  the tag; `packaging/` templates and `examples/consumer` pin will be
+  refreshed to the v1.8.1 tag archive in the follow-up docs commit.
+
 ## [1.8.0] - 2026-12-13
 
 Unified release after the dev/main dual-session merge: the First Batch
