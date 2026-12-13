@@ -3,9 +3,18 @@
 #include <atomic>
 #include <cmath>
 #include <iostream>
+#include <string>
 #include <vector>
 
 static int g_failures = 0;
+
+// Log-hook capture (see the S-3 block in main).
+static int g_log_calls = 0;
+static std::string g_log_msg;
+static void capture_sink(void*, oa::LogLevel, const char* msg) {
+  ++g_log_calls;
+  g_log_msg = msg;
+}
 
 #define CHECK(cond)                                                                          \
   do {                                                                                       \
@@ -195,6 +204,22 @@ int main() {
     CHECK(sw.ok());
     CHECK(std::fabs(sw->data()[0] - (-0.25f)) < 1e-6f);
     CHECK(!oa::swap_stereo(*cv1).ok());  // mono rejected
+  }
+
+  // Log hook (S-3): the default state is silent; a registered sink
+  // receives exactly the emitted line and removal restores silence.
+  {
+    oa::log_line(oa::LogLevel::Warning, "core: no sink yet");
+    CHECK(g_log_calls == 0);
+
+    oa::set_log_sink(capture_sink);
+    oa::log_line(oa::LogLevel::Warning, "core: sink test");
+    CHECK(g_log_calls == 1);
+    CHECK(g_log_msg == "core: sink test");
+
+    oa::set_log_sink(nullptr);
+    oa::log_line(oa::LogLevel::Error, "core: after removal");
+    CHECK(g_log_calls == 1);
   }
 
   if (g_failures) {

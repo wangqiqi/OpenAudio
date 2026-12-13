@@ -1,5 +1,6 @@
 #include <oa/asr/asr.hpp>
 #include <oa/dnn/dnn.hpp>
+#include <oa/core/log.hpp>
 #include <oa/dsp/stft.hpp>
 #include <oa/dsp/resample.hpp>
 #include <oa/dsp/mono.hpp>
@@ -564,6 +565,10 @@ struct Recognizer::Impl {
     if (lang_it != kLanguageTokens.end()) {
       prefix.push_back(lang_it->second);
     } else {
+      // Silent "en" fallback made language typos unobservable (S-3);
+      // behaviour is unchanged, the degradation is now visible.
+      log_line(LogLevel::Warning,
+               "asr: unknown language '" + lang + "' — falling back to 'en'");
       prefix.push_back(kLanguageTokens.at("en"));
     }
     prefix.push_back(kTranscribe);
