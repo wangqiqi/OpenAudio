@@ -58,6 +58,13 @@ if(BUILD_oa_annotation)
   oa_add_test(annotation_nist SOURCES unit/test_annotation_nist.cpp LIBS oa_annotation oa_core)
 endif()
 
+# TASK-239 (SPRINT-17): deterministic random-feed guardrail across the
+# JSON / TextGrid / WAV parse surfaces (review-2026-12.md P2).
+if(BUILD_oa_annotation AND BUILD_oa_audiocodecs)
+  oa_add_test(fuzz_parsers SOURCES unit/test_fuzz_parsers.cpp
+    LIBS oa_annotation oa_audiocodecs oa_core)
+endif()
+
 if(BUILD_oa_gui)
   oa_add_test(gui SOURCES unit/test_gui.cpp LIBS oa_gui oa_core)
   oa_add_test(gui_annotation_editor SOURCES unit/test_gui_annotation_editor.cpp

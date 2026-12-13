@@ -109,6 +109,16 @@ Status tokenize(const std::string& s, std::vector<Token>& out) {
       ++i;
     }
     const std::string word = s.substr(start, i - start);
+    if (word.empty()) {
+      // Not whitespace, not a quote, not one of the punct chars above,
+      // and not a word char (e.g. '{' or ','): no token can be formed
+      // here, and the loop must still make progress — without this
+      // step any byte outside the TextGrid alphabet hangs the parser
+      // in an unbounded token-vector growth (caught by the
+      // test_fuzz_parsers guardrail, SPRINT-17 TASK-239).
+      ++i;
+      continue;
+    }
     Token t;
     if (looks_number(word)) {
       t.kind = Token::Kind::Number;

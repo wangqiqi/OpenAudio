@@ -2,6 +2,19 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **annotation**: the TextGrid parser no longer hangs on any byte outside
+  its token alphabet (e.g. `{` or `,`): the tokenizer's word branch
+  never advanced on such bytes and grew its token vector without bound
+  — a ~500-byte file with one stray character pinned a core and ate
+  memory geometrically until OOM. The parser now skips the offending
+  byte and reports malformed input via `InvalidArg` as before. Caught
+  by the new deterministic random-feed guardrail `oa_test_fuzz_parsers`
+  (JSON / TextGrid / WAV parse surfaces; review-2026-12.md P2).
+
 ## [1.8.1] - 2026-12-13
 
 Research/docs-only close-out of the forced-alignment route A question
