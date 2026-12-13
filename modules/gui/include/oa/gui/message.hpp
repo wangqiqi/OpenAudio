@@ -3,6 +3,7 @@
 #include "types.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 
 namespace oa {
@@ -25,10 +26,11 @@ enum class MessageType {
 /// One event. Plain data — no ownership, no behavior.
 struct Message {
   MessageType type = MessageType::None;
-  Point pos;       ///< cursor position (surface coordinates)
+  Point pos = {};  ///< cursor position (surface coordinates)
   int button = 0;  ///< mouse button (0 = left)
   int key = 0;     ///< key code for KeyDown
-  int user_int = 0; ///< payload for Timer / User
+  int user_int = 0;         ///< payload for Timer / User
+  std::int64_t user_data = 0; ///< wide payload for User (e.g. a frame offset)
 };
 
 /// FIFO message queue. The app owns one; input sources and timers post

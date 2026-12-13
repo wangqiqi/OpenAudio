@@ -1,0 +1,493 @@
+// audio_player — the first GUI application built on oa::gui (TASK-004).
+//
+// Loads a WAV with the in-tree audiocodecs module, shows its waveform with
+// an annotation layer on top, and drives transport controls (Play / Pause /
+// Stop + seek slider) entirely through posted messages: widget callbacks
+// post into the App queue, the root widget interprets them, Timer messages
+// refresh the playhead. Nothing calls anything directly — the GuiLite idea.
+//
+// Playback tradeoff (recorded in .growing/plan.md): oa::audioio::AudioPlayer
+// exposes write()/drain() but no position, pause or stop API, so:
+//   * the playhead is a wall-clock estimate (steady clock since the last
+//     play/seek), and
+//   * pause/seek are best-effort: a background feed thread writes the WAV
+//     in chunks and re-reads the play cursor at every chunk boundary, so
+//     audio already handed to the device still plays out.
+// Changing audioio's API is deliberately out of scope for this branch.
+//
+// Headless: when no playback device is available (or audioio is not built
+// into this binary — OA_SAMPLE_HAVE_AUDIOIO), playback is soft-skipped and
+// the UI, playhead and annotations keep working, so the demo always runs.
+//
+// Usage:
+//   player [wav] [--demo] [--out frame.ppm]
+//   player [wav]            interactive: stdin commands (see banner)
+//     p=play u=pause s=stop k <sec>=seek a <sec>=annotate r=remove-last
+//     t=tick q=quit
+//   --demo        scripted, deterministic run with a fake clock (CI-friendly)
+//   --out <path>  also write the final frame as a PPM image
+
+#include <oa/audiocodecs/io.hpp>
+#include <oa/gui/gui.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <thread>
+
+#ifdef OA_SAMPLE_HAVE_AUDIOIO
+#include <oa/audioio/audioio.hpp>
+#endif
+
+namespace {
+
+using oa::AudioBuffer;
+using oa::AudioFormat;
+namespace gui = oa::gui;
+using gui::Annotation;
+using gui::Button;
+using gui::Label;
+using gui::Message;
+using gui::MessageType;
+using gui::Point;
+using gui::Rect;
+using gui::Slider;
+
+constexpr int kWidth = 480;
+constexpr int kWaveHeight = 100;
+constexpr int kTransportY = 108;
+constexpr int kTransportH = 24;
+constexpr int kHeight = kTransportY + kTransportH + 8;
+
+// User-message action ids (Message::user_int). Seek/annotate carry a frame
+// offset in Message::user_data.
+enum Action {
+  kActPlay = 1,
+  kActPause = 2,
+  kActStop = 3,
+  kActSeek = 4,
+  kActAnnotate = 5,
+  kActRemoveLast = 6,
+};
+
+int64_t steady_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+std::string fmt_time(int64_t frames, int rate) {
+  const int sec = rate > 0 ? static_cast<int>(frames / rate) : 0;
+  char out[32];
+  std::snprintf(out, sizeof(out), "%02d:%02d", sec / 60, sec % 60);
+  return out;
+}
+
+/// Root widget: owns playback state, interprets User/Timer messages and
+/// refreshes slider + time label + waveform cursor. The clock is
+/// injectable so the --demo run is fully deterministic.
+class PlayerRoot : public gui::Container {
+ public:
+  explicit PlayerRoot(const AudioBuffer& wav) : wav_(wav) {
+    total_ = wav.num_frames();
+    rate_ = wav.sample_rate();
+    clock_ = &steady_ms;
+  }
+
+  // Child widgets, wired by main() after construction.
+  gui::WaveformView* waveform = nullptr;
+  gui::AnnotationLayer* layer = nullptr;
+  Slider* seek = nullptr;
+  Label* time_label = nullptr;
+
+  void set_time_provider(std::function<int64_t()> fn) { clock_ = std::move(fn); }
+
+  bool is_playing() const { return playing_.load(); }
+  /// Wall-clock playhead estimate: the anchor is re-set at every
+  /// play/seek, so no accumulation across segments is needed.
+  int64_t current_frame() const {
+    if (!playing_.load()) return position_;
+    const int64_t elapsed_ms = clock_() - play_start_ms_;
+    const int64_t f = play_start_frame_ + elapsed_ms * rate_ / 1000;
+    return f > total_ ? total_ : f;
+  }
+  int64_t total_frames() const { return total_; }
+
+  // Feed-thread handles (see DeviceFeed): the thread only ever reads the
+  // cursor and the playing flag; the UI thread owns both otherwise.
+  std::atomic<bool>& playing_flag() { return playing_; }
+  std::atomic<int64_t>& feed_cursor() { return feed_cursor_; }
+
+  bool handle_message(const Message& msg) override {
+    if (msg.type == MessageType::User) {
+      switch (msg.user_int) {
+        case kActPlay:
+          play();
+          refresh();
+          return true;
+        case kActPause:
+          pause();
+          refresh();
+          return true;
+        case kActStop:
+          stop();
+          refresh();
+          return true;
+        case kActSeek:
+          seek_to(msg.user_data);
+          refresh();
+          return true;
+        case kActAnnotate:
+          annotate(msg.user_data);
+          return true;
+        case kActRemoveLast:
+          remove_last_annotation();
+          return true;
+      }
+      return true;  // other User messages: consumed, nothing to do
+    }
+    if (msg.type == MessageType::Timer) {
+      refresh();
+      return true;
+    }
+    return gui::Container::handle_message(msg);
+  }
+
+ private:
+  void play() {
+    if (playing_.load()) return;
+    if (position_ >= total_) position_ = 0;  // replay from the top
+    play_start_frame_ = position_;
+    play_start_ms_ = clock_();
+    feed_cursor_.store(position_);
+    playing_.store(true);
+  }
+
+  void pause() {
+    if (!playing_.load()) return;
+    position_ = current_frame();  // freeze the estimate
+    playing_.store(false);
+  }
+
+  void stop() {
+    playing_.store(false);
+    position_ = 0;
+    feed_cursor_.store(0);
+  }
+
+  void seek_to(int64_t frame) {
+    if (frame < 0) frame = 0;
+    if (frame > total_) frame = total_;
+    position_ = frame;
+    play_start_frame_ = frame;
+    play_start_ms_ = clock_();
+    feed_cursor_.store(frame);
+  }
+
+  void annotate(int64_t frame) {
+    if (!layer || frame < 0 || frame >= total_) return;
+    layer->add(Annotation{static_cast<int>(frame), "note"});
+    refresh();
+  }
+
+  void remove_last_annotation() {
+    if (!layer || layer->size() == 0) return;
+    layer->remove_at(static_cast<int>(layer->size()) - 1);
+    refresh();
+  }
+
+  /// Pull state into the widgets. set_value() is silent (no on_change),
+  /// so refreshing the slider cannot feed back into seek_to().
+  void refresh() {
+    if (playing_.load() && current_frame() >= total_) pause();  // end of audio
+    const int64_t f = current_frame();
+    if (seek) seek->set_value(static_cast<int>(f));
+    if (time_label) {
+      time_label->set_text(fmt_time(f, rate_) + " / " + fmt_time(total_, rate_));
+    }
+    if (waveform) waveform->set_cursor_frame(static_cast<int>(f));
+  }
+
+  const AudioBuffer& wav_;
+  int64_t total_ = 0;
+  int rate_ = 0;
+  int64_t position_ = 0;          ///< frozen playhead in frames
+  int64_t play_start_frame_ = 0;  ///< frame at the last play/seek (anchor)
+  int64_t play_start_ms_ = 0;     ///< clock reading at the last play/seek
+  std::atomic<bool> playing_{false};
+  std::atomic<int64_t> feed_cursor_{0};  ///< next frame the device feed writes
+  std::function<int64_t()> clock_;       ///< injectable for deterministic demos
+};
+
+#ifdef OA_SAMPLE_HAVE_AUDIOIO
+/// Best-effort device feed: writes the WAV in chunks while the root says
+/// "playing". Pause takes effect at chunk boundaries and seek re-aims the
+/// cursor for the next chunk; audio already inside the device still plays
+/// out (AudioPlayer has no flush). Blocking writes pace the feed at the
+/// hardware rate.
+class DeviceFeed {
+ public:
+  DeviceFeed(oa::audioio::AudioPlayer* player, const AudioBuffer& wav,
+             std::atomic<bool>* playing, std::atomic<int64_t>* cursor)
+      : player_(player), wav_(wav), playing_(playing), cursor_(cursor) {}
+
+  void start() { thread_ = std::thread([this] { loop(); }); }
+
+  void stop_and_join() {
+    stop_ = true;
+    if (thread_.joinable()) thread_.join();
+  }
+
+ private:
+  void loop() {
+    constexpr int kChunkFrames = 2048;
+    while (!stop_) {
+      if (!playing_->load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        continue;
+      }
+      const int64_t total = wav_.num_frames();
+      const int64_t pos = cursor_->load();
+      if (pos >= total) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        continue;
+      }
+      const int n = static_cast<int>(std::min<int64_t>(kChunkFrames, total - pos));
+      // view_shared: zero-copy ROI; the source buffer outlives this thread
+      // (stopped and joined before main() tears the player down).
+      AudioBuffer chunk = wav_.view_shared(static_cast<int>(pos), n);
+      if (!player_->write(chunk)) {
+        std::cerr << "player: device write failed — stopping feed\n";
+        return;
+      }
+      cursor_->store(pos + n);
+    }
+  }
+
+  oa::audioio::AudioPlayer* player_;
+  const AudioBuffer& wav_;
+  std::atomic<bool>* playing_;
+  std::atomic<int64_t>* cursor_;
+  std::atomic<bool> stop_ = false;
+  std::thread thread_;
+};
+#endif  // OA_SAMPLE_HAVE_AUDIOIO
+
+bool write_ppm(const std::string& path, const gui::RasterSurface& s) {
+  std::FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return false;
+  std::fprintf(f, "P6\n%d %d\n255\n", s.width(), s.height());
+  const std::uint8_t* px = s.data();
+  const std::size_t n = static_cast<std::size_t>(s.width()) * s.height();
+  for (std::size_t i = 0; i < n; ++i) {
+    const std::uint8_t rgb[3] = {px[i * 4 + 0], px[i * 4 + 1], px[i * 4 + 2]};
+    std::fwrite(rgb, 1, 3, f);
+  }
+  std::fclose(f);
+  return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::string wav_path = std::string(OA_TESTDATA_DIR) + "/speech/sample-speech-short.wav";
+  bool demo = false;
+  std::string out_path;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--demo") {
+      demo = true;
+    } else if (a == "--out" && i + 1 < argc) {
+      out_path = argv[++i];
+    } else {
+      wav_path = a;
+    }
+  }
+
+  auto loaded = oa::audiocodecs::read(wav_path);
+  if (!loaded.ok()) {
+    std::cerr << "player: cannot read '" << wav_path << "': "
+              << loaded.status().message() << "\n";
+    return 1;
+  }
+  const AudioBuffer& wav = loaded.value();
+  const int64_t total = wav.num_frames();
+  const int rate = wav.sample_rate();
+
+  std::cout << "player: " << wav_path << "\n"
+            << "  " << total << " frames @ " << rate << " Hz, " << wav.num_channels()
+            << " ch (" << fmt_time(total, rate) << ")\n";
+
+  // ---- device (optional, soft-skipped when unavailable) ----
+#ifdef OA_SAMPLE_HAVE_AUDIOIO
+  oa::audioio::AudioPlayer device;
+  const auto ost = device.open(AudioFormat{rate, wav.num_channels()});
+  const bool device_ok = ost.ok();
+  if (!device_ok) {
+    std::cout << "  NOTE: no playback device (" << ost.message()
+              << ") — playback soft-skipped; UI/playhead/annotations still run.\n";
+  }
+#endif
+
+  // ---- UI ----
+  auto root = std::make_unique<PlayerRoot>(wav);
+  auto* wv = static_cast<gui::WaveformView*>(
+      root->add(std::make_unique<gui::WaveformView>(&wav)));
+  wv->set_bounds(Rect{0, 0, kWidth, kWaveHeight});
+  auto* layer = static_cast<gui::AnnotationLayer*>(
+      root->add(std::make_unique<gui::AnnotationLayer>(&wav)));
+  layer->set_bounds(Rect{0, 0, kWidth, kWaveHeight});
+  auto* play_btn = static_cast<Button*>(root->add(std::make_unique<Button>("Play")));
+  play_btn->set_bounds(Rect{4, kTransportY, 56, kTransportH});
+  auto* pause_btn = static_cast<Button*>(root->add(std::make_unique<Button>("Pause")));
+  pause_btn->set_bounds(Rect{64, kTransportY, 56, kTransportH});
+  auto* stop_btn = static_cast<Button*>(root->add(std::make_unique<Button>("Stop")));
+  stop_btn->set_bounds(Rect{124, kTransportY, 56, kTransportH});
+  auto* seek = static_cast<Slider*>(
+      root->add(std::make_unique<Slider>(0, total > 0 ? static_cast<int>(total) : 1)));
+  seek->set_bounds(Rect{188, kTransportY, 180, kTransportH});
+  auto* label = static_cast<Label*>(root->add(std::make_unique<Label>("00:00 / 00:00")));
+  label->set_bounds(Rect{376, kTransportY + 4, 100, 16});
+
+  gui::App app(std::move(root));
+  auto* pr = static_cast<PlayerRoot*>(app.root());
+  pr->waveform = wv;
+  pr->layer = layer;
+  pr->seek = seek;
+  pr->time_label = label;
+
+  // Widget callbacks never touch playback state directly — they post.
+  gui::RasterSurface surface(kWidth, kHeight);
+  surface.fill_rect(Rect{0, 0, kWidth, kHeight}, gui::colors::white);
+  auto post_action = [&app](int action, std::int64_t data = 0) {
+    Message m;
+    m.type = MessageType::User;
+    m.user_int = action;
+    m.user_data = data;
+    app.queue().post(m);
+  };
+  play_btn->set_on_click([&] { post_action(kActPlay); });
+  pause_btn->set_on_click([&] { post_action(kActPause); });
+  stop_btn->set_on_click([&] { post_action(kActStop); });
+  seek->set_on_change([&](int v) { post_action(kActSeek, v); });
+
+#ifdef OA_SAMPLE_HAVE_AUDIOIO
+  std::unique_ptr<DeviceFeed> feed;
+  if (device_ok) {
+    feed = std::make_unique<DeviceFeed>(&device, wav, &pr->playing_flag(),
+                                        &pr->feed_cursor());
+    feed->start();
+  }
+#endif
+
+  auto state_line = [&] {
+    const int64_t f = pr->current_frame();
+    return std::string(pr->is_playing() ? "playing" : "paused ") + "  pos=" +
+           fmt_time(f, rate) + " (frame " + std::to_string(f) + ")" +
+           "  annots=" + std::to_string(layer->size());
+  };
+
+  if (demo) {
+    // ---- scripted, deterministic run (fake clock) ----
+    int64_t fake_now = 1000;
+    pr->set_time_provider([&fake_now] { return fake_now; });
+
+    auto click = [&](Point p) {
+      app.queue().post(Message{MessageType::MouseDown, p});
+      app.queue().post(Message{MessageType::MouseUp, p});
+      app.step(surface);  // widget handles press/release; its callback posts
+      app.step(surface);  // the action message — dispatched next round
+    };
+    auto tick = [&](int64_t advance_ms) {
+      fake_now += advance_ms;
+      app.queue().post(Message{MessageType::Timer});
+      app.step(surface);
+    };
+
+    std::cout << "  [demo] scripted run with a fake clock\n";
+    tick(0);
+    std::cout << "  start:     " << state_line() << "\n";
+    click(Point{32, kTransportY + 12});  // Play
+    std::cout << "  play:      " << state_line() << "\n";
+    tick(1500);
+    std::cout << "  +1.5s:     " << state_line() << "\n";
+    click(Point{278, kTransportY + 12});  // seek slider middle
+    std::cout << "  seek 50%:  " << state_line() << "\n";
+    click(Point{100, 10});  // annotate on the waveform
+    std::cout << "  annotate:  " << state_line() << "\n";
+    tick(1000);
+    std::cout << "  +1.0s:     " << state_line() << "\n";
+    click(Point{92, kTransportY + 12});  // Pause
+    std::cout << "  pause:     " << state_line() << "\n";
+    tick(2000);
+    std::cout << "  +2.0s:     " << state_line() << "  (frozen while paused)\n";
+    click(Point{152, kTransportY + 12});  // Stop
+    std::cout << "  stop:      " << state_line() << "\n";
+
+    if (!out_path.empty()) {
+      if (write_ppm(out_path, surface)) {
+        std::cout << "  frame written: " << out_path << "\n";
+      } else {
+        std::cerr << "  NOTE: cannot write '" << out_path << "'\n";
+      }
+    }
+  } else {
+    // ---- interactive: one stdin command per line ----
+    std::cout << "  commands: p=play u=pause s=stop k <sec>=seek"
+                 " a <sec>=annotate r=remove-last t=tick q=quit\n";
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      if (line.empty()) continue;
+      const char cmd = line[0];
+      if (cmd == 'q') break;
+      const char* num = line.c_str() + 1;
+      while (*num == ' ') ++num;
+      const int arg = std::atoi(num);
+      switch (cmd) {
+        case 'p':
+          post_action(kActPlay);
+          break;
+        case 'u':
+          post_action(kActPause);
+          break;
+        case 's':
+          post_action(kActStop);
+          break;
+        case 'k':
+          if (arg >= 0) post_action(kActSeek, static_cast<int64_t>(arg) * rate);
+          break;
+        case 'a':
+          if (arg >= 0) post_action(kActAnnotate, static_cast<int64_t>(arg) * rate);
+          break;
+        case 'r':
+          post_action(kActRemoveLast);
+          break;
+        case 't':
+          app.queue().post(Message{MessageType::Timer});
+          break;
+        default:
+          std::cout << "  ? unknown command '" << cmd << "'\n";
+          continue;
+      }
+      app.step(surface);
+      std::cout << "  " << state_line() << "\n";
+    }
+  }
+
+  // ---- teardown ----
+#ifdef OA_SAMPLE_HAVE_AUDIOIO
+  if (feed) feed->stop_and_join();
+  if (device_ok) {
+    device.drain();
+    device.release();
+  }
+#endif
+  std::cout << (demo ? "player demo OK\n" : "player: bye\n");
+  return 0;
+}

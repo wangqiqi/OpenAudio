@@ -9,6 +9,7 @@
 // No GuiLite code is used; see docs/gui.md for the credit note.
 
 #include <oa/gui/annotation_layer.hpp>
+#include <oa/gui/app.hpp>
 #include <oa/gui/button.hpp>
 #include <oa/gui/font.hpp>
 #include <oa/gui/label.hpp>

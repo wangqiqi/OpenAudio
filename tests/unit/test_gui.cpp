@@ -1,8 +1,9 @@
 // Unit tests for oa::gui — geometry, headless surface + clipping, message
 // queue, widget tree hit-testing, message dispatch, clipped painting, the
 // TASK-002 widgets (built-in font, Label, Button, Slider, StackContainer),
-// and TASK-003: WaveformView peak-envelope rendering + cursor,
-// AnnotationLayer markers and click-to-add/near-remove.
+// TASK-003: WaveformView peak-envelope rendering + cursor,
+// AnnotationLayer markers and click-to-add/near-remove, and TASK-004:
+// the App runtime (message pump, deterministic repaint, quit semantics).
 // Style mirrors the other tests: hand-rolled CHECK, no framework.
 
 #include <oa/gui/gui.hpp>
@@ -31,6 +32,7 @@ using oa::AudioBuffer;
 using oa::AudioFormat;
 using oa::gui::Annotation;
 using oa::gui::AnnotationLayer;
+using oa::gui::App;
 using oa::gui::Button;
 using oa::gui::Color;
 using oa::gui::Container;
@@ -685,6 +687,127 @@ int main() {
     CHECK(sc.pixel_at(Point{50, 0}) == colors::yellow);  // marker on top
     CHECK(sc.pixel_at(Point{50, 10}) == colors::blue);   // waveform below marker zone
     CHECK(sc.pixel_at(Point{0, 10}) == colors::blue);    // other columns unaffected
+  }
+
+  // --- TASK-004: App runtime (message pump, deterministic repaint, quit) ---
+  {
+    /// Records messages, counts paints, and posts one extra message back
+    /// into the queue on its first hit (feed-forward test hook).
+    class SpyWidget : public Widget {
+     public:
+      MessageQueue* post_back = nullptr;
+      std::vector<Message> received;
+      int paint_count = 0;
+
+      bool handle_message(const Message& msg) override {
+        received.push_back(msg);
+        if (post_back && received.size() == 1) {
+          // Positional, so it routes back down to this child on the next
+          // round (non-positional messages only ever reach the root).
+          post_back->post(Message{MessageType::MouseMove, Point{15, 15}});
+        }
+        return true;
+      }
+      void paint(oa::gui::Surface& s) override {
+        ++paint_count;
+        s.fill_rect(bounds_, colors::red);
+      }
+    };
+
+    // 1) step(): FIFO dispatch through the tree + exactly one repaint.
+    {
+      auto root = std::make_unique<Container>();
+      root->set_bounds(Rect{0, 0, 100, 50});
+      auto* spy = new SpyWidget();
+      root->add(std::unique_ptr<Widget>(spy));
+      spy->set_bounds(Rect{10, 10, 20, 20});
+      App app(std::move(root));
+      RasterSurface s(100, 50);
+
+      CHECK(app.queue().empty());
+      CHECK(app.step(s) == 0);  // empty round still repaints once
+      CHECK(spy->paint_count == 1);
+
+      app.queue().post(Message{MessageType::MouseDown, Point{15, 15}});
+      app.queue().post(Message{MessageType::MouseMove, Point{20, 20}});
+      CHECK(app.step(s) == 2);
+      CHECK(spy->received.size() == 2);
+      CHECK(spy->received[0].type == MessageType::MouseDown);
+      CHECK(spy->received[1].type == MessageType::MouseMove);
+      CHECK(spy->paint_count == 2);  // one repaint per step, not per message
+      CHECK(s.pixel_at(Point{15, 15}) == colors::red);
+    }
+
+    // 2) Messages posted by a handler during dispatch are picked up by the
+    //    next round: step() is a snapshot, run() drains.
+    {
+      auto root = std::make_unique<Container>();
+      root->set_bounds(Rect{0, 0, 100, 50});
+      auto* spy = new SpyWidget();
+      root->add(std::unique_ptr<Widget>(spy));
+      spy->set_bounds(Rect{10, 10, 20, 20});
+      App app(std::move(root));
+      spy->post_back = &app.queue();
+      RasterSurface s(100, 50);
+
+      app.queue().post(Message{MessageType::MouseDown, Point{15, 15}});
+      CHECK(app.step(s) == 1);           // only the snapshot message
+      CHECK(app.queue().size() == 1);    // handler-posted User still pending
+      CHECK(app.run(s) == false);        // drains it, no quit
+      CHECK(spy->received.size() == 2);
+      CHECK(spy->received[1].type == MessageType::MouseMove);
+    }
+
+    // 3) Quit: delivered, everything behind it dropped, later steps no-op.
+    {
+      auto root = std::make_unique<Container>();
+      root->set_bounds(Rect{0, 0, 100, 50});
+      auto* spy = new SpyWidget();
+      root->add(std::unique_ptr<Widget>(spy));
+      spy->set_bounds(Rect{10, 10, 20, 20});
+      App app(std::move(root));
+      RasterSurface s(100, 50);
+
+      app.queue().post(Message{MessageType::MouseDown, Point{15, 15}});
+      app.queue().post(Message{MessageType::Quit});
+      app.queue().post(Message{MessageType::MouseMove, Point{20, 20}});
+      CHECK(app.run(s) == true);
+      CHECK(app.quit_requested());
+      CHECK(spy->received.size() == 1);  // MouseMove behind Quit dropped
+      CHECK(app.step(s) == 0);           // post-quit steps are no-ops
+      CHECK(spy->paint_count == 1);      // ... including the repaint
+    }
+
+    // 4) request_quit() posts the Quit message.
+    {
+      auto root = std::make_unique<Container>();
+      root->set_bounds(Rect{0, 0, 100, 50});
+      auto* spy = new SpyWidget();
+      root->add(std::unique_ptr<Widget>(spy));
+      App app(std::move(root));
+      RasterSurface s(100, 50);
+
+      app.request_quit();
+      CHECK(app.run(s) == true);
+      CHECK(app.queue().empty());
+    }
+
+    // 5) Full path: App -> Container -> Button click via injected events.
+    {
+      auto root = std::make_unique<Container>();
+      root->set_bounds(Rect{0, 0, 100, 50});
+      auto* btn = static_cast<Button*>(root->add(std::make_unique<Button>("Go")));
+      btn->set_bounds(Rect{10, 10, 40, 20});
+      int clicks = 0;
+      btn->set_on_click([&clicks] { ++clicks; });
+      App app(std::move(root));
+      RasterSurface s(100, 50);
+
+      app.queue().post(Message{MessageType::MouseDown, Point{20, 18}});
+      app.queue().post(Message{MessageType::MouseUp, Point{20, 18}});
+      CHECK(app.run(s) == false);
+      CHECK(clicks == 1);
+    }
   }
 
   if (g_failures) {

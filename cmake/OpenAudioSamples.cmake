@@ -2,12 +2,12 @@
 #
 # OPENAUDIO_SAMPLES_LIST:
 #   - "all" (default): every sample whose required modules are enabled
-#   - comma list of sample *groups*: core,dsp,audiocodecs,features,analysis,audioio,highgui,dnn,asr
+#   - comma list of sample *groups*: core,dsp,audiocodecs,features,analysis,audioio,highgui,dnn,asr,gui
 #
 # Individual samples can also be toggled with BUILD_oa_sample_<name>=ON/OFF after configure.
 
 set(OPENAUDIO_SAMPLES_LIST "all"
-  CACHE STRING "Sample groups to build: all or comma list (core,dsp,audiocodecs,features,analysis,audioio,highgui,dnn,asr)")
+  CACHE STRING "Sample groups to build: all or comma list (core,dsp,audiocodecs,features,analysis,audioio,highgui,dnn,asr,gui)")
 
 function(oa_sample_group_enabled group out_var)
   string(TOLOWER "${OPENAUDIO_SAMPLES_LIST}" _list)
