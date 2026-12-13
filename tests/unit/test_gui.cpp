@@ -812,6 +812,24 @@ int main() {
       CHECK(app.run(s) == false);
       CHECK(clicks == 1);
     }
+
+    // 6) step() sizes the root widget to the whole surface (root = window).
+    //    A root left at zero bounds would clip its subtree away in
+    //    paint_tree() and paint nothing — the auto-size removes that
+    //    footgun (it silently blanked the player sample's first frame).
+    {
+      auto root = std::make_unique<Container>();
+      auto* btn =
+          static_cast<Button*>(root->add(std::make_unique<Button>("Go")));
+      btn->set_bounds(Rect{4, 4, 40, 16});
+      App app(std::move(root));
+      RasterSurface s(64, 48);
+
+      app.step(s);
+      CHECK(app.root()->bounds() == Rect{0, 0, 64, 48});
+      CHECK(s.pixel_at(Point{6, 6}) == colors::light_gray);    // button body
+      CHECK(s.pixel_at(Point{60, 40}) == colors::transparent);  // untouched
+    }
   }
 
   // --- TASK-005: annotation persistence (oa-gui-annotations v1) ---

@@ -49,7 +49,10 @@ input sources ──post──▶ MessageQueue ──▶ App::step/run ──▶
   - `step(surface)` — dispatch the messages posted so far (FIFO snapshot taken
     at entry, so a handler that posts its own messages can never make `step()`
     spin), then repaint the root exactly once. A `Quit` message ends dispatch:
-    messages behind it are dropped and later steps are no-ops.
+    messages behind it are dropped and later steps are no-ops. Each step also
+    sizes the root widget to the whole surface (root = window), so apps never
+    size it by hand — an unsized root would clip its subtree away and paint
+    nothing.
   - `run(surface)` — keep stepping until the queue drains or `Quit` arrives.
   - `request_quit()` — posts `Quit`.
 
