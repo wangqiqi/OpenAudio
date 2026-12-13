@@ -322,30 +322,32 @@ static oa_status biquad_design(int sample_rate, double f, double q, double gain_
   if (sample_rate <= 0 || f <= 0) {
     return oa::capi::invalid_arg("oa_biquad: bad rate or frequency");
   }
-  const double qq = q > 0 ? q : 0.707;
-  oa::dsp::BiquadCoeffs c;
-  oa::StatusOr<oa::dsp::BiquadCoeffs> r(
-      oa::Status::error(oa::StatusCode::InvalidArg, "oa_biquad: bad kind"));
-  switch (kind) {
-    case 0: r = oa::dsp::biquad_lowpass(sample_rate, f, qq); break;
-    case 1: r = oa::dsp::biquad_highpass(sample_rate, f, qq); break;
-    case 2: r = oa::dsp::biquad_bandpass(sample_rate, f, qq); break;
-    case 3: r = oa::dsp::biquad_notch(sample_rate, f, qq); break;
-    case 4: r = oa::dsp::biquad_peaking(sample_rate, f, qq, gain_db); break;
-    case 5: r = oa::dsp::biquad_lowshelf(sample_rate, f, gain_db); break;
-    case 6: r = oa::dsp::biquad_highshelf(sample_rate, f, gain_db); break;
-    default: return oa::capi::invalid_arg("oa_biquad: bad kind");
-  }
-  if (!r) {
-    return oa::capi::from_status(r.status());
-  }
-  c = *r;
-  out->b0 = c.b0;
-  out->b1 = c.b1;
-  out->b2 = c.b2;
-  out->a1 = c.a1;
-  out->a2 = c.a2;
-  return oa::capi::make_ok();
+  OA_CAPI_TRY_STAT({
+    const double qq = q > 0 ? q : 0.707;
+    oa::dsp::BiquadCoeffs c;
+    oa::StatusOr<oa::dsp::BiquadCoeffs> r(
+        oa::Status::error(oa::StatusCode::InvalidArg, "oa_biquad: bad kind"));
+    switch (kind) {
+      case 0: r = oa::dsp::biquad_lowpass(sample_rate, f, qq); break;
+      case 1: r = oa::dsp::biquad_highpass(sample_rate, f, qq); break;
+      case 2: r = oa::dsp::biquad_bandpass(sample_rate, f, qq); break;
+      case 3: r = oa::dsp::biquad_notch(sample_rate, f, qq); break;
+      case 4: r = oa::dsp::biquad_peaking(sample_rate, f, qq, gain_db); break;
+      case 5: r = oa::dsp::biquad_lowshelf(sample_rate, f, gain_db); break;
+      case 6: r = oa::dsp::biquad_highshelf(sample_rate, f, gain_db); break;
+      default: return oa::capi::invalid_arg("oa_biquad: bad kind");
+    }
+    if (!r) {
+      return oa::capi::from_status(r.status());
+    }
+    c = *r;
+    out->b0 = c.b0;
+    out->b1 = c.b1;
+    out->b2 = c.b2;
+    out->a1 = c.a1;
+    out->a2 = c.a2;
+    return oa::capi::make_ok();
+  });
 }
 
 oa_status oa_biquad_lowpass(int sample_rate, double cutoff_hz, double q, oa_biquad_coeffs* out) {
@@ -377,13 +379,11 @@ static oa_audio* wrap_buffer(oa::StatusOr<oa::AudioBuffer> result) {
   if (!result.ok()) {
     return nullptr;
   }
-  try {
+  OA_CAPI_TRY_HANDLE({
     auto* out = new oa_audio;
     out->buffer = std::move(*result);
     return out;
-  } catch (const std::bad_alloc&) {
-    return nullptr;
-  }
+  });
 }
 
 oa_audio* oa_apply_biquad(const oa_audio* audio, const oa_biquad_coeffs* coeffs, int stages) {
