@@ -1,6 +1,7 @@
 #include <oa/annotation/types.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace oa {
 namespace annotation {
@@ -57,7 +58,12 @@ std::vector<Interval>::iterator sorted_insert_pos(std::vector<Interval>& v,
 }
 
 bool interval_malformed(const Interval& iv) {
-  return iv.start < 0.0 || iv.end < iv.start;
+  // Non-finite times (inf/nan) would serialize as "inf"/"nan" tokens into
+  // Praat/NIST files — corrupt documents downstream. This is the single
+  // insert chokepoint (every format loader and the editor funnel through
+  // add_interval); JSON's number parser already rejects them at parse time.
+  return !std::isfinite(iv.start) || !std::isfinite(iv.end) ||
+         iv.start < 0.0 || iv.end < iv.start;
 }
 
 }  // namespace
@@ -131,14 +137,23 @@ Status Document::move_interval(const std::string& tier_name, std::size_t index,
   if (index >= tier->intervals.size()) {
     return Status::error(StatusCode::InvalidArg, "interval index out of range");
   }
-  if (new_start < 0.0) {
-    return Status::error(StatusCode::InvalidArg, "new_start must be >= 0");
+  if (!std::isfinite(new_start) || new_start < 0.0) {
+    return Status::error(StatusCode::InvalidArg,
+                         "new_start must be finite and >= 0");
   }
   Interval iv = tier->intervals[index];
   const double length = iv.end - iv.start;
-  tier->intervals.erase(tier->intervals.begin() + static_cast<long>(index));
   iv.start = new_start;
   iv.end = new_start + length;
+  if (interval_malformed(iv)) {
+    // All-finite inputs can still land here: new_start + length overflows
+    // DBL_MAX for near-limit times, and the erase must not have happened
+    // for a move that is rejected.
+    return Status::error(StatusCode::InvalidArg,
+                         "moved interval would be malformed on tier " +
+                             tier_name);
+  }
+  tier->intervals.erase(tier->intervals.begin() + static_cast<long>(index));
   tier->intervals.insert(sorted_insert_pos(tier->intervals, iv),
                          std::move(iv));
   return Status::OK();

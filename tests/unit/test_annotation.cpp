@@ -5,8 +5,10 @@
 
 #include <oa/annotation/annotation.hpp>
 
+#include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -156,6 +158,15 @@ void test_add_interval_rejects() {
         StatusCode::InvalidArg);
   CHECK(doc.add_interval("t", mk(-1.0, 0.5, "negative")).code() ==
         StatusCode::InvalidArg);
+
+  // Non-finite times would serialize as "inf"/"nan" tokens into
+  // Praat/NIST files downstream — rejected at the insert chokepoint.
+  CHECK(doc.add_interval("t", mk(std::numeric_limits<double>::infinity(), 2.0,
+                                 "inf-start"))
+            .code() == StatusCode::InvalidArg);
+  CHECK(doc.add_interval(
+            "t", mk(0.0, std::numeric_limits<double>::quiet_NaN(), "nan-end"))
+            .code() == StatusCode::InvalidArg);
   CHECK(doc.intervals("t").empty());
 
   // Zero-length (point) intervals are legal.
@@ -189,6 +200,18 @@ void test_remove_and_move() {
   CHECK(doc.move_interval("nope", 0, 0).code() == StatusCode::InvalidArg);
   CHECK(doc.move_interval("t", 9, 0).code() == StatusCode::InvalidArg);
   CHECK(doc.move_interval("t", 0, -1.0).code() == StatusCode::InvalidArg);
+  CHECK(doc.move_interval("t", 0, std::numeric_limits<double>::infinity())
+            .code() == StatusCode::InvalidArg);
+  CHECK(doc.move_interval("t", 0, std::numeric_limits<double>::quiet_NaN())
+            .code() == StatusCode::InvalidArg);
+
+  // All-finite inputs can still overflow the preserved length: a move must
+  // be rejected before the erase, leaving the document untouched.
+  CHECK(doc.add_interval("t", mk(5.0, 1.7e308, "huge")).ok());
+  CHECK(doc.move_interval("t", 2, 0.5e308).code() == StatusCode::InvalidArg);
+  CHECK(doc.intervals("t").size() == 3);
+  CHECK(doc.intervals("t")[2].start == 5.0 && doc.intervals("t")[2].end == 1.7e308);
+  CHECK(doc.validate().ok());
 }
 
 void test_queries() {
