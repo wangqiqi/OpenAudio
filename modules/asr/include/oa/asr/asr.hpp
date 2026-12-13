@@ -11,6 +11,12 @@ namespace asr {
 struct Options {
   std::string model_path;
   std::string language;
+  /// Opt-in decoder KV-cache: also load `decoder_with_past_model.onnx` and decode
+  /// one token at a time with cached self/cross-attention key/values. This makes
+  /// repeated `transcribe()` calls on one `Recognizer` faster (the extra decoder
+  /// load is amortized across calls); it is a no-op for a single call, so the
+  /// default `false` keeps the one-shot path's behaviour and latency unchanged.
+  bool kv_cache = false;
 };
 
 struct Transcript {

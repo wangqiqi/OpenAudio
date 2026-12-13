@@ -123,6 +123,11 @@ constexpr int kEndOfText = 50257;
 constexpr int kTranscribe = 50359;
 constexpr int kNoTimestamps = 50363;
 
+// whisper-tiny has 4 decoder layers; the with-past decoder caches one
+// self-attention key/value pair per layer (plus fixed encoder cross-attention
+// key/values). A different whisper size would need this adjusted.
+constexpr int kDecoderLayers = 4;
+
 std::unordered_map<std::string, int> kLanguageTokens = {
     {"en", 50259}, {"zh", 50260}, {"de", 50261}, {"es", 50262},
     {"ru", 50263}, {"ko", 50264}, {"fr", 50265}, {"ja", 50266},
@@ -293,6 +298,26 @@ StatusOr<dnn::Tensor> preprocessAudio(const AudioBuffer& audio) {
 // Greedy decode with token suppression
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Argmax over the final position of a decoder logits tensor `[1, seq, vocab]`.
+/// `suppress_first` skips `begin_suppress_tokens` (used only on the first
+/// generated step, matching HF generate's handling).
+int argmaxLastToken(const dnn::Tensor& logits, bool suppress_first) {
+  const int seq_len =
+      logits.shape.size() >= 2 ? static_cast<int>(logits.shape[1]) : 1;
+  const float* last =
+      logits.data.data() + static_cast<std::size_t>(seq_len - 1) * kVocabSize;
+  int best = -1;
+  float best_val = -std::numeric_limits<float>::max();
+  for (int i = 0; i < kVocabSize; ++i) {
+    if (suppress_first && kBeginSuppressTokens.count(i)) continue;
+    if (last[i] > best_val) {
+      best_val = last[i];
+      best = i;
+    }
+  }
+  return best;
+}
+
 StatusOr<std::vector<int>> greedyDecode(dnn::Session& decoder,
                                          const dnn::Tensor& encoder_hidden,
                                          const std::vector<int>& prefix,
@@ -321,26 +346,9 @@ StatusOr<std::vector<int>> greedyDecode(dnn::Session& decoder,
       return Status::error(StatusCode::BackendError, "asr: empty logits");
     }
 
-    // Logits shape: [batch=1, seq_len, vocab_size]
-    int seq_len = logits.shape.size() >= 2 ? static_cast<int>(logits.shape[1]) : 1;
-    const float* last_logits = logits.data.data() + (seq_len - 1) * kVocabSize;
-
     // Suppress begin_suppress_tokens only at the first generated step (matches
     // HF generate's begin_suppress_tokens handling).
-    bool should_suppress = (step == 0);
-    
-    // Find argmax with suppression
-    int next_token = -1;
-    float max_val = -std::numeric_limits<float>::max();
-    for (int i = 0; i < kVocabSize; ++i) {
-      if (should_suppress && kBeginSuppressTokens.count(i)) {
-        continue;  // Skip suppressed tokens
-      }
-      if (last_logits[i] > max_val) {
-        max_val = last_logits[i];
-        next_token = i;
-      }
-    }
+    int next_token = argmaxLastToken(logits, step == 0);
 
     if (next_token == -1) {
       return Status::error(StatusCode::BackendError, "asr: no valid token after suppression");
@@ -349,6 +357,125 @@ StatusOr<std::vector<int>> greedyDecode(dnn::Session& decoder,
     tokens.push_back(next_token);
 
     // Stop conditions
+    if (next_token == kEndOfText) {
+      break;
+    }
+  }
+
+  return tokens;
+}
+
+/// KV-cache greedy decode: prefill the full decoder over the prefix, then feed
+/// one token at a time through `decoder_past` (decoder_with_past_model.onnx),
+/// reusing the cached self-attention key/values. Produces the identical token
+/// sequence as `greedyDecode` (verified against a numpy + ORT reference), but
+/// each cached step processes a single token instead of the whole prefix.
+StatusOr<std::vector<int>> greedyDecodeKV(dnn::Session& decoder,
+                                           dnn::Session& decoder_past,
+                                           const dnn::Tensor& encoder_hidden,
+                                           const std::vector<int>& prefix,
+                                           int max_tokens) {
+  // With-past model I/O names (whisper-tiny export, kDecoderLayers layers).
+  // Order matches the graph: dnn::Session::run maps inputs[i] -> input_names[i].
+  std::vector<std::string> input_names;
+  input_names.reserve(1 + 4 * kDecoderLayers);
+  input_names.push_back("input_ids");
+  std::vector<std::string> output_names;
+  output_names.reserve(1 + 2 * kDecoderLayers);
+  output_names.push_back("logits");
+  for (int l = 0; l < kDecoderLayers; ++l) {
+    const std::string past = "past_key_values." + std::to_string(l);
+    input_names.push_back(past + ".decoder.key");
+    input_names.push_back(past + ".decoder.value");
+    input_names.push_back(past + ".encoder.key");
+    input_names.push_back(past + ".encoder.value");
+    const std::string present = "present." + std::to_string(l);
+    output_names.push_back(present + ".decoder.key");
+    output_names.push_back(present + ".decoder.value");
+  }
+
+  // Prefill: full decoder over the prefix -> first logits + all present K/V.
+  dnn::Tensor input_ids;
+  input_ids.type = dnn::DataType::Int64;
+  input_ids.shape = {1, static_cast<int64_t>(prefix.size())};
+  input_ids.i64_data.reserve(prefix.size());
+  for (int t : prefix) {
+    input_ids.i64_data.push_back(static_cast<std::int64_t>(t));
+  }
+
+  auto prefill = decoder.run({input_ids, encoder_hidden});
+  if (!prefill.ok()) {
+    return Status::error(StatusCode::BackendError,
+                         "asr: decoder prefill failed: " + prefill.status().message());
+  }
+  const auto& pre = prefill.value();
+  if (pre.empty() || pre[0].data.empty()) {
+    return Status::error(StatusCode::BackendError, "asr: empty logits");
+  }
+
+  std::vector<int> tokens = prefix;
+  int next_token = argmaxLastToken(pre[0], /*suppress_first=*/true);
+  if (next_token == -1) {
+    return Status::error(StatusCode::BackendError, "asr: no valid token after suppression");
+  }
+  tokens.push_back(next_token);
+
+  // Split the prefill's present.* outputs (per layer: decoder.key, decoder.value,
+  // encoder.key, encoder.value) into decoder K/V (updated each step) and encoder
+  // K/V (fixed — derived from encoder_hidden_states, constant across steps).
+  std::vector<dnn::Tensor> dec_kv(static_cast<std::size_t>(2 * kDecoderLayers));
+  std::vector<dnn::Tensor> enc_kv(static_cast<std::size_t>(2 * kDecoderLayers));
+  for (int l = 0; l < kDecoderLayers; ++l) {
+    const std::size_t base = 1 + 4 * l;  // pre[0] is logits
+    dec_kv[2 * l + 0] = pre[base + 0];
+    dec_kv[2 * l + 1] = pre[base + 1];
+    enc_kv[2 * l + 0] = pre[base + 2];
+    enc_kv[2 * l + 1] = pre[base + 3];
+  }
+
+  if (next_token == kEndOfText) {
+    return tokens;
+  }
+
+  // Cached steps: one token at a time through decoder_with_past.
+  for (int step = 1; step < max_tokens; ++step) {
+    dnn::Tensor last;
+    last.type = dnn::DataType::Int64;
+    last.shape = {1, 1};
+    last.i64_data = {static_cast<std::int64_t>(tokens.back())};
+
+    std::vector<dnn::Tensor> inputs;
+    inputs.reserve(1 + 4 * kDecoderLayers);
+    inputs.push_back(last);
+    for (int l = 0; l < kDecoderLayers; ++l) {
+      inputs.push_back(dec_kv[2 * l + 0]);
+      inputs.push_back(dec_kv[2 * l + 1]);
+      inputs.push_back(enc_kv[2 * l + 0]);
+      inputs.push_back(enc_kv[2 * l + 1]);
+    }
+
+    auto out = decoder_past.run(inputs, input_names, output_names);
+    if (!out.ok()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: decoder_with_past run failed: " + out.status().message());
+    }
+    const auto& o = out.value();
+    if (o.empty() || o[0].data.empty()) {
+      return Status::error(StatusCode::BackendError, "asr: empty logits");
+    }
+
+    // Update decoder K/V from the with-past present.* outputs (o[1..] are the
+    // 2*kDecoderLayers decoder key/values, in layer order).
+    for (std::size_t i = 0; i < dec_kv.size(); ++i) {
+      dec_kv[i] = o[1 + i];
+    }
+
+    next_token = argmaxLastToken(o[0], /*suppress_first=*/false);
+    if (next_token == -1) {
+      return Status::error(StatusCode::BackendError, "asr: no valid token after suppression");
+    }
+    tokens.push_back(next_token);
+
     if (next_token == kEndOfText) {
       break;
     }
@@ -367,6 +494,11 @@ struct Recognizer::Impl {
   Options options;
   dnn::Session encoder;
   dnn::Session decoder;
+  /// Optional decoder_with_past_model.onnx session (loaded only when
+  /// Options.kv_cache is set). When present, decode feeds one token at a time
+  /// through this session, reusing cached attention key/values.
+  dnn::Session decoder_past;
+  bool decoder_past_ready = false;
   BPETokenizer tokenizer;
   bool tokenizer_ready = false;
 
@@ -397,7 +529,12 @@ struct Recognizer::Impl {
     prefix.push_back(kTranscribe);
     prefix.push_back(kNoTimestamps);
 
-    auto tokens_result = greedyDecode(decoder, encoder_hidden, prefix, 128);
+    // Opt-in KV-cache path: prefill + one-token-at-a-time with-past decode.
+    // Produces the identical token sequence as the default full-prefix decode.
+    auto tokens_result =
+        decoder_past_ready
+            ? greedyDecodeKV(decoder, decoder_past, encoder_hidden, prefix, 128)
+            : greedyDecode(decoder, encoder_hidden, prefix, 128);
     if (!tokens_result.ok()) {
       return Status::error(StatusCode::BackendError, "asr: decoding failed");
     }
@@ -469,6 +606,25 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
   load_status = impl->decoder.load(decoder_path);
   if (!load_status.ok()) {
     return Status::error(StatusCode::BackendError, "asr: failed to load decoder: " + decoder_path);
+  }
+
+  // Optional KV-cache decoder (opt-in). Loading decoder_with_past_model.onnx
+  // costs extra model-load time, so it is only loaded when the caller sets
+  // Options.kv_cache — avoiding a regression for one-shot use.
+  if (options.kv_cache) {
+    auto past_backend = dnn::createBackend("onnxruntime");
+    if (!past_backend) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: failed to create decoder_with_past backend");
+    }
+    impl->decoder_past = dnn::Session(std::move(past_backend));
+    const std::string past_path = options.model_path + "/decoder_with_past_model.onnx";
+    load_status = impl->decoder_past.load(past_path);
+    if (!load_status.ok()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: failed to load decoder_with_past: " + past_path);
+    }
+    impl->decoder_past_ready = true;
   }
 
   // Tokenizer load is non-fatal: when vocab.json is missing/unreadable the
