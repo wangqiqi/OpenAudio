@@ -69,9 +69,16 @@ Status parse_fmt(const std::uint8_t* payload, std::uint32_t size, WavFormatInfo&
 bool decode_pcm_samples(std::uint16_t code, int bps, const std::uint8_t* pcm, std::size_t n,
                         float* out) {
   if (code == 1 && bps == 16) {
-    const auto* s = reinterpret_cast<const std::int16_t*>(pcm);
+    // Byte assembly, not reinterpret_cast: the pcm pointer comes from the
+    // file buffer with no alignment guarantee (unaligned int16 reads are
+    // UB), and it is endian-independent the same way the 24-bit path is.
     for (std::size_t i = 0; i < n; ++i) {
-      out[i] = static_cast<float>(s[i]) / 32768.f;
+      const std::uint8_t* p = pcm + i * 2;
+      int v = static_cast<int>(p[0]) | (static_cast<int>(p[1]) << 8);
+      if ((v & 0x8000) != 0) {
+        v -= 0x10000;  // sign-extend the 16-bit value
+      }
+      out[i] = static_cast<float>(v) / 32768.f;
     }
   } else if (code == 1 && bps == 24) {
     for (std::size_t i = 0; i < n; ++i) {
@@ -86,9 +93,18 @@ bool decode_pcm_samples(std::uint16_t code, int bps, const std::uint8_t* pcm, st
   } else if (code == 3 && bps == 32) {
     std::memcpy(out, pcm, n * sizeof(float));
   } else if (code == 1 && bps == 32) {
-    const auto* s = reinterpret_cast<const std::int32_t*>(pcm);
+    // Assemble the uint32 bytewise (aligned, endian-independent), then
+    // memcpy into the int32: a static_cast of values past INT32_MAX is
+    // implementation-defined, memcpy is not.
     for (std::size_t i = 0; i < n; ++i) {
-      out[i] = static_cast<float>(s[i]) / 2147483648.f;
+      const std::uint8_t* p = pcm + i * 4;
+      const std::uint32_t u = static_cast<std::uint32_t>(p[0]) |
+                              (static_cast<std::uint32_t>(p[1]) << 8) |
+                              (static_cast<std::uint32_t>(p[2]) << 16) |
+                              (static_cast<std::uint32_t>(p[3]) << 24);
+      std::int32_t v;
+      std::memcpy(&v, &u, sizeof(v));
+      out[i] = static_cast<float>(v) / 2147483648.f;
     }
   } else if (code == 1 && bps == 8) {
     for (std::size_t i = 0; i < n; ++i) {
