@@ -82,6 +82,8 @@ using oa::annotation::Document;
 using oa::annotation::Interval;
 using oa::annotation::Tier;
 using oa::annotation::TierKind;
+using oa::annotation::load_doc_any;
+using oa::annotation::save_doc_any;
 namespace gui = oa::gui;
 
 constexpr const char* kEventsTier = "events";
@@ -100,17 +102,6 @@ int64_t steady_ms() {
 
 // ---- small path helpers ----------------------------------------------------
 
-std::string lower_ext(const std::string& path) {
-  const auto dot = path.find_last_of('.');
-  const auto sep = path.find_last_of("/\\");
-  if (dot == std::string::npos || (sep != std::string::npos && dot < sep)) {
-    return {};
-  }
-  std::string ext = path.substr(dot + 1);
-  for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return ext;
-}
-
 /// Basename without extension — the default stem for --export paths.
 std::string stem_name(const std::string& path) {
   const auto sep = path.find_last_of("/\\");
@@ -119,33 +110,8 @@ std::string stem_name(const std::string& path) {
   return dot == std::string::npos ? base : base.substr(0, dot);
 }
 
-// ---- document I/O dispatch (format by extension) ----------------------------
-
-oa::Status load_doc_any(const std::string& path, Document& doc, int sample_rate) {
-  const std::string ext = lower_ext(path);
-  if (ext == "json") return oa::annotation::load_json(path, doc);
-  if (ext == "txt") {
-    // Legacy oa-gui-annotations v1 line format → point tier.
-    return oa::annotation::load_v1_annotations(path, doc, sample_rate, "markers");
-  }
-  if (ext == "textgrid") return oa::annotation::load_textgrid(path, doc);
-  if (ext == "rttm") return oa::annotation::load_rttm(path, doc);
-  if (ext == "ctm") return oa::annotation::load_ctm(path, doc);
-  return oa::Status{oa::StatusCode::InvalidArg,
-                    "annotator: unknown annotation format for '" + path +
-                        "' (expected .json/.txt/.TextGrid/.rttm/.ctm)"};
-}
-
-oa::Status save_doc_any(const std::string& path, const Document& doc) {
-  const std::string ext = lower_ext(path);
-  if (ext == "json" || ext.empty()) return oa::annotation::save_json(path, doc);
-  if (ext == "textgrid") return oa::annotation::save_textgrid(path, doc);
-  if (ext == "rttm") return oa::annotation::save_rttm(path, doc);
-  if (ext == "ctm") return oa::annotation::save_ctm(path, doc);
-  return oa::Status{oa::StatusCode::InvalidArg,
-                    "annotator: unknown save format for '" + path +
-                        "' (expected .json/.TextGrid/.rttm/.ctm)"};
-}
+// Document I/O dispatches by extension through the library entry points
+// (oa/annotation/io.hpp): load_doc_any / save_doc_any, imported above.
 
 // ---- tier helpers ------------------------------------------------------------
 
