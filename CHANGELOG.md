@@ -4,9 +4,9 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
-First Batch close-out (SPRINT-14, from the 2026-12 six-dimension review
-`docs/review-2026-12.md`; FB-1 atomic persistence landed separately in
-1.7.0's follow-ups): the remaining FB-2..FB-9 hardening items.
+First Batch close-out (SPRINT-14) and second-batch P1 (SPRINT-15), both
+from the 2026-12 six-dimension review `docs/review-2026-12.md`; FB-1
+atomic persistence landed separately in 1.7.0's follow-ups.
 
 ### Added
 
@@ -19,12 +19,29 @@ First Batch close-out (SPRINT-14, from the 2026-12 six-dimension review
   `ONNXRUNTIME_ROOT` is an unchecked free path and a header/lib mismatch
   is silent UB. `docs/building.md` gains an "ONNX Runtime version"
   section pinning the tested release (1.26.0).
+- **gui**: in-session save for the annotator window (Ctrl+S; only a
+  successful write clears the dirty flag), an unsaved-changes close guard
+  (the first close defers and the status line explains; the second goes
+  through), and the save destination next to the input WAV when `--save`
+  is absent.
+- **core**: a minimal log hook (`oa::set_log_sink`) — silent degradations
+  (unknown dnn backend name, unrecognized ASR language) now report
+  instead of vanishing; the library still logs nothing by default.
+- **tests**: `oa_test_testdata_sha256` verifies `samples/testdata/
+  SHA256SUMS` on every ctest run; error-injection assertions for the
+  audioio device-failure and asr no-model paths.
 
 ### Fixed
 
-- **annotation**: the JSON parser now rejects nesting deeper than 256
-  with an error `Status` instead of overflowing the native stack (a
-  200 000-deep `[` file used to SIGSEGV; the v2 schema nests ~6 levels).
+- **annotation**: non-finite times (±inf, NaN) are rejected at every
+  entry — TextGrid's number scanner, the NIST time parser, and the
+  model-layer `interval_malformed` — instead of reaching Praat/NIST
+  output as corrupt timestamps.
+- **asr**: defensive sweep of the decode pipeline — corrupt tokenizer
+  files no longer throw out of `stoi`, the argmax reads its vocab
+  dimension from the tensor instead of the whisper-tiny constant, empty
+  decoder/encoder outputs and mismatched KV output counts return
+  `BackendError`, and `Recognizer::transcribe` rejects empty buffers.
 - **capi**: no C++ exception can escape an `extern "C"` entry any more —
   `OA_CAPI_TRY_STAT` / `OA_CAPI_TRY_HANDLE` guard every entry that calls
   library code or allocates (an escaping exception ran `std::terminate`
@@ -32,7 +49,9 @@ First Batch close-out (SPRINT-14, from the 2026-12 six-dimension review
   vector constructions, and the whole analysis/features/ops files had no
   guards at all). `oa_istft` also rejects non-positive `n_frames`/`n_bins`
   before any size math (a negative int wrapped to a huge `size_t` read
-  past the buffers; same guard as `oa_istft_channels`).
+  past the buffers; same guard as `oa_istft_channels`), and
+  `oa_audio_num_samples` saturates at `INT_MAX` instead of wrapping
+  negative past ~2^31 samples.
 - **audiocodecs**: the WAV frame math is bounded instead of wrapping —
   the read side rejects data chunks implying more than `INT_MAX` frames
   (8-bit mono >2 GiB used to wrap the count negative and throw through
@@ -40,8 +59,9 @@ First Batch close-out (SPRINT-14, from the 2026-12 six-dimension review
   size ceiling instead of writing a corrupt header.
 - **samples**: the annotator `--window` session passes a ~30 Hz tick hook
   (same throttle as the player), so the advertised Space transport
-  actually advances the playhead — the editor only moves it on Timer
-  messages, and the backend posts none without a tick.
+  actually advances the playhead; the player stops and reports
+  "DEVICE ERROR (write failed)" in the status line when the audio device
+  write fails, instead of ghost-playing a dead transport.
 - **gui / highgui**: the X11 error handler is now actually installed —
   `XSetErrorHandler` takes only the handler, not a `(Display*, handler)`
   pair; the previous two-argument form passed the `Display*` in the
@@ -49,7 +69,16 @@ First Batch close-out (SPRINT-14, from the 2026-12 six-dimension review
   handler guarded nothing and the first X protocol error killed the
   process. The gui loop also quits when the window is destroyed
   externally (some window managers close without delivering WM_DELETE —
-  previously the loop kept blitting the dead window forever).
+  previously the loop kept blitting the dead window forever), and
+  `run_x11`'s fallback declaration matches the header signature again
+  (the drift was a link error on non-Linux platforms).
+- **audioio**: the first `alsa` dynamic load runs under `std::call_once`
+  (player/writer threads racing in on first use previously double-opened
+  libasound and tore the Api struct).
+- **docs**: the onekey profile help now matches `profile_build_list()`
+  output; README/`samples/README` cover PNG output, the gui samples, and
+  the `--asr` hard-failure exit; `docs/api-conventions.md` documents the
+  programming-error throw carve-out.
 
 ## [1.7.0] - 2026-12-13
 
