@@ -19,6 +19,7 @@ namespace internal {
 namespace {
 
 constexpr double kTwoPi = 6.28318530717958647692;
+constexpr double kPi = 3.14159265358979323846;
 
 bool is_pow2(int n) { return n >= 2 && (n & (n - 1)) == 0; }
 
@@ -123,9 +124,180 @@ void complex_fft_inplace(double* re, double* im, int m, const std::vector<double
   }
 }
 
+// Bluestein chirp-z DFT magnitude for arbitrary n. The naive O(n^2) form in
+// dft_magnitude() below is the bottleneck for non-power-of-two windows:
+// whisper's 400-point frontend STFT runs ~35x slower than a comparable
+// power-of-two FFT. Bluestein recasts the DFT as a linear convolution and
+// evaluates it with complex FFTs of length L = next pow2 >= 2n-1, giving
+// O(n log n):
+//
+//   X[k] = sum_m x[m] e^{-2 pi i k m / n}
+//        = e^{-pi i k^2 / n} * sum_m [x[m] e^{-pi i m^2 / n}] * e^{+pi i (k-m)^2 / n}
+//
+// The inner sum is the convolution of a[m] = x[m]*chirp[m] with the even
+// kernel b[j] = e^{+pi i j^2 / n} (b[-j] = b[j]), read off at k. Zero-padding
+// both operands to L makes the circular convolution equal the linear one for
+// k in [0, n). Since |e^{-pi i k^2 / n}| = 1, the magnitude is just |conv[k]|
+// and the output chirp is not needed. The inverse transform is a forward FFT of
+// the conjugated spectrum scaled by 1/L.
+//
+// Tables (input chirp, kernel spectrum, FFT twiddles, bit-reversal, AVX2 stage
+// twiddles) are built once per n and cached thread-local. Frames are
+// independent and run in parallel, so each worker builds its own copy once —
+// the same pattern RealFft uses. Chirp angles are reduced mod 2n before the
+// transcendental so large m^2 stays in a precisely representable range.
+void bluestein_magnitude(const float* time, int n, float* mag_out) {
+  const int n_bins = n / 2 + 1;
+
+  int L = 1;
+  while (L < 2 * n - 1) {
+    L <<= 1;
+  }
+
+  static thread_local int tls_n = 0;
+  static thread_local int tls_L = 0;
+  static thread_local std::vector<double> tls_chirp_re, tls_chirp_im;  // e^{-pi i m^2/n}
+  static thread_local std::vector<double> tls_bhat_re, tls_bhat_im;    // FFT_L(padded kernel)
+  static thread_local std::vector<double> tls_tw_cos, tls_tw_sin;      // e^{+2 pi i j/L}, j < L/2
+  static thread_local std::vector<int> tls_bitrev;                     // L-point bit reversal
+  static thread_local std::vector<double> tls_stage_cos, tls_stage_sin;
+  static thread_local std::vector<int> tls_stage_off;
+  static thread_local std::vector<double> tls_a_re, tls_a_im;  // work buffers, length L
+  static thread_local std::vector<double> tls_c_re, tls_c_im;
+
+  if (tls_n != n) {
+    tls_n = n;
+    tls_L = L;
+
+    // Input chirp; angle reduced mod 2n keeps the argument small and accurate.
+    tls_chirp_re.assign(static_cast<std::size_t>(n), 0.0);
+    tls_chirp_im.assign(static_cast<std::size_t>(n), 0.0);
+    for (int m = 0; m < n; ++m) {
+      const long long sq = static_cast<long long>(m) * static_cast<long long>(m);
+      const int r = static_cast<int>(sq % (2 * n));
+      const double angle = -kPi * static_cast<double>(r) / static_cast<double>(n);
+      tls_chirp_re[static_cast<std::size_t>(m)] = std::cos(angle);
+      tls_chirp_im[static_cast<std::size_t>(m)] = std::sin(angle);
+    }
+
+    // FFT twiddles and bit-reversal for length L, matching the convention
+    // complex_fft_inplace expects (tw_* hold e^{+2 pi i j/L} for j < L/2).
+    const std::size_t half = static_cast<std::size_t>(L) / 2;
+    tls_tw_cos.assign(half, 0.0);
+    tls_tw_sin.assign(half, 0.0);
+    for (std::size_t j = 0; j < half; ++j) {
+      const double angle = kTwoPi * static_cast<double>(j) / static_cast<double>(L);
+      tls_tw_cos[j] = std::cos(angle);
+      tls_tw_sin[j] = std::sin(angle);
+    }
+
+    tls_bitrev.assign(static_cast<std::size_t>(L), 0);
+    {
+      int bits = 0;
+      for (int x = L; x > 1; x >>= 1) {
+        ++bits;
+      }
+      for (int i = 0; i < L; ++i) {
+        int r = 0;
+        for (int b = 0; b < bits; ++b) {
+          if (i & (1 << b)) {
+            r |= 1 << (bits - 1 - b);
+          }
+        }
+        tls_bitrev[static_cast<std::size_t>(i)] = r;
+      }
+    }
+
+    // Per-stage contiguous twiddles for the AVX2 path (stages len >= 8),
+    // mirroring RealFft::setup so the vector kernel stays bit-identical.
+    tls_stage_cos.clear();
+    tls_stage_sin.clear();
+    tls_stage_off.clear();
+    for (int len = 8; len <= L; len <<= 1) {
+      tls_stage_off.push_back(static_cast<int>(tls_stage_cos.size()));
+      const int step = len >> 1;
+      const int tw_stride = L / len;
+      for (int j = 0; j < step; ++j) {
+        const std::size_t t = static_cast<std::size_t>(j) * static_cast<std::size_t>(tw_stride);
+        tls_stage_cos.push_back(tls_tw_cos[t]);
+        tls_stage_sin.push_back(-tls_tw_sin[t]);
+      }
+    }
+
+    // Padded kernel b[j] = conj(chirp[j]) = e^{+pi i j^2/n} at [0, n), mirrored
+    // at [L-n+1, L) because b is even; zero elsewhere. Precompute B = FFT_L(b).
+    std::vector<double> b_re(static_cast<std::size_t>(L), 0.0);
+    std::vector<double> b_im(static_cast<std::size_t>(L), 0.0);
+    for (int m = 0; m < n; ++m) {
+      const std::size_t mm = static_cast<std::size_t>(m);
+      b_re[mm] = tls_chirp_re[mm];
+      b_im[mm] = -tls_chirp_im[mm];
+      if (m > 0) {
+        b_re[static_cast<std::size_t>(L - m)] = tls_chirp_re[mm];
+        b_im[static_cast<std::size_t>(L - m)] = -tls_chirp_im[mm];
+      }
+    }
+    complex_fft_inplace(b_re.data(), b_im.data(), L, tls_tw_cos, tls_tw_sin, tls_bitrev,
+                        &tls_stage_cos, &tls_stage_sin, &tls_stage_off);
+    tls_bhat_re.assign(b_re.begin(), b_re.end());
+    tls_bhat_im.assign(b_im.begin(), b_im.end());
+
+    tls_a_re.assign(static_cast<std::size_t>(L), 0.0);
+    tls_a_im.assign(static_cast<std::size_t>(L), 0.0);
+    tls_c_re.assign(static_cast<std::size_t>(L), 0.0);
+    tls_c_im.assign(static_cast<std::size_t>(L), 0.0);
+  }
+
+  // a[m] = x[m] * chirp[m], zero-padded to L.
+  for (int m = 0; m < n; ++m) {
+    const std::size_t mm = static_cast<std::size_t>(m);
+    const double x = static_cast<double>(time[m]);
+    tls_a_re[mm] = x * tls_chirp_re[mm];
+    tls_a_im[mm] = x * tls_chirp_im[mm];
+  }
+  for (int m = n; m < L; ++m) {
+    const std::size_t mm = static_cast<std::size_t>(m);
+    tls_a_re[mm] = 0.0;
+    tls_a_im[mm] = 0.0;
+  }
+
+  // A = FFT_L(a).
+  complex_fft_inplace(tls_a_re.data(), tls_a_im.data(), L, tls_tw_cos, tls_tw_sin, tls_bitrev,
+                      &tls_stage_cos, &tls_stage_sin, &tls_stage_off);
+
+  // C = A .* B, then c = IFFT_L(C). Because |c[k]| = |FFT_L(conj(C))[k]| / L,
+  // conjugate C and run one more forward FFT; the 1/L scale folds into the
+  // magnitude below.
+  for (int k = 0; k < L; ++k) {
+    const std::size_t kk = static_cast<std::size_t>(k);
+    const double ar = tls_a_re[kk], ai = tls_a_im[kk];
+    const double br = tls_bhat_re[kk], bi = tls_bhat_im[kk];
+    tls_c_re[kk] = ar * br - ai * bi;
+    tls_c_im[kk] = -(ai * br + ar * bi);
+  }
+  complex_fft_inplace(tls_c_re.data(), tls_c_im.data(), L, tls_tw_cos, tls_tw_sin, tls_bitrev,
+                      &tls_stage_cos, &tls_stage_sin, &tls_stage_off);
+
+  const double inv_L = 1.0 / static_cast<double>(L);
+  for (int k = 0; k < n_bins; ++k) {
+    const std::size_t kk = static_cast<std::size_t>(k);
+    const double re = tls_c_re[kk] * inv_L;
+    const double im = tls_c_im[kk] * inv_L;
+    mag_out[k] = static_cast<float>(std::sqrt(re * re + im * im));
+  }
+}
+
 }  // namespace
 
 void dft_magnitude(const float* time, int n, float* mag_out) {
+  // Bluestein chirp-z for large non-power-of-two sizes: the naive O(n^2) loop
+  // below is the bottleneck for windows like whisper's 400 points. Small
+  // non-power-of-two sizes keep the simpler path (FFT setup overhead can exceed
+  // the naive cost there, and the golden n_fft=100 case is pinned to it).
+  if (n >= 128 && !is_pow2(n)) {
+    bluestein_magnitude(time, n, mag_out);
+    return;
+  }
   const int n_bins = n / 2 + 1;
   // Twiddle table e^{-2*pi*i*j/n} for j in [0, n). The naive form recomputed a
   // cos/sin pair for every (k, t), i.e. O(n^2) transcendentals per frame; the
