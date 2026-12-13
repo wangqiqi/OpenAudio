@@ -2,11 +2,18 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.8.0] - 2026-12-13
 
-First Batch close-out (SPRINT-14) and second-batch P1 (SPRINT-15), both
-from the 2026-12 six-dimension review `docs/review-2026-12.md`; FB-1
-atomic persistence landed separately in 1.7.0's follow-ups.
+Unified release after the dev/main dual-session merge: the First Batch
+close-out (SPRINT-14) and second-batch P1 (SPRINT-15) from the 2026-12
+six-dimension review `docs/review-2026-12.md`, plus the six P2 items
+picked from the parallel dev session (FB-1 atomic persistence had landed
+separately in 1.7.0's follow-ups). Two new public APIs ship with this
+release: the core log hook (`oa::set_log_sink` / `oa::log_line`) and
+extension-dispatched annotation I/O (`oa::annotation::load_doc_any` /
+`save_doc_any`) — a SemVer minor bump, no breaking changes. Cut with the
+CMake `project(VERSION)` bump **ahead of** the tag: the v1.8.0 tarball is
+self-consistent, settling the IOU left by v1.7.0 (review item S-13).
 
 ### Added
 
@@ -92,6 +99,13 @@ atomic persistence landed separately in 1.7.0's follow-ups.
   output; README/`samples/README` cover PNG output, the gui samples, and
   the `--asr` hard-failure exit; `docs/api-conventions.md` documents the
   programming-error throw carve-out.
+
+### Changed
+
+- Release housekeeping: CMake `project(VERSION)` bumped to 1.8.0 before
+  the tag, so the v1.8.0 tarball reports 1.8.0 — the "self-consistency
+  resumes from the next tag" note attached to 1.7.0 is resolved, and the
+  release commit carries the bump atomically this time.
 
 ## [1.7.0] - 2026-12-13
 
