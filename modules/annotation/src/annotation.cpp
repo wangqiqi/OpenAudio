@@ -42,7 +42,9 @@ bool interval_overlaps(const Interval& iv, double a, double b) {
 
 namespace {
 
-/// Sorted-insert position for a new interval (keeps (start, end) order).
+/// Sorted-insert position for a new interval. Ties on (start, end) keep
+/// insertion order (upper_bound), so imported files preserve their own
+/// ordering among equal-time items.
 std::vector<Interval>::iterator sorted_insert_pos(std::vector<Interval>& v,
                                                   const Interval& iv) {
   auto cmp = [](const Interval& a, const Interval& b) {
@@ -51,7 +53,7 @@ std::vector<Interval>::iterator sorted_insert_pos(std::vector<Interval>& v,
     }
     return a.end < b.end;
   };
-  return std::lower_bound(v.begin(), v.end(), iv, cmp);
+  return std::upper_bound(v.begin(), v.end(), iv, cmp);
 }
 
 bool interval_malformed(const Interval& iv) {
