@@ -266,6 +266,18 @@ bool AnnotationEditor::handle_key(const Message& msg) {
     if (on_changed_) on_changed_();
     return true;
   }
+  if (msg.key == keys::kCtrlS) {
+    // Session save (S-4): the sample owns the path; the editor owns the
+    // dirty flag. A failed save stays reported until the next edit.
+    if (!on_save_) return false;
+    if (on_save_()) {
+      dirty_ = false;
+      save_failed_ = false;
+    } else {
+      save_failed_ = true;
+    }
+    return true;
+  }
   if (msg.key == keys::kCtrlZ) return undo();
   if (msg.key == keys::kCtrlY) return redo();
   if (msg.key == keys::kSpace) {
@@ -307,6 +319,8 @@ std::string AnnotationEditor::status_text() const {
   s += " | label ";
   s += active_label_.empty() ? std::string("-") : active_label_;
   if (playing_) s += " | play";
+  if (dirty_) s += " | unsaved changes";
+  if (save_failed_) s += " (save failed)";
   return s;
 }
 
@@ -317,6 +331,8 @@ void AnnotationEditor::push_undo(const EditRecord& rec) {
   redo_stack_.clear();
   if (undo_stack_.size() >= kMaxUndoDepth) undo_stack_.erase(undo_stack_.begin());
   undo_stack_.push_back(rec);
+  dirty_ = true;
+  save_failed_ = false;  // a fresh edit supersedes a stale save failure
 }
 
 std::size_t AnnotationEditor::find_index(const annotation::Document& doc,
@@ -384,6 +400,7 @@ bool AnnotationEditor::undo() {
   redo_stack_.push_back(rec);
   selected_index_ = kNoSelection;  // indices shift; drop the selection
   push_selection();
+  dirty_ = true;
   if (on_changed_) on_changed_();
   return true;
 }
@@ -396,6 +413,7 @@ bool AnnotationEditor::redo() {
   undo_stack_.push_back(rec);
   selected_index_ = kNoSelection;
   push_selection();
+  dirty_ = true;
   if (on_changed_) on_changed_();
   return true;
 }

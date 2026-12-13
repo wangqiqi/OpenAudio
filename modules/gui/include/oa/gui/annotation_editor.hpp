@@ -56,6 +56,7 @@ inline constexpr int kDelete = 127;  // ASCII DEL
 // convention). Window backends that see the Control mask emit these.
 inline constexpr int kCtrlY = 25;  // Ctrl+Y — redo
 inline constexpr int kCtrlZ = 26;  // Ctrl+Z — undo
+inline constexpr int kCtrlS = 19;  // Ctrl+S — session save
 }  // namespace keys
 
 class AnnotationEditor : public Container {
@@ -103,6 +104,14 @@ class AnnotationEditor : public Container {
 
   /// Fired on committed model edits (create / move / resize / delete).
   void set_on_changed(std::function<void()> cb) { on_changed_ = std::move(cb); }
+
+  /// Session-save hook (S-4): invoked on Ctrl+S. Returns true when the
+  /// document reached disk; only then is the dirty flag cleared. Without
+  /// a hook Ctrl+S is a no-op.
+  void set_on_save(std::function<bool()> cb) { on_save_ = std::move(cb); }
+  /// True when the document changed since the last successful save (or
+  /// since creation, if never saved). The status line reports it.
+  bool dirty() const { return dirty_; }
 
   /// Undo/redo the committed-edit stacks (Ctrl+Z / Ctrl+Y). Each call
   /// applies the inverse of the top record and moves it to the other
@@ -152,6 +161,11 @@ class AnnotationEditor : public Container {
   double cursor_sec_ = -1.0;  // hidden until set
   int wave_bottom_ = 0;       // surface y of the wave strip bottom
   std::function<void()> on_changed_;
+  std::function<bool()> on_save_;
+  /// Dirty tracking for session save (S-4): set by any committed edit or
+  /// undo/redo apply, cleared only by a successful on_save_ invocation.
+  bool dirty_ = false;
+  bool save_failed_ = false;  // sticky until the next edit or a successful save
   /// Undo/redo command stacks (capped; oldest dropped on overflow).
   static constexpr std::size_t kMaxUndoDepth = 256;
   std::vector<EditRecord> undo_stack_;

@@ -736,6 +736,46 @@ int main() {
     CHECK(!ed->can_undo());
   }
 
+  // --- session save: dirty flag + Ctrl+S hook (S-4) ---
+  {
+    auto docp = std::make_unique<Document>();
+    *docp = make_doc();
+    auto ed = std::make_unique<AnnotationEditor>(docp.get());
+    ed->set_bounds(Rect{0, 0, kW, kH});
+
+    // Hook-less editor: Ctrl+S is a no-op and nothing claims dirty.
+    CHECK(!ed->dirty());
+    CHECK(!ed->handle_message(key(keys::kCtrlS)));
+    CHECK(!ed->dirty());
+
+    int saves = 0;
+    bool save_ok = true;
+    ed->set_on_save([&saves, &save_ok] { ++saves; return save_ok; });
+
+    // A committed create dirties; Ctrl+S invokes the hook and clears it.
+    CHECK(ed->handle_message(mouse(MessageType::MouseDown, 300, 170)));
+    ed->handle_message(mouse(MessageType::MouseMove, 349, 170));
+    CHECK(ed->handle_message(mouse(MessageType::MouseUp, 349, 170)));
+    CHECK(ed->dirty());
+    CHECK(ed->handle_message(key(keys::kCtrlS)));
+    CHECK(saves == 1);
+    CHECK(!ed->dirty());
+
+    // Undo dirties again (the document differs from the last save).
+    CHECK(ed->handle_message(key(keys::kCtrlZ)));
+    CHECK(ed->dirty());
+
+    // A failed save keeps the document dirty; a successful retry clears it.
+    save_ok = false;
+    CHECK(ed->handle_message(key(keys::kCtrlS)));
+    CHECK(saves == 2);
+    CHECK(ed->dirty());
+    save_ok = true;
+    CHECK(ed->handle_message(key(keys::kCtrlS)));
+    CHECK(saves == 3);
+    CHECK(!ed->dirty());
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;

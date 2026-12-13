@@ -28,9 +28,11 @@
 //
 // --window runs the same editor interactively through the X11 window backend
 // (oa::gui::run_x11): real mouse drags and keyboard, no injection. The window
-// closes via the window manager (WM_DELETE); --save/--export then persist
-// whatever the session produced. Without a display it reports the backend
-// error and exits non-zero (the CLI pipeline itself stays headless-safe).
+// closes via the window manager (WM_DELETE); Ctrl+S saves mid-session to
+// --save (or <wav stem>.json when no --save was given), and --save/--export
+// persist whatever the session produced on close. Without a display it
+// reports the backend error and exits non-zero (the CLI pipeline itself
+// stays headless-safe).
 //
 // Usage:
 //   annotator [wav] [options]
@@ -512,23 +514,42 @@ int run_demo(Document& doc, const oa::AudioBuffer& wav,
 /// keyboard drive the same widgets the --demo script injects into. run_x11
 /// owns the event loop and returns when the window closes (WM_DELETE) — the
 /// document keeps whatever edits the session made, so --save/--export below
-/// persist them. No display → the backend's NotImplemented propagates as a
-/// non-zero exit (the headless CLI path stays the default).
-int run_window(Document& doc, const oa::AudioBuffer& wav) {
+/// persist them. Ctrl+S saves mid-session to `save_path` (or, when the user
+/// forgot --save, to <wav stem>.json) so a session is never throwaway work.
+/// No display → the backend's NotImplemented propagates as a non-zero exit
+/// (the headless CLI path stays the default).
+int run_window(Document& doc, const oa::AudioBuffer& wav,
+               const std::string& wav_path, const std::string& save_path) {
   if (!(doc.audio().duration_sec > 0.0)) {
     std::cerr << "  --window: document has no positive duration — cannot lay lanes\n";
     return 1;
   }
   ensure_tier(doc, kSpeakerTier, TierKind::Speaker, {"spk1", "spk2"});
 
+  // Ctrl+S target: the explicit --save path, else a derived default next to
+  // the wav (JSON v2 — the source-of-truth format) so a forgotten --save
+  // cannot cost the session (review-2026-12.md S-4).
+  const std::string session_target =
+      save_path.empty() ? stem_name(wav_path) + ".json" : save_path;
+
   constexpr int kWidth = 960;
   constexpr int kHeight = 600;
   auto editor = std::make_unique<gui::AnnotationEditor>(&doc);
   editor->set_waveform(&wav);
+  editor->set_on_save([&doc, session_target]() -> bool {
+    const oa::Status st = save_doc_any(session_target, doc);
+    if (!st.ok()) {
+      std::cerr << "  [window] save failed: " << st.message() << "\n";
+      return false;
+    }
+    std::cout << "  [window] saved to " << session_target << "\n";
+    return true;
+  });
   gui::App app(std::move(editor));
 
   std::cout << "  [window] interactive session (" << kWidth << "x" << kHeight << "): "
             << "drag lanes to create/move/resize, Tab/1-9/Del/Space keys, "
+            << "Ctrl+S saves to '" << session_target << "', "
             << "close the window to finish\n";
   // Space only flips the editor's playing flag; the playhead advances because
   // Timer messages drive the repaint, and run_x11 posts Timer only from this
@@ -550,6 +571,11 @@ int run_window(Document& doc, const oa::AudioBuffer& wav) {
   auto* ed = static_cast<gui::AnnotationEditor*>(app.root());
   std::cout << "  [window] session ended — active tier '" << ed->active_tier_name()
             << "', cursor " << ed->cursor_sec() << " s\n";
+  if (ed->dirty()) {
+    std::cerr << "  [window] WARNING: unsaved changes — nothing was written; "
+              << "press Ctrl+S in-session or rerun with --save '"
+              << session_target << "'\n";
+  }
   for (const auto& t : doc.tiers()) {
     std::cout << "    tier '" << t.name << "': " << t.intervals.size() << " interval(s)\n";
   }
@@ -670,7 +696,7 @@ int main(int argc, char** argv) {
 
   // ---- editor session ----------------------------------------------------------
   if (demo && run_demo(doc, wav, out_path) != 0) return 1;
-  if (window && run_window(doc, wav) != 0) return 1;
+  if (window && run_window(doc, wav, wav_path, save_path) != 0) return 1;
 
   // ---- save / export -----------------------------------------------------------
   int rc = 0;
