@@ -12,7 +12,9 @@
 
 ## Configure
 
-Use a **single** out-of-tree directory named `build/` (do not create `build_v*` trees).
+Keep the default tree in `build/`. Auxiliary trees for special configurations
+are fine (`build-ort/` for ONNX Runtime, etc.) as long as they stay gitignored
+(`build-*/` is covered) — just don't scatter version-suffixed `build_v*` copies.
 
 If `CMAKE_BUILD_TYPE` is not given it defaults to `Release` (and GCC/Clang builds
 get `-Wall -Wextra`); pass `-DCMAKE_BUILD_TYPE=Debug` explicitly for a debug build.
@@ -34,7 +36,7 @@ cmake -S . -B build \
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `OPENAUDIO_BUILD_LIST` | `core,dsp,audiocodecs,features` | Comma-separated modules (deps auto-pulled) |
+| `OPENAUDIO_BUILD_LIST` | `core,annotation,dsp,audiocodecs,features,analysis,capi,gui` | Comma-separated modules (deps auto-pulled) |
 | `BUILD_oa_<module>` | from list | Per-module on/off |
 | `BUILD_OA_TESTS` | `ON` | Module unit tests + `tests/` integration |
 | `BUILD_OA_SAMPLES` | `ON` | Build `samples/<module>/` |
@@ -44,9 +46,9 @@ cmake -S . -B build \
 | `BUILD_OA_BENCH` | `OFF` | Build `bench/oa_bench_dsp` performance harness |
 | `WITH_OPENCV` | `OFF` | Build `opencv_bridge` (`Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat`) |
 | `WITH_ONNXRUNTIME` | `OFF` | Build the `dnn` ONNX Runtime backend; set `ONNXRUNTIME_ROOT` to an extracted ORT release (`include/` + `lib/`) |
+| `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
 
 On Linux, building `highgui` needs the X11 development headers (`libx11-dev`) for the `imshow` backend; the library still loads `libX11.so.6` with `dlopen` at runtime.
-| `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
 
 ## Install
 
