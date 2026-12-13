@@ -111,6 +111,13 @@ class PlayerRoot : public gui::Container {
 
   void set_time_provider(std::function<int64_t()> fn) { clock_ = std::move(fn); }
 
+  // The root paints its own background every frame: paint_tree() never
+  // clears the surface, so without this a moving cursor or slider handle
+  // would leave ghost lines from previous frames on the persistent buffer.
+  void paint(gui::Surface& s) override {
+    s.fill_rect(bounds_, gui::colors::white);
+  }
+
   bool is_playing() const { return playing_.load(); }
   /// Wall-clock playhead estimate: the anchor is re-set at every
   /// play/seek, so no accumulation across segments is needed.
