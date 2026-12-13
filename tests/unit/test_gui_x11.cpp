@@ -1,10 +1,15 @@
-// Unit tests for the oa::gui X11 window backend (SPRINT-11 TASK-001
-// skeleton). Headless-safe by design: the live-window test only runs when
-// a display is available (the audioio device soft-skip pattern); CI
-// without DISPLAY exercises the NotImplemented path instead.
-// Style mirrors the other tests: hand-rolled CHECK, no framework.
+// Unit tests for the oa::gui X11 window backend (SPRINT-11). Headless-safe
+// by design: the live-window test only runs when a display is available (the
+// audioio device soft-skip pattern); CI without DISPLAY exercises the
+// NotImplemented path instead. The keysym/button mappings are pure integer
+// functions (private header, no X11), so they test everywhere — including
+// the stub build. Style mirrors the other tests: hand-rolled CHECK, no
+// framework.
 
+#include <oa/gui/annotation_editor.hpp>
 #include <oa/gui/x11.hpp>
+
+#include "../../modules/gui/src/x11_keysym_map.hpp"
 
 #include <iostream>
 #include <memory>
@@ -21,6 +26,8 @@ static int g_failures = 0;
   } while (0)
 
 namespace colors = oa::gui::colors;
+namespace km = oa::gui::x11_detail;
+namespace keys = oa::gui::keys;
 
 namespace {
 
@@ -42,6 +49,38 @@ std::unique_ptr<oa::gui::App> make_app() {
 }  // namespace
 
 int main() {
+  // Pure mappings first (TASK-002): no display needed, runs on every host.
+  {
+    // Control keys must land exactly on the editor's ASCII key contract.
+    CHECK(km::keysym_to_ascii(km::kXKBackSpace) == keys::kBackspace);
+    CHECK(km::keysym_to_ascii(km::kXKTab) == keys::kTab);
+    CHECK(km::keysym_to_ascii(km::kXKReturn) == keys::kEnter);
+    CHECK(km::keysym_to_ascii(km::kXKKPEnter) == keys::kEnter);
+    CHECK(km::keysym_to_ascii(km::kXKEscape) == keys::kEscape);
+    CHECK(km::keysym_to_ascii(km::kXKDelete) == keys::kDelete);
+    // Latin-1 printables map straight through (space, digits, letters, punct).
+    CHECK(km::keysym_to_ascii(0x20ul) == keys::kSpace);
+    for (char c = '0'; c <= '9'; ++c) {
+      CHECK(km::keysym_to_ascii(static_cast<unsigned long>(c)) == static_cast<int>(c));
+    }
+    CHECK(km::keysym_to_ascii('a') == 97);
+    CHECK(km::keysym_to_ascii('A') == 65);
+    CHECK(km::keysym_to_ascii('!') == 33);
+    CHECK(km::keysym_to_ascii('~') == 126);
+    // Unmapped: function keys, NoSymbol, nonsense → 0 (the pump drops these).
+    CHECK(km::keysym_to_ascii(0) == 0);
+    CHECK(km::keysym_to_ascii(0xffbeul) == 0);  // F1
+    CHECK(km::keysym_to_ascii(0xffe3ul) == 0);  // Shift_L modifier
+    CHECK(km::keysym_to_ascii(0xdeadbeeful) == 0);
+    // Button numbers: X 1/2/3 → gui 0/1/2; wheel drops.
+    CHECK(km::x11_button_to_gui(1) == 0);
+    CHECK(km::x11_button_to_gui(2) == 1);
+    CHECK(km::x11_button_to_gui(3) == 2);
+    CHECK(km::x11_button_to_gui(4) == -1);
+    CHECK(km::x11_button_to_gui(5) == -1);
+    std::cout << "  keysym/button mapping OK\n";
+  }
+
   // Size validation comes before any display access.
   {
     auto app = make_app();

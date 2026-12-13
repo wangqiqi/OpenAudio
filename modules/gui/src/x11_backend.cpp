@@ -1,10 +1,12 @@
 #include "oa/gui/x11.hpp"
 
 #include "oa/gui/surface.hpp"
+#include "x11_keysym_map.hpp"  // private pure mappings (no X11 headers)
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -53,6 +55,10 @@ struct X11Lib {
   int (*put_pixel)(XImage*, int, int, unsigned long) = nullptr;
   int (*pending)(Display*) = nullptr;
   int (*next_event)(Display*, XEvent*) = nullptr;
+  unsigned long (*lookup_keysym)(XKeyEvent*, int) = nullptr;
+  int (*set_input_focus)(Display*, Window, int, unsigned long) = nullptr;
+  int (*set_error_handler)(Display*, int (*)(Display*, XErrorEvent*)) = nullptr;
+  void (*get_error_text)(Display*, int, char*, int) = nullptr;
   Atom (*intern_atom)(Display*, const char*, Bool) = nullptr;
   // XSetWMProtocols returns X11's `Status` (an int), not oa::Status — the
   // name collides inside namespace oa, so spell the type out.
@@ -91,20 +97,26 @@ bool load_x11(X11Lib* lib) {
   OA_LOAD(put_pixel, "XPutPixel");
   OA_LOAD(pending, "XPending");
   OA_LOAD(next_event, "XNextEvent");
+  OA_LOAD(lookup_keysym, "XLookupKeysym");
+  OA_LOAD(set_input_focus, "XSetInputFocus");
+  OA_LOAD(set_error_handler, "XSetErrorHandler");
+  OA_LOAD(get_error_text, "XGetErrorText");
   OA_LOAD(intern_atom, "XInternAtom");
   OA_LOAD(set_wm_protocols, "XSetWMProtocols");
 #undef OA_LOAD
   return ok;
 }
 
-// Event mask the window listens for. TASK-001 covers painting (Expose) and
-// geometry (StructureNotify); the input masks land with the event pump.
-constexpr long kInputMask = ExposureMask | StructureNotifyMask;
+// Event mask the window listens for: painting (Expose), geometry
+// (StructureNotify → resize), and the input pump (buttons, motion, keys).
+constexpr long kInputMask = ExposureMask | StructureNotifyMask | ButtonPressMask |
+                             ButtonReleaseMask | PointerMotionMask | KeyPressMask;
 
 struct WindowState {
   Window win = 0;
   int width = 0;
   int height = 0;
+  bool want_focus = false;  // set on map; consumed by the first Expose
   std::vector<std::uint8_t> rgba;  // last frame, for Expose redraws
 };
 
@@ -129,6 +141,24 @@ X11State& state() {
   return *s;
 }
 
+// X error handler: print and continue. The libX11 on this platform's
+// default handler *terminates the process* when an error is read (observed
+// on Xvfb: any BadMatch kills the client) — unacceptable for a GUI runtime
+// that must survive transient X errors (focus races, resize flicker).
+// Runs on the thread making X calls, which already holds X11State::mu —
+// hence no locking here; state() itself does not lock.
+int x11_error_handler(Display* dpy, XErrorEvent* ev) {
+  char text[128] = {0};
+  X11State& s = state();
+  if (s.lib.get_error_text != nullptr) {
+    s.lib.get_error_text(dpy, ev->error_code, text, sizeof(text) - 1);
+  }
+  std::fprintf(stderr, "gui::x11: X error %d (%s) request %u serial %lu — continuing\n",
+               static_cast<int>(ev->error_code), text, static_cast<unsigned>(ev->request_code),
+               static_cast<unsigned long>(ev->serial));
+  return 0;
+}
+
 bool ensure_display(X11State& s) {
   if (s.dpy != nullptr) {
     return true;
@@ -143,6 +173,7 @@ bool ensure_display(X11State& s) {
   if (s.dpy == nullptr) {
     return false;
   }
+  s.lib.set_error_handler(s.dpy, x11_error_handler);
   s.screen = s.lib.default_screen(s.dpy);
   s.root = s.lib.root_window(s.dpy, s.screen);
   s.gc = s.lib.default_gc(s.dpy, s.screen);
@@ -299,6 +330,12 @@ Status run_x11(App& app, const std::string& title, int width, int height) {
     s.lib.set_wm_protocols(s.dpy, w.win, &protocol, 1);
   }
   s.lib.map_window(s.dpy, w.win);
+  // Keyboard focus is taken on the first Expose, not here: mapping is
+  // asynchronous, so the window is not yet viewable at this point (an
+  // immediate XSetInputFocus fails BadMatch). With a window manager present
+  // it would set focus on map anyway; on a bare Xvfb this is the only way
+  // KeyPress events reach the window at all.
+  w.want_focus = true;
   w.width = width;
   w.height = height;
 
@@ -312,6 +349,10 @@ Status run_x11(App& app, const std::string& title, int width, int height) {
       s.lib.next_event(s.dpy, &event);
       if (event.type == Expose) {
         expose = true;
+        if (w.want_focus && s.lib.set_input_focus != nullptr) {
+          s.lib.set_input_focus(s.dpy, w.win, 2 /* RevertToParent */, 0 /* CurrentTime */);
+          w.want_focus = false;
+        }
       } else if (event.type == ConfigureNotify) {
         const int cw = event.xconfigure.width;
         const int ch = event.xconfigure.height;
@@ -323,8 +364,32 @@ Status run_x11(App& app, const std::string& title, int width, int height) {
         if (static_cast<Atom>(event.xclient.data.l[0]) == s.wm_delete) {
           app.request_quit();
         }
+      } else if (event.type == ButtonPress || event.type == ButtonRelease) {
+        const int b = x11_detail::x11_button_to_gui(static_cast<int>(event.xbutton.button));
+        if (b >= 0) {  // wheel buttons (4/5) drop: no scroll consumer yet
+          Message m;
+          m.type = event.type == ButtonPress ? MessageType::MouseDown : MessageType::MouseUp;
+          m.pos = Point{event.xbutton.x, event.xbutton.y};
+          m.button = b;
+          app.queue().post(m);
+        }
+      } else if (event.type == MotionNotify) {
+        Message m;
+        m.type = MessageType::MouseMove;
+        m.pos = Point{event.xmotion.x, event.xmotion.y};
+        app.queue().post(m);
+      } else if (event.type == KeyPress) {
+        const unsigned long keysym = s.lib.lookup_keysym(&event.xkey, 0);
+        const int ascii = x11_detail::keysym_to_ascii(keysym);
+        if (ascii != 0) {
+          Message m;
+          m.type = MessageType::KeyDown;
+          m.key = ascii;
+          app.queue().post(m);
+        }
       }
-      // Key/pointer events arrive with the TASK-002 input pump.
+      // Anything else (focus changes, etc.) is ignored: the app repaints
+      // every step regardless.
     }
 
     // One dispatch round + one repaint. step() always repaints, so the
