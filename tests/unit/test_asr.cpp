@@ -126,6 +126,41 @@ int main() {
     CHECK(r_keyword);
   }
 
+  // ── KV-cache decoder: opt-in, byte-identical to the default path ──────────
+  // The with-past decoder feeds one token at a time, reusing cached attention
+  // key/values. It must produce the exact same transcript as the default
+  // full-prefix decode (verified against a numpy + ORT reference during the
+  // SPRINT-08 spike).
+  {
+    oa::asr::Options kv_options = options;
+    kv_options.kv_cache = true;
+    auto recognizer = oa::asr::Recognizer::create(kv_options);
+    if (!recognizer.ok()) {
+      std::cerr << "test_asr: KV-cache Recognizer::create failed: "
+                << recognizer.status().message() << std::endl;
+      return 1;
+    }
+
+    auto kv = recognizer.value().transcribe(audio);
+    if (!kv.ok()) {
+      std::cerr << "test_asr: KV-cache Recognizer::transcribe failed" << std::endl;
+      return 1;
+    }
+
+    std::cout << "test_asr: kv-cache transcript: " << kv.value().text << std::endl;
+
+    // The KV-cache path must be byte-identical to the default transcript.
+    CHECK(kv.value().text == transcript.text);
+
+    std::string kv_lower = kv.value().text;
+    std::transform(kv_lower.begin(), kv_lower.end(), kv_lower.begin(), ::tolower);
+    bool kv_keyword = kv_lower.find("sample") != std::string::npos ||
+                      kv_lower.find("voice") != std::string::npos ||
+                      kv_lower.find("recording") != std::string::npos ||
+                      kv_lower.find("testing") != std::string::npos;
+    CHECK(kv_keyword);
+  }
+
   // ── Error paths: empty recognizer and missing model_path ─────────────────
   // Pin the documented contract: a default-constructed recognizer has no model
   // loaded and returns an error on transcribe; create() rejects an empty path.
