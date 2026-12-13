@@ -124,7 +124,10 @@ annotator [wav] [--vad] [--asr] [--model dir]
   (route A awaits an offline cross-attention re-export prototype, deferred by
   decision). Without an asr-enabled build (or a model bundle) `--asr`
   soft-skips with a note — same guard pattern as the `player` sample's
-  `audioio`.
+  `audioio`. An asr build that *fails at runtime* (model load or
+  inference error) is not soft: `annotator` reports the message and
+  exits with rc=1 — prefill was explicitly requested and silently
+  continuing without it would mislead the correction pass.
 - `--window` — open the interactive annotation editor in the X11 window
   backend (SPRINT-11). No display → the backend's `NotImplemented`
   propagates as a non-zero exit (the headless `--demo` path stays the

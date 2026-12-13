@@ -67,6 +67,10 @@ doc carries the decision addendum.
 
 ### Changed
 
+- Release housekeeping: CMake `project(VERSION)` bumped to 1.7.0 (the
+  1.7.0 tag tarball itself predates this bump — a known inconsistency,
+  self-consistency resumes with the next tag; `packaging/` templates
+  carry the corrected anchors).
 - Annotator `--asr` prefill now snaps internal word boundaries to energy
   valleys (0.15 s radius, order-preserving) instead of pure character-count
   spreading; word order, count, and first/last boundaries are unchanged

@@ -8,7 +8,7 @@
 namespace oa {
 namespace highgui {
 
-/// Blocking/non-blocking playback via audioio (stub until audioio is implemented).
+/// Blocking/non-blocking playback via audioio (headless devices soft-skip).
 Status play(const AudioBuffer& buffer, bool block = true);
 
 Image renderWaveform(const AudioBuffer& buffer, Size size);
