@@ -106,6 +106,13 @@ bool load_x11(X11Lib* lib) {
   OA_LOAD(set_error_handler, "XSetErrorHandler");
   OA_LOAD(get_error_text, "XGetErrorText");
 #undef OA_LOAD
+  if (!ok) {
+    // Partial load: drop the handle so a retry (DISPLAY may come back, a
+    // broken libX11 may be fixed) starts clean instead of leaking one
+    // dlopen reference per attempt (review-2026-12 S-7).
+    dlclose(lib->handle);
+    lib->handle = nullptr;
+  }
   return ok;
 }
 
