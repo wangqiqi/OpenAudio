@@ -23,6 +23,25 @@ All notable changes to OpenAudio are documented in this file.
   default full-prefix decode (pinned by the test). Default `false` keeps the
   one-shot path's behaviour and latency unchanged, so the extra decoder load is
   only paid when the caller opts in.
+- **gui**: new `oa::gui` module — a message-driven widget foundation with zero
+  third-party dependencies (SPRINT-09). It absorbs GuiLite's *design ideas*
+  (posted-message event loop, widget tree with virtual paint/hit-test, surface
+  abstraction decoupling painting from window systems) as an in-tree
+  implementation under OpenAudio conventions; no GuiLite code is used — see
+  `docs/gui.md` for the credit note. Ships: headless `RasterSurface` (RGBA,
+  pixel-assertable) behind a `Surface` abstraction, `Message`/`MessageQueue`,
+  `Widget`/`Container` (absolute coordinates, clip stack, capture-first mouse
+  routing), a built-in 5×7 font with `Label`/`Button`/`Slider`/`StackContainer`,
+  `WaveformView` (per-column peak envelope + playhead cursor),
+  `AnnotationLayer` (click-to-add / near-click-to-remove markers) with v1
+  line-format persistence (`save_annotations` / `load_annotations`), and the
+  `App` runtime (deterministic `step()` = one dispatch round + one repaint;
+  `run()` drains). New `player` sample (`samples/player/audio_player.cpp`,
+  group `gui`): WAV → waveform + annotations + transport, wired to
+  `audioio::AudioPlayer` on a best-effort basis (wall-clock playhead estimate,
+  chunk-boundary pause/seek; the device is soft-skipped when unavailable, and
+  `audioio` is an optional link — the sample builds without it). The default
+  `OPENAUDIO_BUILD_LIST` now includes `gui`.
 
 ### Performance
 

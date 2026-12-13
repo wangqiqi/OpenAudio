@@ -2,14 +2,18 @@
 // queue, widget tree hit-testing, message dispatch, clipped painting, the
 // TASK-002 widgets (built-in font, Label, Button, Slider, StackContainer),
 // TASK-003: WaveformView peak-envelope rendering + cursor,
-// AnnotationLayer markers and click-to-add/near-remove, and TASK-004:
-// the App runtime (message pump, deterministic repaint, quit semantics).
+// AnnotationLayer markers and click-to-add/near-remove, TASK-004:
+// the App runtime (message pump, deterministic repaint, quit semantics),
+// and TASK-005: annotation persistence (oa-gui-annotations v1).
 // Style mirrors the other tests: hand-rolled CHECK, no framework.
 
 #include <oa/gui/gui.hpp>
 
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <vector>
 
 static int g_failures = 0;
@@ -808,6 +812,106 @@ int main() {
       CHECK(app.run(s) == false);
       CHECK(clicks == 1);
     }
+  }
+
+  // --- TASK-005: annotation persistence (oa-gui-annotations v1) ---
+  {
+    using oa::gui::load_annotations;
+    using oa::gui::save_annotations;
+    const std::string path = "test_gui_annotations.tmp";  // ctest cwd
+
+    // Round-trip: empty text, plain text, non-ASCII (bytes pass through).
+    AnnotationLayer l1(nullptr);
+    l1.add(Annotation{0, ""});
+    l1.add(Annotation{42459, "hello world"});
+    l1.add(Annotation{99999, "标注 ✓"});
+    CHECK(save_annotations(path, l1).ok());
+    AnnotationLayer l2(nullptr);
+    CHECK(l2.size() == 0);
+    CHECK(load_annotations(path, l2).ok());
+    CHECK(l2.size() == 3);
+    CHECK(l2.at(0).frame == 0 && l2.at(0).text.empty());
+    CHECK(l2.at(1).frame == 42459 && l2.at(1).text == "hello world");
+    CHECK(l2.at(2).frame == 99999 && l2.at(2).text == "标注 ✓");
+
+    // load() replaces the model and re-sorts (hand-edited files allowed).
+    AnnotationLayer l3(nullptr);
+    l3.add(Annotation{5, "old"});
+    CHECK(load_annotations(path, l3).ok());
+    CHECK(l3.size() == 3 && l3.at(0).frame == 0 && l3.at(2).frame == 99999);
+    {
+      std::ofstream f(path);
+      f << "# oa-gui-annotations v1\n100 c\n10 a\n";
+    }
+    AnnotationLayer l4(nullptr);
+    CHECK(load_annotations(path, l4).ok());
+    CHECK(l4.size() == 2 && l4.at(0).frame == 10 && l4.at(1).frame == 100);
+
+    // Comments + blank lines ignored; CRLF tolerated.
+    {
+      std::ofstream f(path, std::ios::binary);
+      f << "# oa-gui-annotations v1\r\n# a comment\r\n\r\n7 x\r\n";
+    }
+    AnnotationLayer l5(nullptr);
+    CHECK(load_annotations(path, l5).ok());
+    CHECK(l5.size() == 1 && l5.at(0).frame == 7 && l5.at(0).text == "x");
+
+    // A text starting with a space survives (exactly one separator eaten).
+    {
+      std::ofstream f(path);
+      f << "# oa-gui-annotations v1\n3  indented\n";
+    }
+    AnnotationLayer l6(nullptr);
+    CHECK(load_annotations(path, l6).ok());
+    CHECK(l6.at(0).text == " indented");
+
+    // CR/LF inside text are sanitized to spaces on save.
+    AnnotationLayer l7(nullptr);
+    l7.add(Annotation{1, "a\nb\r\nc"});
+    CHECK(save_annotations(path, l7).ok());
+    AnnotationLayer l8(nullptr);
+    CHECK(load_annotations(path, l8).ok());
+    CHECK(l8.size() == 1 && l8.at(0).text == "a b  c");  // \n, \r, \n → 3 spaces total
+
+    // Error paths — all leave the model untouched, none throw.
+    AnnotationLayer lx(nullptr);
+    lx.add(Annotation{77, "keep me"});
+    {
+      std::ofstream f(path);
+      f << "not an annotation file\n";
+    }
+    CHECK(!load_annotations(path, lx).ok());
+    {
+      std::ofstream f(path);
+      f << "# oa-gui-annotations v2\n1 x\n";
+    }
+    CHECK(!load_annotations(path, lx).ok());
+    {
+      std::ofstream f(path);
+      f << "# oa-gui-annotations v1\nabc x\n";
+    }
+    CHECK(!load_annotations(path, lx).ok());
+    {
+      std::ofstream f(path);  // frame out of int range
+      f << "# oa-gui-annotations v1\n99999999999999 x\n";
+    }
+    CHECK(!load_annotations(path, lx).ok());
+    CHECK(!load_annotations(path + ".missing", lx).ok());
+    CHECK(!save_annotations("/nonexistent-dir/x.txt", l1).ok());
+    CHECK(lx.size() == 1 && lx.at(0).frame == 77);  // model survived
+
+    // Empty file and empty model.
+    {
+      std::ofstream f(path);
+    }
+    CHECK(!load_annotations(path, lx).ok());
+    AnnotationLayer l9(nullptr);
+    CHECK(save_annotations(path, l9).ok());
+    AnnotationLayer l10(nullptr);
+    CHECK(load_annotations(path, l10).ok());
+    CHECK(l10.size() == 0);
+
+    std::remove(path.c_str());
   }
 
   if (g_failures) {

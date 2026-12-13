@@ -20,12 +20,15 @@
 // the UI, playhead and annotations keep working, so the demo always runs.
 //
 // Usage:
-//   player [wav] [--demo] [--out frame.ppm]
+//   player [wav] [--demo] [--out frame.ppm] [--save ann.txt] [--load ann.txt]
 //   player [wav]            interactive: stdin commands (see banner)
 //     p=play u=pause s=stop k <sec>=seek a <sec>=annotate r=remove-last
-//     t=tick q=quit
+//     t=tick w=save-annotations l=load-annotations q=quit
 //   --demo        scripted, deterministic run with a fake clock (CI-friendly)
 //   --out <path>  also write the final frame as a PPM image
+//   --save <path>  write annotations on exit (interactive w/l default to
+//                  <wav>.ann.txt when no path is given)
+//   --load <path>  read annotations before the first frame
 
 #include <oa/audiocodecs/io.hpp>
 #include <oa/gui/gui.hpp>
@@ -299,12 +302,18 @@ int main(int argc, char** argv) {
   std::string wav_path = std::string(OA_TESTDATA_DIR) + "/speech/sample-speech-short.wav";
   bool demo = false;
   std::string out_path;
+  std::string save_path;
+  std::string load_path;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--demo") {
       demo = true;
     } else if (a == "--out" && i + 1 < argc) {
       out_path = argv[++i];
+    } else if (a == "--save" && i + 1 < argc) {
+      save_path = argv[++i];
+    } else if (a == "--load" && i + 1 < argc) {
+      load_path = argv[++i];
     } else {
       wav_path = a;
     }
@@ -377,6 +386,18 @@ int main(int argc, char** argv) {
   stop_btn->set_on_click([&] { post_action(kActStop); });
   seek->set_on_change([&](int v) { post_action(kActSeek, v); });
 
+  // ---- optional initial annotation load ----
+  if (!load_path.empty()) {
+    const auto lst = load_annotations(load_path, *layer);
+    if (!lst.ok()) {
+      std::cerr << "player: " << lst.message() << "\n";
+      return 1;
+    }
+    std::cout << "  loaded " << layer->size() << " annotations from " << load_path << "\n";
+  }
+  // Interactive w/l fall back to a sidecar next to the wav.
+  const std::string ann_path = save_path.empty() ? (wav_path + ".ann.txt") : save_path;
+
 #ifdef OA_SAMPLE_HAVE_AUDIOIO
   std::unique_ptr<DeviceFeed> feed;
   if (device_ok) {
@@ -440,7 +461,8 @@ int main(int argc, char** argv) {
   } else {
     // ---- interactive: one stdin command per line ----
     std::cout << "  commands: p=play u=pause s=stop k <sec>=seek"
-                 " a <sec>=annotate r=remove-last t=tick q=quit\n";
+                 " a <sec>=annotate r=remove-last t=tick"
+                 " w=save l=load q=quit\n";
     std::string line;
     while (std::getline(std::cin, line)) {
       if (line.empty()) continue;
@@ -471,6 +493,26 @@ int main(int argc, char** argv) {
         case 't':
           app.queue().post(Message{MessageType::Timer});
           break;
+        case 'w': {
+          const auto sst = save_annotations(ann_path, *layer);
+          std::cout << (sst.ok()
+                            ? "  saved " + std::to_string(layer->size()) +
+                                  " annotations to " + ann_path
+                            : std::string("  save failed: ") + sst.message())
+                    << "\n";
+          break;
+        }
+        case 'l': {
+          const auto lst = load_annotations(ann_path, *layer);
+          if (lst.ok()) {
+            std::cout << "  loaded " << layer->size() << " annotations from "
+                      << ann_path << "\n";
+          } else {
+            std::cout << "  " << lst.message()
+                      << " (keeping current annotations)\n";
+          }
+          break;
+        }
         default:
           std::cout << "  ? unknown command '" << cmd << "'\n";
           continue;
@@ -488,6 +530,20 @@ int main(int argc, char** argv) {
     device.release();
   }
 #endif
+
+  // ---- optional annotation save ----
+  int rc = 0;
+  if (!save_path.empty()) {
+    const auto sst = save_annotations(save_path, *layer);
+    if (!sst.ok()) {
+      std::cerr << "player: " << sst.message() << "\n";
+      rc = 1;
+    } else {
+      std::cout << "  annotations saved: " << save_path << " (" << layer->size()
+                << ")\n";
+    }
+  }
+
   std::cout << (demo ? "player demo OK\n" : "player: bye\n");
-  return 0;
+  return rc;
 }

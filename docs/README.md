@@ -9,6 +9,7 @@
 | [samples.md](samples.md) | Per-module examples and `OPENAUDIO_SAMPLES_LIST` |
 | [capi.md](capi.md) | C API + Python ctypes bindings |
 | [api-conventions.md](api-conventions.md) | frozen 1.x semantics: errors, units, framing, determinism |
+| [gui.md](gui.md) | `oa::gui`: message-driven widgets, `App` runtime, annotation format, GuiLite credit |
 
 Design notes live under [`../research/`](../research/) — the decision
 records behind shipped features:

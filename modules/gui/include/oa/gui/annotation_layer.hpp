@@ -4,6 +4,7 @@
 #include "types.hpp"
 #include "widget.hpp"
 
+#include <oa/core/status.hpp>
 #include <oa/core/types.hpp>
 
 #include <cstddef>
@@ -77,6 +78,20 @@ class AnnotationLayer : public Widget {
   std::function<void()> on_changed_;
   Color marker_color_ = colors::yellow;
 };
+
+// --- persistence: the "oa-gui-annotations v1" line format ---
+//
+// A file is the header line `# oa-gui-annotations v1`, then one
+// `<frame>[ <text>]` line per annotation — the text is the rest of the
+// line (may be empty; no separator space is written when it is). Comment
+// (`#`) and blank lines are ignored; CRLF is accepted. CR/LF inside text
+// are sanitized to spaces on save, so every annotation stays on one line.
+//
+// save() writes the current model. load() replaces the model and re-sorts
+// by frame (files may be hand-edited or unsorted); on any error the model
+// is left untouched. Errors are reported via Status — no exceptions.
+Status save_annotations(const std::string& path, const AnnotationLayer& layer);
+Status load_annotations(const std::string& path, AnnotationLayer& layer);
 
 }  // namespace gui
 }  // namespace oa
