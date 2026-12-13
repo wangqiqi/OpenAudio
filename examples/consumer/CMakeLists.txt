@@ -5,7 +5,7 @@ include(FetchContent)
 FetchContent_Declare(
   OpenAudio
   GIT_REPOSITORY https://github.com/wangqiqi/OpenAudio.git
-  GIT_TAG        main
+  GIT_TAG        v1.8.0  # pin the release, not a moving branch
   # In-tree builds are also fine: point FETCHCONTENT_SOURCE_DIR_OPENAUDIO
   # at a local checkout to consume it without the network.
 )
