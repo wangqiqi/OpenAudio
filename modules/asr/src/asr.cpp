@@ -428,6 +428,8 @@ struct Recognizer::Impl {
   }
 };
 
+Recognizer::Recognizer() = default;
+
 Recognizer::~Recognizer() = default;
 
 Recognizer::Recognizer(Recognizer&& other) noexcept : impl_(std::move(other.impl_)) {}

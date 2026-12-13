@@ -32,7 +32,8 @@ class Recognizer {
  public:
   /// Default-constructs an empty recognizer with no model loaded. Prefer
   /// `create()`; `transcribe()` on an empty recognizer returns an error.
-  Recognizer() = default;
+  /// Defined out-of-line in asr.cpp so `Impl` stays incomplete here (pimpl).
+  Recognizer();
 
   /// Load the model bundle rooted at `options.model_path` and remember
   /// `options.language` for every transcription. Returns an error when the model
