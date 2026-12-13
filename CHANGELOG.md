@@ -30,6 +30,15 @@ atomic persistence landed separately in 1.7.0's follow-ups.
 - **tests**: `oa_test_testdata_sha256` verifies `samples/testdata/
   SHA256SUMS` on every ctest run; error-injection assertions for the
   audioio device-failure and asr no-model paths.
+- **annotation**: `load_doc_any` / `save_doc_any` — extension-dispatched
+  document I/O in the library (JSON by default, TextGrid/RTTM/CTM by
+  suffix), so samples and tools stop re-implementing the dispatch.
+- **samples**: one shared PPM writer (`samples/common/write_ppm.hpp`)
+  for the player and annotator renders; the player validates numeric
+  stdin arguments instead of `atoi`-ing them and tells zero-frame WAV
+  files apart from real silence with an empty-state note.
+- **highgui**: renders share one empty-state fill, and waveforms draw a
+  full-scale reference line so amplitude graphs read without guessing.
 
 ### Fixed
 
@@ -76,7 +85,9 @@ atomic persistence landed separately in 1.7.0's follow-ups.
   dlopen reference per retry.
 - **audioio**: the first `alsa` dynamic load runs under `std::call_once`
   (player/writer threads racing in on first use previously double-opened
-  libasound and tore the Api struct).
+  libasound and tore the Api struct); 16/32-bit WAV samples are decoded
+  through `memcpy` instead of unaligned `reinterpret_cast` reads (UB on
+  strict-alignment targets, benign on x86/ARM64).
 - **docs**: the onekey profile help now matches `profile_build_list()`
   output; README/`samples/README` cover PNG output, the gui samples, and
   the `--asr` hard-failure exit; `docs/api-conventions.md` documents the
