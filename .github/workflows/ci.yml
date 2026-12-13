@@ -147,7 +147,7 @@ jobs:
       # ADDR_NO_RANDOMIZE sidesteps it unprivileged, locally in docker
       # and on runners alike.
       - name: Test
-        run: setarch x86_64 -R ctest --test-dir build --output-on-failure
+        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 300
 
   onnxruntime:
     name: build-test (WITH_ONNXRUNTIME)
@@ -176,7 +176,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DWITH_ONNXRUNTIME=ON \
             -DONNXRUNTIME_ROOT=/tmp/onnxruntime-linux-x64-1.26.0 \
-            -DOPENAUDIO_BUILD_LIST=core,dnn,asr \
+            -DOPENAUDIO_BUILD_LIST=core,dnn,asr,analysis,audiocodecs \
             -DBUILD_OA_TESTS=ON \
             -DBUILD_OA_SAMPLES=OFF
 
@@ -186,7 +186,7 @@ jobs:
       # oa_dnn links onnxruntime PRIVATE without an RPATH: point the
       # loader at the extracted lib dir for the test run.
       - name: Test
-        run: LD_LIBRARY_PATH=/tmp/onnxruntime-linux-x64-1.26.0/lib ctest --test-dir build --output-on-failure
+        run: LD_LIBRARY_PATH=/tmp/onnxruntime-linux-x64-1.26.0/lib ctest --test-dir build --output-on-failure --timeout 300
 
   bench:
     name: benchmark (budgets warn, not a gate)
