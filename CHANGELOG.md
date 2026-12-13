@@ -2,7 +2,7 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.4.0] - 2026-12-13
 
 Speech-annotation sprint (SPRINT-10): a built-in annotation data model, four
 interchange formats, an editable GUI, and an end-to-end sample. All additive —
