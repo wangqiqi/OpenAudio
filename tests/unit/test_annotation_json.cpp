@@ -414,6 +414,82 @@ void test_load_rejects_deep_nesting() {
 
 }  // namespace
 
+/// Extension-dispatch entry points (io.hpp, review-2026-12.md P2): save
+/// every format through save_doc_any, load them back, and pin the
+/// unknown-extension rejections.
+void test_doc_io_dispatch() {
+  Document doc;
+  doc.audio().path = "dispatch.wav";
+  doc.audio().sample_rate = 16000;
+  doc.audio().duration_sec = 3.2;
+  Tier sp;
+  sp.name = "speaker";
+  sp.kind = TierKind::Span;
+  sp.labels.labels = {"spk1"};
+  doc.add_tier(std::move(sp));
+  Interval sp_iv;
+  sp_iv.start = 1.0;
+  sp_iv.end = 2.0;
+  sp_iv.label = "spk1";
+  doc.add_interval("speaker", sp_iv);
+  Tier words;
+  words.name = "words";
+  words.kind = TierKind::Transcription;
+  doc.add_tier(std::move(words));
+  Interval w_iv;
+  w_iv.start = 0.5;
+  w_iv.end = 0.8;
+  w_iv.label = "hello";
+  doc.add_interval("words", w_iv);
+
+  const std::string base = "oa_test_dispatch";
+  CHECK(save_doc_any(base + ".json", doc).ok());
+  CHECK(save_doc_any(base + ".TextGrid", doc).ok());
+  CHECK(save_doc_any(base + ".rttm", doc).ok());
+  CHECK(save_doc_any(base + ".ctm", doc).ok());
+  CHECK(save_doc_any(base, doc).ok());  // empty extension → JSON v2
+
+  // Each dispatch target loads back with the tier count preserved
+  // (rttm/ctm carry only their own tier — count 1 each).
+  Document back;
+  CHECK(load_doc_any(base, back, 16000).ok());
+  CHECK(back.tier_count() == doc.tier_count());
+  back = Document{};
+  CHECK(load_doc_any(base + ".json", back, 16000).ok());
+  CHECK(back.tier_count() == doc.tier_count());
+  back = Document{};
+  CHECK(load_doc_any(base + ".TextGrid", back, 0).ok());
+  CHECK(back.tier_count() == doc.tier_count());
+  back = Document{};
+  CHECK(load_doc_any(base + ".rttm", back, 0).ok());
+  CHECK(back.tier_count() == 1);
+  back = Document{};
+  CHECK(load_doc_any(base + ".ctm", back, 0).ok());
+  CHECK(back.tier_count() == 1);
+
+  // .txt dispatches to the v1 line format (needs a sample rate).
+  write_file(base + ".txt", "# oa-gui-annotations v1\n16000 hello dispatch\n");
+  back = Document{};
+  CHECK(load_doc_any(base + ".txt", back, 16000).ok());
+  const Tier* markers = back.find_tier("markers");
+  CHECK(markers != nullptr && markers->intervals.size() == 1);
+  if (markers != nullptr && markers->intervals.size() == 1) {
+    CHECK(markers->intervals[0].start == 1.0);
+    CHECK(markers->intervals[0].label == "hello dispatch");
+  }
+
+  // Unknown extensions are InvalidArg in both directions.
+  CHECK(load_doc_any(base + ".weird", back, 16000).code() == StatusCode::InvalidArg);
+  CHECK(save_doc_any(base + ".weird", doc).code() == StatusCode::InvalidArg);
+
+  std::remove(base.c_str());
+  std::remove((base + ".json").c_str());
+  std::remove((base + ".TextGrid").c_str());
+  std::remove((base + ".rttm").c_str());
+  std::remove((base + ".ctm").c_str());
+  std::remove((base + ".txt").c_str());
+}
+
 int main() {
   test_round_trip();
   test_round_trip_empty_and_edges();
@@ -424,6 +500,7 @@ int main() {
   test_v1_rejects();
   test_load_json_rejects_v1_with_hint();
   test_load_rejects_deep_nesting();
+  test_doc_io_dispatch();
 
   if (g_failures != 0) {
     std::cerr << g_failures << " failure(s)" << std::endl;
