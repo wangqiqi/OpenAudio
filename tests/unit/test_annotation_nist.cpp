@@ -202,6 +202,9 @@ void test_rttm_rejects() {
       "SPEAKER call1 1 spk abc 1.0 NA NA NA NA\n",                // bad start
       "SPEAKER call1 1 spk -1.0 1.0 NA NA NA NA\n",               // negative
       "SPEAKER call1 1 spk 0.0 xyz NA NA NA NA\n",                // bad duration
+      "SPEAKER call1 1 spk inf 1.0 NA NA NA NA\n",                // inf start
+      "SPEAKER call1 1 spk 0.0 inf NA NA NA NA\n",                // inf duration
+      "SPEAKER call1 1 spk nan 1.0 NA NA NA NA\n",                // nan start
   };
   for (const std::string& content : bad) {
     write_file(path, content);

@@ -317,6 +317,20 @@ void test_load_rejects() {
       "        xmin = 0\n        xmax = 1\n        intervals: size = 1\n"
       "        intervals [1]:\n            xmin = 2\n            xmax = 1\n"
       "            text = \"x\"\n",
+      // Non-finite times (strtod accepts them; they would leak into the
+      // output as corrupt times).
+      "File type = \"ooTextFile\"\nObject class = \"TextGrid\"\n"
+      "xmin = 0\nxmax = 1\ntiers? <exists>\nsize = 1\nitem []:\n"
+      "    item [1]:\n        class = \"IntervalTier\"\n        name = \"t\"\n"
+      "        xmin = 0\n        xmax = 1\n        intervals: size = 1\n"
+      "        intervals [1]:\n            xmin = 0\n            xmax = +inf\n"
+      "            text = \"x\"\n",
+      "File type = \"ooTextFile\"\nObject class = \"TextGrid\"\n"
+      "xmin = 0\nxmax = 1\ntiers? <exists>\nsize = 1\nitem []:\n"
+      "    item [1]:\n        class = \"IntervalTier\"\n        name = \"t\"\n"
+      "        xmin = 0\n        xmax = 1\n        intervals: size = 1\n"
+      "        intervals [1]:\n            xmin = 0\n            xmax = +nan\n"
+      "            text = \"x\"\n",
       // Duplicate tier names.
       "File type = \"ooTextFile\"\nObject class = \"TextGrid\"\n"
       "xmin = 0\nxmax = 1\ntiers? <exists>\nsize = 2\nitem []:\n"
