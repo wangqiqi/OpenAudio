@@ -72,10 +72,10 @@ OpenAudio onekey_start.sh — 环境 / 依赖 / 构建 / 测试 / 样例
   0  help|-h           本帮助
 
 Profile（环境变量 OA_PROFILE 或 --profile=）:
-  default   core,dsp,audiocodecs,features
-  speech    +analysis
-  desktop   +audioio,highgui,gui,analysis（默认，可跑播放/标注样例）
-  full      含 dnn/asr/tts/generation stubs
+  default   core,dsp,audiocodecs,features,analysis,capi
+  speech    core,dsp,audiocodecs,features,analysis,capi（与 default 同集，样例组不同）
+  desktop   core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,capi（可跑播放/标注样例）
+  full      core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,dnn,asr,tts,generation,capi
 
 环境变量:
   OA_BUILD_DIR   构建目录（默认 build）

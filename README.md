@@ -26,7 +26,7 @@ Every image below is rendered **by OpenAudio itself** — `highgui::renderSpectr
 
 And the first real `oa::gui` application — waveform, annotations and transport,
 rendered **headless** by the [`player`](samples/player/audio_player.cpp) sample
-on a `RasterSurface` and encoded by the in-tree PNG writer:
+on a `RasterSurface` (PPM output, then converted to PNG):
 
 ![](docs/images/oa_player_gui.png)
 
@@ -83,7 +83,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `audioio` | cross-platform capture/playback |
 | `features` | Mel, MFCC |
 | `analysis` | energy VAD, speech segments, F0 (ACF) |
-| `highgui` | `play` + waveform/Mel render + PPM |
+| `highgui` | `play` + waveform/Mel render + PPM/PNG |
 | `gui` | headless-first widgets + `App` runtime (waveform, annotations, transport) |
 | `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O |
 | `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`) |
