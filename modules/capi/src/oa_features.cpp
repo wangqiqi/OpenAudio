@@ -54,21 +54,23 @@ oa_status oa_mel_spectrogram(const oa_audio* audio, const oa_mel_options* opt, o
     mopt.power = opt->power != 0;
   }
 
-  auto mel = oa::features::melSpectrogram(audio->buffer, mopt);
-  if (!mel) {
-    return oa::capi::from_status(mel.status());
-  }
+  OA_CAPI_TRY_STAT({
+    auto mel = oa::features::melSpectrogram(audio->buffer, mopt);
+    if (!mel) {
+      return oa::capi::from_status(mel.status());
+    }
 
-  const std::size_t n = mel->data.size();
-  float* buf = static_cast<float*>(std::malloc(n * sizeof(float)));
-  if (!buf) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  std::memcpy(buf, mel->data.data(), n * sizeof(float));
-  out->data = buf;
-  out->n_frames = mel->n_frames;
-  out->n_mels = mel->n_bins;
-  return oa::capi::make_ok();
+    const std::size_t n = mel->data.size();
+    float* buf = static_cast<float*>(std::malloc(n * sizeof(float)));
+    if (!buf) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    std::memcpy(buf, mel->data.data(), n * sizeof(float));
+    out->data = buf;
+    out->n_frames = mel->n_frames;
+    out->n_mels = mel->n_bins;
+    return oa::capi::make_ok();
+  });
 }
 
 void oa_mel_free(oa_mel* mel) {
@@ -134,25 +136,27 @@ oa_status descriptor_call(const oa_spectrogram* spec, float** out, int* out_coun
   }
   *out = nullptr;
   *out_count = 0;
-  auto cpp = c_spec_to_cpp(spec);
-  if (!cpp) {
-    return oa::capi::from_status(cpp.status());
-  }
-  auto values = fn(*cpp);
-  if (!values) {
-    return oa::capi::from_status(values.status());
-  }
-  const int n = static_cast<int>(values->size());
-  auto* arr = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
-  if (!arr) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (int i = 0; i < n; ++i) {
-    arr[i] = (*values)[static_cast<std::size_t>(i)];
-  }
-  *out = arr;
-  *out_count = n;
-  return oa::capi::make_ok();
+  OA_CAPI_TRY_STAT({
+    auto cpp = c_spec_to_cpp(spec);
+    if (!cpp) {
+      return oa::capi::from_status(cpp.status());
+    }
+    auto values = fn(*cpp);
+    if (!values) {
+      return oa::capi::from_status(values.status());
+    }
+    const int n = static_cast<int>(values->size());
+    auto* arr = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+    if (!arr) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (int i = 0; i < n; ++i) {
+      arr[i] = (*values)[static_cast<std::size_t>(i)];
+    }
+    *out = arr;
+    *out_count = n;
+    return oa::capi::make_ok();
+  });
 }
 
 }  // namespace
@@ -185,11 +189,13 @@ oa_status oa_mfcc(const oa_audio* audio, const oa_mfcc_options* opt, oa_spectrog
       mopt.n_mfcc = opt->n_mfcc;
     }
   }
-  auto result = oa::features::mfcc(audio->buffer, mopt);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  return fill_out_spectrogram(*result, out);
+  OA_CAPI_TRY_STAT({
+    auto result = oa::features::mfcc(audio->buffer, mopt);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
+    return fill_out_spectrogram(*result, out);
+  });
 }
 
 oa_status oa_spectral_centroid(const oa_spectrogram* spec, float** out, int* out_count) {
@@ -223,16 +229,18 @@ oa_status oa_delta(const oa_spectrogram* feats, int width, oa_spectrogram* out) 
   if (!feats || !out) {
     return oa::capi::invalid_arg("oa_delta: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  auto cpp = c_spec_to_cpp(feats);
-  if (!cpp) {
-    return oa::capi::from_status(cpp.status());
-  }
-  auto result = oa::features::delta(*cpp, width > 0 ? width : 2);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  return fill_out_spectrogram(*result, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    auto cpp = c_spec_to_cpp(feats);
+    if (!cpp) {
+      return oa::capi::from_status(cpp.status());
+    }
+    auto result = oa::features::delta(*cpp, width > 0 ? width : 2);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
+    return fill_out_spectrogram(*result, out);
+  });
 }
 
 oa_status oa_fbank_from_spectrogram(const oa_spectrogram* spec, int n_filters, float fmin,
@@ -240,16 +248,18 @@ oa_status oa_fbank_from_spectrogram(const oa_spectrogram* spec, int n_filters, f
   if (!spec || !out) {
     return oa::capi::invalid_arg("oa_fbank_from_spectrogram: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  auto cpp = c_spec_to_cpp(spec);
-  if (!cpp) {
-    return oa::capi::from_status(cpp.status());
-  }
-  auto result = oa::features::fbankFromSpectrogram(*cpp, n_filters, fmin, fmax);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  return fill_out_spectrogram(*result, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    auto cpp = c_spec_to_cpp(spec);
+    if (!cpp) {
+      return oa::capi::from_status(cpp.status());
+    }
+    auto result = oa::features::fbankFromSpectrogram(*cpp, n_filters, fmin, fmax);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
+    return fill_out_spectrogram(*result, out);
+  });
 }
 
 oa_status oa_power_to_db(const oa_spectrogram* spec, float amin, float top_db,
@@ -257,54 +267,60 @@ oa_status oa_power_to_db(const oa_spectrogram* spec, float amin, float top_db,
   if (!spec || !out) {
     return oa::capi::invalid_arg("oa_power_to_db: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  auto cpp = c_spec_to_cpp(spec);
-  if (!cpp) {
-    return oa::capi::from_status(cpp.status());
-  }
-  if (amin <= 0.f) {
-    amin = 1e-10f;
-  }
-  if (top_db <= 0.f) {
-    top_db = 80.f;
-  }
-  auto result = oa::features::power_to_db(*cpp, amin, top_db);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  return fill_out_spectrogram(*result, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    auto cpp = c_spec_to_cpp(spec);
+    if (!cpp) {
+      return oa::capi::from_status(cpp.status());
+    }
+    if (amin <= 0.f) {
+      amin = 1e-10f;
+    }
+    if (top_db <= 0.f) {
+      top_db = 80.f;
+    }
+    auto result = oa::features::power_to_db(*cpp, amin, top_db);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
+    return fill_out_spectrogram(*result, out);
+  });
 }
 
 oa_status oa_db_to_power(const oa_spectrogram* spec, oa_spectrogram* out) {
   if (!spec || !out) {
     return oa::capi::invalid_arg("oa_db_to_power: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  auto cpp = c_spec_to_cpp(spec);
-  if (!cpp) {
-    return oa::capi::from_status(cpp.status());
-  }
-  auto result = oa::features::db_to_power(*cpp);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  return fill_out_spectrogram(*result, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    auto cpp = c_spec_to_cpp(spec);
+    if (!cpp) {
+      return oa::capi::from_status(cpp.status());
+    }
+    auto result = oa::features::db_to_power(*cpp);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
+    return fill_out_spectrogram(*result, out);
+  });
 }
 
 oa_status oa_cmvn(const oa_spectrogram* feats, int variance_normalize, oa_spectrogram* out) {
   if (!feats || !out) {
     return oa::capi::invalid_arg("oa_cmvn: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  auto cpp = c_spec_to_cpp(feats);
-  if (!cpp) {
-    return oa::capi::from_status(cpp.status());
-  }
-  auto result = oa::features::cmvn(*cpp, variance_normalize != 0);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  return fill_out_spectrogram(*result, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    auto cpp = c_spec_to_cpp(feats);
+    if (!cpp) {
+      return oa::capi::from_status(cpp.status());
+    }
+    auto result = oa::features::cmvn(*cpp, variance_normalize != 0);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
+    return fill_out_spectrogram(*result, out);
+  });
 }
 
 }  // extern "C"

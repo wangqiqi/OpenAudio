@@ -60,5 +60,47 @@ inline oa_status invalid_arg(const char* msg) {
   return st;
 }
 
+inline oa_status unknown_error(const char* msg) {
+  oa_status st{};
+  st.code = OA_ERR_UNKNOWN;
+  if (msg) {
+    std::strncpy(st.message, msg, sizeof(st.message) - 1);
+  }
+  return st;
+}
+
 }  // namespace capi
 }  // namespace oa
+
+// No C++ exception may cross an extern "C" boundary: unwinding into the
+// C caller (or a bindings runtime) runs std::terminate and kills the
+// host process. Every entry point that calls library code or allocates
+// wraps that part of its body in OA_CAPI_TRY_STAT (oa_status return) or
+// OA_CAPI_TRY_HANDLE (pointer return, failure = nullptr); the pure
+// argument-check prologue stays outside — it cannot throw. Void
+// *_default/*_free entry points only assign PODs / delete non-throwing
+// types and stay unwrapped. (docs/review-2026-12.md FB-4; the old
+// per-call bad_alloc catches missed several entries and caught only one
+// exception type.)
+#define OA_CAPI_TRY_STAT(...)                                     \
+  do {                                                            \
+    try {                                                         \
+      __VA_ARGS__                                                 \
+    } catch (const std::bad_alloc&) {                             \
+      return oa::capi::from_status(oa::Status::error(             \
+          oa::StatusCode::OutOfMemory, "out of memory"));         \
+    } catch (const std::exception& e) {                           \
+      return oa::capi::unknown_error(e.what());                   \
+    } catch (...) {                                               \
+      return oa::capi::unknown_error("non-standard exception");   \
+    }                                                             \
+  } while (0)
+
+#define OA_CAPI_TRY_HANDLE(...)  \
+  do {                           \
+    try {                        \
+      __VA_ARGS__                \
+    } catch (...) {              \
+      return nullptr;            \
+    }                            \
+  } while (0)

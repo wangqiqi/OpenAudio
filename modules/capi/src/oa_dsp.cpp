@@ -79,12 +79,14 @@ oa_status oa_stft(const oa_audio* audio, const oa_stft_options* opt, oa_spectrog
   if (!audio || !out) {
     return oa::capi::invalid_arg("oa_stft: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  auto spec = oa::dsp::stft(audio->buffer, to_options(opt));
-  if (!spec.ok()) {
-    return oa::capi::from_status(spec.status());
-  }
-  return fill_spectrogram(*spec, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    auto spec = oa::dsp::stft(audio->buffer, to_options(opt));
+    if (!spec.ok()) {
+      return oa::capi::from_status(spec.status());
+    }
+    return fill_spectrogram(*spec, out);
+  });
 }
 
 void oa_spectrogram_free(oa_spectrogram* spec) {
@@ -101,33 +103,35 @@ oa_status oa_stft_complex(const oa_audio* audio, const oa_stft_options* opt,
   if (!audio || !out) {
     return oa::capi::invalid_arg("oa_stft_complex: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  oa::dsp::StftOptions o = to_options(opt);
-  auto spec = oa::dsp::stft_complex(audio->buffer, o);
-  if (!spec.ok()) {
-    return oa::capi::from_status(spec.status());
-  }
-  const std::size_t n = spec->re.size();
-  auto* re = static_cast<float*>(std::malloc(n * sizeof(float)));
-  auto* im = static_cast<float*>(std::malloc(n * sizeof(float)));
-  if (!re || !im) {
-    std::free(re);
-    std::free(im);
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  std::memcpy(re, spec->re.data(), n * sizeof(float));
-  std::memcpy(im, spec->im.data(), n * sizeof(float));
-  out->re = re;
-  out->im = im;
-  out->n_frames = spec->n_frames;
-  out->n_bins = spec->n_bins;
-  out->hop_length = spec->hop_length;
-  out->n_fft = spec->n_fft;
-  out->win_length = spec->win_length;
-  out->window = static_cast<int>(spec->window);
-  out->center = spec->center ? 1 : 0;
-  out->sample_rate = spec->source_format.sample_rate;
-  return oa::capi::make_ok();
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    oa::dsp::StftOptions o = to_options(opt);
+    auto spec = oa::dsp::stft_complex(audio->buffer, o);
+    if (!spec.ok()) {
+      return oa::capi::from_status(spec.status());
+    }
+    const std::size_t n = spec->re.size();
+    auto* re = static_cast<float*>(std::malloc(n * sizeof(float)));
+    auto* im = static_cast<float*>(std::malloc(n * sizeof(float)));
+    if (!re || !im) {
+      std::free(re);
+      std::free(im);
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    std::memcpy(re, spec->re.data(), n * sizeof(float));
+    std::memcpy(im, spec->im.data(), n * sizeof(float));
+    out->re = re;
+    out->im = im;
+    out->n_frames = spec->n_frames;
+    out->n_bins = spec->n_bins;
+    out->hop_length = spec->hop_length;
+    out->n_fft = spec->n_fft;
+    out->win_length = spec->win_length;
+    out->window = static_cast<int>(spec->window);
+    out->center = spec->center ? 1 : 0;
+    out->sample_rate = spec->source_format.sample_rate;
+    return oa::capi::make_ok();
+  });
 }
 
 oa_audio* oa_istft(const oa_complex_spec* spec) {
@@ -145,12 +149,12 @@ oa_audio* oa_istft(const oa_complex_spec* spec) {
                    : oa::dsp::WindowType::Hann;
   cpp.center = spec->center != 0;
   cpp.source_format = oa::AudioFormat{spec->sample_rate > 0 ? spec->sample_rate : 16000, 1};
-  const std::size_t n =
-      static_cast<std::size_t>(cpp.n_frames) * static_cast<std::size_t>(cpp.n_bins);
-  cpp.re.assign(spec->re, spec->re + n);
-  cpp.im.assign(spec->im, spec->im + n);
+  OA_CAPI_TRY_HANDLE({
+    const std::size_t n =
+        static_cast<std::size_t>(cpp.n_frames) * static_cast<std::size_t>(cpp.n_bins);
+    cpp.re.assign(spec->re, spec->re + n);
+    cpp.im.assign(spec->im, spec->im + n);
 
-  try {
     auto audio = oa::dsp::istft(cpp);
     if (!audio.ok()) {
       return nullptr;
@@ -158,9 +162,7 @@ oa_audio* oa_istft(const oa_complex_spec* spec) {
     auto* out = new oa_audio;
     out->buffer = std::move(*audio);
     return out;
-  } catch (const std::bad_alloc&) {
-    return nullptr;
-  }
+  });
 }
 
 void oa_complex_spec_free(oa_complex_spec* spec) {
@@ -189,7 +191,7 @@ oa_stft_stream* oa_stft_stream_create(int n_fft, int hop_length, int win_length,
     opt.window = static_cast<oa::dsp::WindowType>(window);
   }
   opt.center = center != 0;
-  try {
+  OA_CAPI_TRY_HANDLE({
     auto stream = oa::dsp::StftStream::create(opt);
     if (!stream.ok()) {
       return nullptr;
@@ -197,9 +199,7 @@ oa_stft_stream* oa_stft_stream_create(int n_fft, int hop_length, int win_length,
     auto* out = new oa_stft_stream;
     out->stream = std::move(*stream);
     return out;
-  } catch (const std::bad_alloc&) {
-    return nullptr;
-  }
+  });
 }
 
 oa_status oa_stft_stream_push(oa_stft_stream* stream, const float* mono, int n,
@@ -207,33 +207,37 @@ oa_status oa_stft_stream_push(oa_stft_stream* stream, const float* mono, int n,
   if (!stream || !out || (n > 0 && !mono)) {
     return oa::capi::invalid_arg("oa_stft_stream_push: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  oa::Spectrogram frames;
-  auto st = stream->stream.push(mono, n, &frames);
-  if (!st.ok()) {
-    return oa::capi::from_status(st);
-  }
-  return fill_spectrogram(frames, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    oa::Spectrogram frames;
+    auto st = stream->stream.push(mono, n, &frames);
+    if (!st.ok()) {
+      return oa::capi::from_status(st);
+    }
+    return fill_spectrogram(frames, out);
+  });
 }
 
 oa_status oa_stft_stream_flush(oa_stft_stream* stream, oa_spectrogram* out) {
   if (!stream || !out) {
     return oa::capi::invalid_arg("oa_stft_stream_flush: null");
   }
-  std::memset(out, 0, sizeof(*out));
-  oa::Spectrogram frames;
-  auto st = stream->stream.flush(&frames);
-  if (!st.ok()) {
-    return oa::capi::from_status(st);
-  }
-  return fill_spectrogram(frames, out);
+  OA_CAPI_TRY_STAT({
+    std::memset(out, 0, sizeof(*out));
+    oa::Spectrogram frames;
+    auto st = stream->stream.flush(&frames);
+    if (!st.ok()) {
+      return oa::capi::from_status(st);
+    }
+    return fill_spectrogram(frames, out);
+  });
 }
 
 void oa_stft_stream_destroy(oa_stft_stream* stream) { delete stream; }
 
 oa_istft_stream* oa_istft_stream_create(int n_fft, int hop_length, int win_length, int window,
                                         int sample_rate) {
-  try {
+  OA_CAPI_TRY_HANDLE({
     auto stream = oa::dsp::IstftStream::create(
         n_fft, hop_length, win_length,
         (window >= 0 && window <= 2) ? static_cast<oa::dsp::WindowType>(window)
@@ -245,9 +249,7 @@ oa_istft_stream* oa_istft_stream_create(int n_fft, int hop_length, int win_lengt
     auto* out = new oa_istft_stream;
     out->stream = std::move(*stream);
     return out;
-  } catch (const std::bad_alloc&) {
-    return nullptr;
-  }
+  });
 }
 
 oa_status oa_istft_stream_push(oa_istft_stream* stream, const float* re, const float* im,
@@ -257,22 +259,24 @@ oa_status oa_istft_stream_push(oa_istft_stream* stream, const float* re, const f
   }
   *out_samples = nullptr;
   *out_count = 0;
-  std::vector<float> samples;
-  auto st = stream->stream.push(re, im, &samples);
-  if (!st.ok()) {
-    return oa::capi::from_status(st);
-  }
-  if (samples.empty()) {
+  OA_CAPI_TRY_STAT({
+    std::vector<float> samples;
+    auto st = stream->stream.push(re, im, &samples);
+    if (!st.ok()) {
+      return oa::capi::from_status(st);
+    }
+    if (samples.empty()) {
+      return oa::capi::make_ok();
+    }
+    auto* data = static_cast<float*>(std::malloc(samples.size() * sizeof(float)));
+    if (!data) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    std::memcpy(data, samples.data(), samples.size() * sizeof(float));
+    *out_samples = data;
+    *out_count = static_cast<int>(samples.size());
     return oa::capi::make_ok();
-  }
-  auto* data = static_cast<float*>(std::malloc(samples.size() * sizeof(float)));
-  if (!data) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  std::memcpy(data, samples.data(), samples.size() * sizeof(float));
-  *out_samples = data;
-  *out_count = static_cast<int>(samples.size());
-  return oa::capi::make_ok();
+  });
 }
 
 oa_status oa_istft_stream_flush(oa_istft_stream* stream, float** out_samples, int* out_count) {
@@ -281,22 +285,24 @@ oa_status oa_istft_stream_flush(oa_istft_stream* stream, float** out_samples, in
   }
   *out_samples = nullptr;
   *out_count = 0;
-  std::vector<float> samples;
-  auto st = stream->stream.flush(&samples);
-  if (!st.ok()) {
-    return oa::capi::from_status(st);
-  }
-  if (samples.empty()) {
+  OA_CAPI_TRY_STAT({
+    std::vector<float> samples;
+    auto st = stream->stream.flush(&samples);
+    if (!st.ok()) {
+      return oa::capi::from_status(st);
+    }
+    if (samples.empty()) {
+      return oa::capi::make_ok();
+    }
+    auto* data = static_cast<float*>(std::malloc(samples.size() * sizeof(float)));
+    if (!data) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    std::memcpy(data, samples.data(), samples.size() * sizeof(float));
+    *out_samples = data;
+    *out_count = static_cast<int>(samples.size());
     return oa::capi::make_ok();
-  }
-  auto* data = static_cast<float*>(std::malloc(samples.size() * sizeof(float)));
-  if (!data) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  std::memcpy(data, samples.data(), samples.size() * sizeof(float));
-  *out_samples = data;
-  *out_count = static_cast<int>(samples.size());
-  return oa::capi::make_ok();
+  });
 }
 
 void oa_istft_stream_destroy(oa_istft_stream* stream) { delete stream; }
@@ -380,29 +386,35 @@ oa_audio* oa_apply_biquad(const oa_audio* audio, const oa_biquad_coeffs* coeffs,
   if (!audio || !coeffs) {
     return nullptr;
   }
-  oa::dsp::BiquadCoeffs c;
-  c.b0 = coeffs->b0;
-  c.b1 = coeffs->b1;
-  c.b2 = coeffs->b2;
-  c.a1 = coeffs->a1;
-  c.a2 = coeffs->a2;
-  return wrap_buffer(oa::dsp::apply_biquad(audio->buffer, c, stages > 0 ? stages : 1));
+  OA_CAPI_TRY_HANDLE({
+    oa::dsp::BiquadCoeffs c;
+    c.b0 = coeffs->b0;
+    c.b1 = coeffs->b1;
+    c.b2 = coeffs->b2;
+    c.a1 = coeffs->a1;
+    c.a2 = coeffs->a2;
+    return wrap_buffer(oa::dsp::apply_biquad(audio->buffer, c, stages > 0 ? stages : 1));
+  });
 }
 
 oa_audio* oa_apply_fir(const oa_audio* audio, const float* taps, int n_taps) {
   if (!audio || !taps || n_taps <= 0) {
     return nullptr;
   }
-  return wrap_buffer(
-      oa::dsp::apply_fir(audio->buffer, std::vector<float>(taps, taps + n_taps)));
+  OA_CAPI_TRY_HANDLE({
+    return wrap_buffer(
+        oa::dsp::apply_fir(audio->buffer, std::vector<float>(taps, taps + n_taps)));
+  });
 }
 
 oa_audio* oa_fft_convolve(const oa_audio* audio, const float* kernel, int n_kernel) {
   if (!audio || !kernel || n_kernel <= 0) {
     return nullptr;
   }
-  return wrap_buffer(
-      oa::dsp::fft_convolve(audio->buffer, std::vector<float>(kernel, kernel + n_kernel)));
+  OA_CAPI_TRY_HANDLE({
+    return wrap_buffer(
+        oa::dsp::fft_convolve(audio->buffer, std::vector<float>(kernel, kernel + n_kernel)));
+  });
 }
 
 /* --- Multichannel STFT --- */
@@ -414,28 +426,30 @@ oa_status oa_stft_channels(const oa_audio* audio, const oa_stft_options* opt, oa
   }
   *out = nullptr;
   *out_count = 0;
-  auto specs = oa::dsp::stft_channels(audio->buffer, to_options(opt));
-  if (!specs) {
-    return oa::capi::from_status(specs.status());
-  }
-  const int n = static_cast<int>(specs->size());
-  auto* arr = static_cast<oa_spectrogram*>(std::calloc(static_cast<std::size_t>(n), sizeof(oa_spectrogram)));
-  if (!arr) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (int i = 0; i < n; ++i) {
-    const oa_status st = fill_spectrogram((*specs)[static_cast<std::size_t>(i)], &arr[i]);
-    if (!oa_status_ok(&st)) {
-      for (int k = 0; k < i; ++k) {
-        free_members(&arr[k]);
-      }
-      std::free(arr);
-      return st;
+  OA_CAPI_TRY_STAT({
+    auto specs = oa::dsp::stft_channels(audio->buffer, to_options(opt));
+    if (!specs) {
+      return oa::capi::from_status(specs.status());
     }
-  }
-  *out = arr;
-  *out_count = n;
-  return oa::capi::make_ok();
+    const int n = static_cast<int>(specs->size());
+    auto* arr = static_cast<oa_spectrogram*>(std::calloc(static_cast<std::size_t>(n), sizeof(oa_spectrogram)));
+    if (!arr) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (int i = 0; i < n; ++i) {
+      const oa_status st = fill_spectrogram((*specs)[static_cast<std::size_t>(i)], &arr[i]);
+      if (!oa_status_ok(&st)) {
+        for (int k = 0; k < i; ++k) {
+          free_members(&arr[k]);
+        }
+        std::free(arr);
+        return st;
+      }
+    }
+    *out = arr;
+    *out_count = n;
+    return oa::capi::make_ok();
+  });
 }
 
 oa_status oa_stft_complex_channels(const oa_audio* audio, const oa_stft_options* opt,
@@ -445,45 +459,47 @@ oa_status oa_stft_complex_channels(const oa_audio* audio, const oa_stft_options*
   }
   *out = nullptr;
   *out_count = 0;
-  auto specs = oa::dsp::stft_complex_channels(audio->buffer, to_options(opt));
-  if (!specs) {
-    return oa::capi::from_status(specs.status());
-  }
-  const int n = static_cast<int>(specs->size());
-  auto* arr = static_cast<oa_complex_spec*>(std::calloc(static_cast<std::size_t>(n), sizeof(oa_complex_spec)));
-  if (!arr) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (int i = 0; i < n; ++i) {
-    const oa::dsp::ComplexSpectrogram& cs = (*specs)[static_cast<std::size_t>(i)];
-    const std::size_t nvals = static_cast<std::size_t>(cs.n_frames) * static_cast<std::size_t>(cs.n_bins);
-    auto* re = static_cast<float*>(std::malloc(nvals * sizeof(float)));
-    auto* im = static_cast<float*>(std::malloc(nvals * sizeof(float)));
-    if (!re || !im) {
-      std::free(re);
-      std::free(im);
-      for (int k = 0; k < i; ++k) {
-        oa_complex_spec_free(&arr[k]);
-      }
-      std::free(arr);
+  OA_CAPI_TRY_STAT({
+    auto specs = oa::dsp::stft_complex_channels(audio->buffer, to_options(opt));
+    if (!specs) {
+      return oa::capi::from_status(specs.status());
+    }
+    const int n = static_cast<int>(specs->size());
+    auto* arr = static_cast<oa_complex_spec*>(std::calloc(static_cast<std::size_t>(n), sizeof(oa_complex_spec)));
+    if (!arr) {
       return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
     }
-    std::memcpy(re, cs.re.data(), nvals * sizeof(float));
-    std::memcpy(im, cs.im.data(), nvals * sizeof(float));
-    arr[i].re = re;
-    arr[i].im = im;
-    arr[i].n_frames = cs.n_frames;
-    arr[i].n_bins = cs.n_bins;
-    arr[i].hop_length = cs.hop_length;
-    arr[i].n_fft = cs.n_fft;
-    arr[i].win_length = cs.win_length;
-    arr[i].window = static_cast<int>(cs.window);
-    arr[i].center = cs.center ? 1 : 0;
-    arr[i].sample_rate = cs.source_format.sample_rate;
-  }
-  *out = arr;
-  *out_count = n;
-  return oa::capi::make_ok();
+    for (int i = 0; i < n; ++i) {
+      const oa::dsp::ComplexSpectrogram& cs = (*specs)[static_cast<std::size_t>(i)];
+      const std::size_t nvals = static_cast<std::size_t>(cs.n_frames) * static_cast<std::size_t>(cs.n_bins);
+      auto* re = static_cast<float*>(std::malloc(nvals * sizeof(float)));
+      auto* im = static_cast<float*>(std::malloc(nvals * sizeof(float)));
+      if (!re || !im) {
+        std::free(re);
+        std::free(im);
+        for (int k = 0; k < i; ++k) {
+          oa_complex_spec_free(&arr[k]);
+        }
+        std::free(arr);
+        return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+      }
+      std::memcpy(re, cs.re.data(), nvals * sizeof(float));
+      std::memcpy(im, cs.im.data(), nvals * sizeof(float));
+      arr[i].re = re;
+      arr[i].im = im;
+      arr[i].n_frames = cs.n_frames;
+      arr[i].n_bins = cs.n_bins;
+      arr[i].hop_length = cs.hop_length;
+      arr[i].n_fft = cs.n_fft;
+      arr[i].win_length = cs.win_length;
+      arr[i].window = static_cast<int>(cs.window);
+      arr[i].center = cs.center ? 1 : 0;
+      arr[i].sample_rate = cs.source_format.sample_rate;
+    }
+    *out = arr;
+    *out_count = n;
+    return oa::capi::make_ok();
+  });
 }
 
 oa_status oa_istft_channels(const oa_complex_spec* channels, int count, oa_audio** out) {
@@ -491,9 +507,9 @@ oa_status oa_istft_channels(const oa_complex_spec* channels, int count, oa_audio
     return oa::capi::invalid_arg("oa_istft_channels: null or empty");
   }
   *out = nullptr;
-  std::vector<oa::dsp::ComplexSpectrogram> cpp;
-  cpp.reserve(static_cast<std::size_t>(count));
-  try {
+  OA_CAPI_TRY_STAT({
+    std::vector<oa::dsp::ComplexSpectrogram> cpp;
+    cpp.reserve(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) {
       oa::dsp::ComplexSpectrogram cs;
       const oa_complex_spec& c = channels[i];
@@ -513,21 +529,15 @@ oa_status oa_istft_channels(const oa_complex_spec* channels, int count, oa_audio
       cs.source_format = oa::AudioFormat{c.sample_rate, count};
       cpp.push_back(std::move(cs));
     }
-  } catch (const std::bad_alloc&) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  auto result = oa::dsp::istft_channels(cpp);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  try {
+    auto result = oa::dsp::istft_channels(cpp);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
     auto* audio = new oa_audio;
     audio->buffer = std::move(*result);
     *out = audio;
     return oa::capi::make_ok();
-  } catch (const std::bad_alloc&) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
+  });
 }
 
 /* --- Griffin-Lim --- */
@@ -541,34 +551,28 @@ oa_status oa_griffin_lim(const oa_spectrogram* mag, const oa_stft_options* opt, 
   if (mag->n_frames <= 0 || mag->n_bins <= 0) {
     return oa::capi::invalid_arg("oa_griffin_lim: empty spectrogram");
   }
-  oa::Spectrogram cpp;
-  const std::size_t n = static_cast<std::size_t>(mag->n_frames) * static_cast<std::size_t>(mag->n_bins);
-  try {
+  OA_CAPI_TRY_STAT({
+    oa::Spectrogram cpp;
+    const std::size_t n = static_cast<std::size_t>(mag->n_frames) * static_cast<std::size_t>(mag->n_bins);
     cpp.data.assign(mag->data, mag->data + n);
-  } catch (const std::bad_alloc&) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  cpp.n_frames = mag->n_frames;
-  cpp.n_bins = mag->n_bins;
-  cpp.hop_length = mag->hop_length;
-  cpp.n_fft = mag->n_fft;
-  cpp.source_format = oa::AudioFormat{mag->sample_rate, num_channels > 0 ? num_channels : 1};
+    cpp.n_frames = mag->n_frames;
+    cpp.n_bins = mag->n_bins;
+    cpp.hop_length = mag->hop_length;
+    cpp.n_fft = mag->n_fft;
+    cpp.source_format = oa::AudioFormat{mag->sample_rate, num_channels > 0 ? num_channels : 1};
 
-  oa::dsp::GriffinLimOptions gl;
-  gl.iterations = iterations > 0 ? iterations : 32;
-  gl.seed = seed;
-  auto result = oa::dsp::griffin_lim(cpp, to_options(opt), gl);
-  if (!result) {
-    return oa::capi::from_status(result.status());
-  }
-  try {
+    oa::dsp::GriffinLimOptions gl;
+    gl.iterations = iterations > 0 ? iterations : 32;
+    gl.seed = seed;
+    auto result = oa::dsp::griffin_lim(cpp, to_options(opt), gl);
+    if (!result) {
+      return oa::capi::from_status(result.status());
+    }
     auto* audio = new oa_audio;
     audio->buffer = std::move(*result);
     *out = audio;
     return oa::capi::make_ok();
-  } catch (const std::bad_alloc&) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
+  });
 }
 
 /* --- Time-scale modification --- */
@@ -593,10 +597,12 @@ static oa_audio* tsm(const oa_audio* audio, double factor, bool pitch_mode,
     topt.hop_length = opt->hop_length;
     topt.tolerance = opt->tolerance;
   }
-  if (pitch_mode) {
-    return wrap_buffer(oa::dsp::pitch_shift(audio->buffer, factor, topt));
-  }
-  return wrap_buffer(oa::dsp::time_stretch(audio->buffer, factor, topt));
+  OA_CAPI_TRY_HANDLE({
+    if (pitch_mode) {
+      return wrap_buffer(oa::dsp::pitch_shift(audio->buffer, factor, topt));
+    }
+    return wrap_buffer(oa::dsp::time_stretch(audio->buffer, factor, topt));
+  });
 }
 
 oa_audio* oa_time_stretch(const oa_audio* audio, double rate, const oa_time_stretch_options* opt) {

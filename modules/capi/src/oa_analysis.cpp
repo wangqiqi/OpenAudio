@@ -47,30 +47,32 @@ oa_status oa_pitch_f0(const oa_audio* audio, const oa_pitch_options* opt, oa_pit
     }
   }
 
-  auto pitch = oa::analysis::pitchF0(audio->buffer, popt);
-  if (!pitch) {
-    return oa::capi::from_status(pitch.status());
-  }
+  OA_CAPI_TRY_STAT({
+    auto pitch = oa::analysis::pitchF0(audio->buffer, popt);
+    if (!pitch) {
+      return oa::capi::from_status(pitch.status());
+    }
 
-  const int n = static_cast<int>(pitch->f0_hz.size());
-  auto* f0 = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
-  auto* clarity = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
-  if (!f0 || !clarity) {
-    std::free(f0);
-    std::free(clarity);
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (int i = 0; i < n; ++i) {
-    f0[i] = pitch->f0_hz[static_cast<std::size_t>(i)];
-    clarity[i] = pitch->clarity[static_cast<std::size_t>(i)];
-  }
-  out->f0_hz = f0;
-  out->clarity = clarity;
-  out->n_frames = n;
-  out->hop_length = pitch->hop_length;
-  out->frame_length = pitch->frame_length;
-  out->sample_rate = pitch->sample_rate;
-  return oa::capi::make_ok();
+    const int n = static_cast<int>(pitch->f0_hz.size());
+    auto* f0 = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+    auto* clarity = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+    if (!f0 || !clarity) {
+      std::free(f0);
+      std::free(clarity);
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (int i = 0; i < n; ++i) {
+      f0[i] = pitch->f0_hz[static_cast<std::size_t>(i)];
+      clarity[i] = pitch->clarity[static_cast<std::size_t>(i)];
+    }
+    out->f0_hz = f0;
+    out->clarity = clarity;
+    out->n_frames = n;
+    out->hop_length = pitch->hop_length;
+    out->frame_length = pitch->frame_length;
+    out->sample_rate = pitch->sample_rate;
+    return oa::capi::make_ok();
+  });
 }
 
 void oa_pitch_result_free(oa_pitch_result* pitch) {
@@ -122,30 +124,32 @@ oa_status oa_vad_energy(const oa_audio* audio, const oa_vad_options* opt, oa_vad
     }
   }
 
-  auto vad = oa::analysis::vadEnergy(audio->buffer, vopt);
-  if (!vad) {
-    return oa::capi::from_status(vad.status());
-  }
+  OA_CAPI_TRY_STAT({
+    auto vad = oa::analysis::vadEnergy(audio->buffer, vopt);
+    if (!vad) {
+      return oa::capi::from_status(vad.status());
+    }
 
-  const int n = static_cast<int>(vad->speech.size());
-  auto* speech = static_cast<unsigned char*>(std::malloc(static_cast<std::size_t>(n)));
-  auto* energy = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
-  if (!speech || !energy) {
-    std::free(speech);
-    std::free(energy);
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (int i = 0; i < n; ++i) {
-    speech[i] = vad->speech[static_cast<std::size_t>(i)] ? 1 : 0;
-    energy[i] = vad->energy[static_cast<std::size_t>(i)];
-  }
-  out->speech = speech;
-  out->energy = energy;
-  out->n_frames = n;
-  out->hop_length = vad->hop_length;
-  out->frame_length = vad->frame_length;
-  out->sample_rate = vad->sample_rate;
-  return oa::capi::make_ok();
+    const int n = static_cast<int>(vad->speech.size());
+    auto* speech = static_cast<unsigned char*>(std::malloc(static_cast<std::size_t>(n)));
+    auto* energy = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+    if (!speech || !energy) {
+      std::free(speech);
+      std::free(energy);
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (int i = 0; i < n; ++i) {
+      speech[i] = vad->speech[static_cast<std::size_t>(i)] ? 1 : 0;
+      energy[i] = vad->energy[static_cast<std::size_t>(i)];
+    }
+    out->speech = speech;
+    out->energy = energy;
+    out->n_frames = n;
+    out->hop_length = vad->hop_length;
+    out->frame_length = vad->frame_length;
+    out->sample_rate = vad->sample_rate;
+    return oa::capi::make_ok();
+  });
 }
 
 void oa_vad_result_free(oa_vad_result* vad) {
@@ -168,17 +172,6 @@ oa_status oa_speech_segments(const oa_vad_result* vad, int min_speech_frames, in
     return oa::capi::make_ok();
   }
 
-  oa::analysis::VadResult cpp;
-  cpp.speech.resize(static_cast<std::size_t>(vad->n_frames));
-  cpp.energy.resize(static_cast<std::size_t>(vad->n_frames));
-  for (int i = 0; i < vad->n_frames; ++i) {
-    cpp.speech[static_cast<std::size_t>(i)] = vad->speech[i] != 0;
-    cpp.energy[static_cast<std::size_t>(i)] = vad->energy ? vad->energy[i] : 0.f;
-  }
-  cpp.hop_length = vad->hop_length;
-  cpp.frame_length = vad->frame_length;
-  cpp.sample_rate = vad->sample_rate;
-
   if (min_speech_frames <= 0) {
     min_speech_frames = 3;
   }
@@ -186,22 +179,35 @@ oa_status oa_speech_segments(const oa_vad_result* vad, int min_speech_frames, in
     pad_frames = 0;
   }
 
-  auto segs = oa::analysis::speechSegments(cpp, min_speech_frames, pad_frames);
-  if (segs.empty()) {
+  OA_CAPI_TRY_STAT({
+    oa::analysis::VadResult cpp;
+    cpp.speech.resize(static_cast<std::size_t>(vad->n_frames));
+    cpp.energy.resize(static_cast<std::size_t>(vad->n_frames));
+    for (int i = 0; i < vad->n_frames; ++i) {
+      cpp.speech[static_cast<std::size_t>(i)] = vad->speech[i] != 0;
+      cpp.energy[static_cast<std::size_t>(i)] = vad->energy ? vad->energy[i] : 0.f;
+    }
+    cpp.hop_length = vad->hop_length;
+    cpp.frame_length = vad->frame_length;
+    cpp.sample_rate = vad->sample_rate;
+
+    auto segs = oa::analysis::speechSegments(cpp, min_speech_frames, pad_frames);
+    if (segs.empty()) {
+      return oa::capi::make_ok();
+    }
+    auto* arr = static_cast<oa_time_segment*>(
+        std::malloc(segs.size() * sizeof(oa_time_segment)));
+    if (!arr) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (std::size_t i = 0; i < segs.size(); ++i) {
+      arr[i].start_sec = segs[i].start_sec;
+      arr[i].end_sec = segs[i].end_sec;
+    }
+    *out_segments = arr;
+    *out_count = static_cast<int>(segs.size());
     return oa::capi::make_ok();
-  }
-  auto* arr = static_cast<oa_time_segment*>(
-      std::malloc(segs.size() * sizeof(oa_time_segment)));
-  if (!arr) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (std::size_t i = 0; i < segs.size(); ++i) {
-    arr[i].start_sec = segs[i].start_sec;
-    arr[i].end_sec = segs[i].end_sec;
-  }
-  *out_segments = arr;
-  *out_count = static_cast<int>(segs.size());
-  return oa::capi::make_ok();
+  });
 }
 
 
@@ -260,35 +266,37 @@ oa_status oa_vad_spectral(const oa_audio* audio, const oa_spectral_vad_options* 
     }
   }
 
-  auto vad = oa::analysis::vadSpectral(audio->buffer, sopt);
-  if (!vad) {
-    return oa::capi::from_status(vad.status());
-  }
+  OA_CAPI_TRY_STAT({
+    auto vad = oa::analysis::vadSpectral(audio->buffer, sopt);
+    if (!vad) {
+      return oa::capi::from_status(vad.status());
+    }
 
-  const int n = static_cast<int>(vad->speech.size());
-  auto* speech = static_cast<unsigned char*>(std::malloc(static_cast<std::size_t>(n)));
-  auto* level = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
-  auto* period = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
-  if (!speech || !level || !period) {
-    std::free(speech);
-    std::free(level);
-    std::free(period);
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (int i = 0; i < n; ++i) {
-    speech[i] = vad->speech[static_cast<std::size_t>(i)] ? 1 : 0;
-    level[i] = vad->level_db[static_cast<std::size_t>(i)];
-    period[i] = vad->periodicity[static_cast<std::size_t>(i)];
-  }
-  out->speech = speech;
-  out->level_db = level;
-  out->periodicity = period;
-  out->n_frames = n;
-  out->hop_length = vad->hop_length;
-  out->frame_length = vad->frame_length;
-  out->sample_rate = vad->sample_rate;
-  out->noise_db = vad->noise_db;
-  return oa::capi::make_ok();
+    const int n = static_cast<int>(vad->speech.size());
+    auto* speech = static_cast<unsigned char*>(std::malloc(static_cast<std::size_t>(n)));
+    auto* level = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+    auto* period = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+    if (!speech || !level || !period) {
+      std::free(speech);
+      std::free(level);
+      std::free(period);
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (int i = 0; i < n; ++i) {
+      speech[i] = vad->speech[static_cast<std::size_t>(i)] ? 1 : 0;
+      level[i] = vad->level_db[static_cast<std::size_t>(i)];
+      period[i] = vad->periodicity[static_cast<std::size_t>(i)];
+    }
+    out->speech = speech;
+    out->level_db = level;
+    out->periodicity = period;
+    out->n_frames = n;
+    out->hop_length = vad->hop_length;
+    out->frame_length = vad->frame_length;
+    out->sample_rate = vad->sample_rate;
+    out->noise_db = vad->noise_db;
+    return oa::capi::make_ok();
+  });
 }
 
 void oa_spectral_vad_result_free(oa_spectral_vad_result* vad) {
@@ -313,20 +321,6 @@ oa_status oa_speech_segments_spectral(const oa_spectral_vad_result* vad, int min
     return oa::capi::invalid_arg("oa_speech_segments_spectral: empty vad");
   }
 
-  oa::analysis::SpectralVadResult cpp;
-  const std::size_t n = static_cast<std::size_t>(vad->n_frames);
-  cpp.speech.resize(n);
-  cpp.level_db.resize(n);
-  cpp.periodicity.resize(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    cpp.speech[i] = vad->speech[i] != 0;
-    cpp.level_db[i] = vad->level_db[i];
-    cpp.periodicity[i] = vad->periodicity[i];
-  }
-  cpp.hop_length = vad->hop_length;
-  cpp.frame_length = vad->frame_length;
-  cpp.sample_rate = vad->sample_rate;
-
   if (min_speech_frames <= 0) {
     min_speech_frames = 3;
   }
@@ -334,21 +328,37 @@ oa_status oa_speech_segments_spectral(const oa_spectral_vad_result* vad, int min
     pad_frames = 0;
   }
 
-  auto segs = oa::analysis::speechSegments(cpp, min_speech_frames, pad_frames);
-  if (segs.empty()) {
+  OA_CAPI_TRY_STAT({
+    oa::analysis::SpectralVadResult cpp;
+    const std::size_t n = static_cast<std::size_t>(vad->n_frames);
+    cpp.speech.resize(n);
+    cpp.level_db.resize(n);
+    cpp.periodicity.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      cpp.speech[i] = vad->speech[i] != 0;
+      cpp.level_db[i] = vad->level_db[i];
+      cpp.periodicity[i] = vad->periodicity[i];
+    }
+    cpp.hop_length = vad->hop_length;
+    cpp.frame_length = vad->frame_length;
+    cpp.sample_rate = vad->sample_rate;
+
+    auto segs = oa::analysis::speechSegments(cpp, min_speech_frames, pad_frames);
+    if (segs.empty()) {
+      return oa::capi::make_ok();
+    }
+    auto* arr = static_cast<oa_time_segment*>(std::malloc(segs.size() * sizeof(oa_time_segment)));
+    if (!arr) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (std::size_t i = 0; i < segs.size(); ++i) {
+      arr[i].start_sec = segs[i].start_sec;
+      arr[i].end_sec = segs[i].end_sec;
+    }
+    *out_segments = arr;
+    *out_count = static_cast<int>(segs.size());
     return oa::capi::make_ok();
-  }
-  auto* arr = static_cast<oa_time_segment*>(std::malloc(segs.size() * sizeof(oa_time_segment)));
-  if (!arr) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (std::size_t i = 0; i < segs.size(); ++i) {
-    arr[i].start_sec = segs[i].start_sec;
-    arr[i].end_sec = segs[i].end_sec;
-  }
-  *out_segments = arr;
-  *out_count = static_cast<int>(segs.size());
-  return oa::capi::make_ok();
+  });
 }
 
 /* --- Blind SNR --- */
@@ -385,25 +395,27 @@ oa_status oa_estimate_snr(const oa_audio* audio, const oa_snr_options* opt, oa_s
     }
   }
 
-  auto snr = oa::analysis::estimateSnr(audio->buffer, sopt);
-  if (!snr) {
-    return oa::capi::from_status(snr.status());
-  }
+  OA_CAPI_TRY_STAT({
+    auto snr = oa::analysis::estimateSnr(audio->buffer, sopt);
+    if (!snr) {
+      return oa::capi::from_status(snr.status());
+    }
 
-  const int n = static_cast<int>(snr->frame_db.size());
-  auto* frame_db = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
-  if (!frame_db) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (int i = 0; i < n; ++i) {
-    frame_db[i] = snr->frame_db[static_cast<std::size_t>(i)];
-  }
-  out->snr_db = snr->snr_db;
-  out->signal_db = snr->signal_db;
-  out->noise_db = snr->noise_db;
-  out->frame_db = frame_db;
-  out->n_frames = n;
-  return oa::capi::make_ok();
+    const int n = static_cast<int>(snr->frame_db.size());
+    auto* frame_db = static_cast<float*>(std::malloc(static_cast<std::size_t>(n) * sizeof(float)));
+    if (!frame_db) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (int i = 0; i < n; ++i) {
+      frame_db[i] = snr->frame_db[static_cast<std::size_t>(i)];
+    }
+    out->snr_db = snr->snr_db;
+    out->signal_db = snr->signal_db;
+    out->noise_db = snr->noise_db;
+    out->frame_db = frame_db;
+    out->n_frames = n;
+    return oa::capi::make_ok();
+  });
 }
 
 void oa_snr_result_free(oa_snr_result* r) {
@@ -446,24 +458,26 @@ oa_status oa_nonsilent_segments(const oa_audio* audio, const oa_silence_options*
     }
   }
 
-  auto segs = oa::analysis::nonsilentSegments(audio->buffer, sopt);
-  if (!segs) {
-    return oa::capi::from_status(segs.status());
-  }
-  if (segs->empty()) {
+  OA_CAPI_TRY_STAT({
+    auto segs = oa::analysis::nonsilentSegments(audio->buffer, sopt);
+    if (!segs) {
+      return oa::capi::from_status(segs.status());
+    }
+    if (segs->empty()) {
+      return oa::capi::make_ok();
+    }
+    auto* arr = static_cast<oa_time_segment*>(std::malloc(segs->size() * sizeof(oa_time_segment)));
+    if (!arr) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (std::size_t i = 0; i < segs->size(); ++i) {
+      arr[i].start_sec = (*segs)[i].start_sec;
+      arr[i].end_sec = (*segs)[i].end_sec;
+    }
+    *out_segments = arr;
+    *out_count = static_cast<int>(segs->size());
     return oa::capi::make_ok();
-  }
-  auto* arr = static_cast<oa_time_segment*>(std::malloc(segs->size() * sizeof(oa_time_segment)));
-  if (!arr) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (std::size_t i = 0; i < segs->size(); ++i) {
-    arr[i].start_sec = (*segs)[i].start_sec;
-    arr[i].end_sec = (*segs)[i].end_sec;
-  }
-  *out_segments = arr;
-  *out_count = static_cast<int>(segs->size());
-  return oa::capi::make_ok();
+  });
 }
 
 /* --- Onset detection --- */
@@ -522,23 +536,25 @@ oa_status oa_detect_onsets(const oa_audio* audio, const oa_onset_options* opt, d
     }
   }
 
-  auto onsets = oa::analysis::detectOnsets(audio->buffer, oopt);
-  if (!onsets) {
-    return oa::capi::from_status(onsets.status());
-  }
-  if (onsets->empty()) {
+  OA_CAPI_TRY_STAT({
+    auto onsets = oa::analysis::detectOnsets(audio->buffer, oopt);
+    if (!onsets) {
+      return oa::capi::from_status(onsets.status());
+    }
+    if (onsets->empty()) {
+      return oa::capi::make_ok();
+    }
+    auto* arr = static_cast<double*>(std::malloc(onsets->size() * sizeof(double)));
+    if (!arr) {
+      return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
+    }
+    for (std::size_t i = 0; i < onsets->size(); ++i) {
+      arr[i] = (*onsets)[i];
+    }
+    *out_times = arr;
+    *out_count = static_cast<int>(onsets->size());
     return oa::capi::make_ok();
-  }
-  auto* arr = static_cast<double*>(std::malloc(onsets->size() * sizeof(double)));
-  if (!arr) {
-    return oa::capi::from_status(oa::Status::error(oa::StatusCode::OutOfMemory, "oom"));
-  }
-  for (std::size_t i = 0; i < onsets->size(); ++i) {
-    arr[i] = (*onsets)[i];
-  }
-  *out_times = arr;
-  *out_count = static_cast<int>(onsets->size());
-  return oa::capi::make_ok();
+  });
 }
 
 }  // extern "C"
