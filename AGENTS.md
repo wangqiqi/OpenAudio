@@ -42,7 +42,7 @@ docs/
 | `highgui` | play + viz | `audioio`, `features`, … |
 | `analysis` | VAD, F0, … | `features`, … |
 | `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O | `core` |
-| `gui` | message-driven widgets + annotation editor | `annotation`, `core` |
+| `gui` | message-driven widgets + annotation editor + X11 window backend (`run_x11`, dlopen, headless-safe) | `annotation`, `core` |
 | `dnn` | inference compat layer | `core` |
 | `asr` / `tts` / `generation` | task APIs | via `dnn` + features/dsp as listed |
 | `capi` | C ABI facade (`oa/capi/*.h`) for bindings | `features`, `audiocodecs`, … |

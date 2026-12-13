@@ -2,6 +2,35 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [Unreleased]
+
+Window-backend sprint (SPRINT-11): `oa::gui` grows a real X11 window, so the
+annotation editor and the player become interactive. All additive — no
+existing signature changed.
+
+### Added
+
+- **gui**: X11 window backend (`include/oa/gui/x11.hpp`,
+  `src/x11_backend.cpp`) — `x11_available()` and
+  `run_x11(app, title, width, height, on_tick)`. `libX11.so.6` is loaded at
+  runtime via `dlopen` (zero link-time X11 dependency, no X11 types in any
+  public header); `run_x11` owns the event loop on the calling thread:
+  mouse press/release/motion → `MouseDown`/`MouseUp`/`MouseMove`, keysyms →
+  ASCII through a unit-tested pure function (editor key contract: `Tab`,
+  `Space`, `Delete`, `Backspace`, `Enter`, `Escape`, digits), `Expose` →
+  focus + redraw, `ConfigureNotify` → surface resize, `WM_DELETE_WINDOW` →
+  `request_quit()`. Headless / non-Linux → `NotImplemented` with a clear
+  message; the live test branch soft-skips without a display.
+- **gui**: `on_tick` hook on `run_x11` — runs on the event-loop thread at the
+  top of every iteration; the sanctioned place to post timed messages, since
+  `MessageQueue` is a lock-free FIFO owned by that thread.
+- **samples**: `annotator --window` — interactive annotation editor session
+  (drag-create/move/resize, keyboard flow, `--save`/`--export` as usual);
+  `player --window` — wall-clock transport with a live waveform cursor,
+  `Space` = play/pause, `on_tick`-posted `Timer` messages (~30 Hz). Both
+  flags are mutually exclusive with `--demo` and fail gracefully (clear
+  error + non-zero exit) when no display is available.
+
 ## [1.4.0] - 2026-12-13
 
 Speech-annotation sprint (SPRINT-10): a built-in annotation data model, four

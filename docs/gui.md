@@ -2,9 +2,11 @@
 
 `oa::gui` is OpenAudio's in-tree GUI foundation: a small message-driven widget
 system plus an `App` runtime, built so that **every behavior is testable without
-a display**. It powers the [`player`](../samples/player/audio_player.cpp) sample
-(waveform + annotations + transport over `audioio`), and it is the seed for a
-future window backend.
+a display**. It powers the [`player`](../samples/player/audio_player.cpp) and
+[`annotator`](../samples/annotator/annotator.cpp) samples (waveform +
+annotations + transport over `audioio`; drag/keyboard annotation editing), and
+— since SPRINT-11 — an in-tree **X11 window backend** turns both into real
+interactive windows while the headless path stays the testing default.
 
 Design goals, in order:
 
@@ -27,7 +29,7 @@ input sources ──post──▶ MessageQueue ──▶ App::step/run ──▶
     timers,                                   │          hit-test + paint
     callbacks)                                 ▼                 ▼
                                         exactly one        Surface (RGBA /
-                                         repaint/step       future window backend)
+                                         repaint/step       X11 window backend)
 ```
 
 - **`Message` / `MessageQueue`** — plain data (`type`, `pos`, `button`, `key`,
@@ -107,6 +109,48 @@ change that. The tradeoffs, recorded here and in the sample header:
   default `BUILD_LIST`) → the sample prints a note and keeps running; UI,
   playhead and annotations are unaffected.
 
+## Window backend — X11 via `dlopen` (SPRINT-11)
+
+Since SPRINT-11 the gui module ships a real window backend for Linux, in the
+same `dlopen` shape as `highgui::imshow` and the ALSA path in `audioio`:
+`libX11.so.6` is resolved at runtime, so the default build has **no
+link-time X11 dependency** and no X11 type ever reaches `include/oa/**`
+(hard rule 3). The implementation lives in `modules/gui/src/x11_backend.cpp`;
+the public face is `include/oa/gui/x11.hpp`:
+
+- `bool x11_available()` — true when a window can be opened (Linux, loadable
+  `libX11.so.6`, openable `DISPLAY`). Headless answers false; callers
+  soft-skip or report a clear error (the audioio device pattern).
+- `Status run_x11(App& app, const std::string& title, int width = 640,
+  int height = 400, const std::function<void()>& on_tick = nullptr)` — opens
+  the window and **owns the event loop** on the calling thread: X events are
+  posted as `Message`s, each round dispatches them and repaints the root into
+  the window surface, and the result is blitted (`XPutImage`, visual-aware
+  channel scaling). `WM_DELETE_WINDOW` → `request_quit()`; `Expose` → focus +
+  redraw; `ConfigureNotify` → surface resize (the root relayout flows through
+  `App::step` for free). No display → `NotImplemented` with an explicit
+  message; non-positive sizes → `InvalidArg`.
+
+Input mapping is small and pure: mouse press/release/motion → `MouseDown` /
+`MouseUp` / `MouseMove` (button 0/1/2), keysyms → ASCII through a unit-tested
+pure function covering the editor's key contract (`Tab`, `Space`, `Delete`,
+`Backspace`, `Enter`, `Escape`, digits, Latin-1 printables).
+
+**`on_tick` is the sanctioned timer channel.** `MessageQueue` is a lock-free
+FIFO owned by the loop thread, so nothing outside that thread may post. The
+optional `on_tick` hook runs on the loop thread at the top of every iteration;
+samples that want wall-clock motion throttle inside it and post `Timer`
+messages from there (`player --window` posts ~30 Hz for the live playhead).
+
+Samples opt in with a `--window` flag (mutually exclusive with `--demo`):
+`annotator --window` runs the interactive annotation editor,
+`player --window` runs the transport with `Space` = play/pause and a
+live waveform cursor. Both fail gracefully (clear error + non-zero exit) when
+no display is available. Design rationale, rejected options (code sharing
+with highgui, a background timer thread) and the machine-specific X quirks
+that shaped verification are recorded in
+[`research/decisions/gui-x11-backend.md`](../research/decisions/gui-x11-backend.md).
+
 ## Relation to GuiLite
 
 `oa::gui` absorbs three design ideas from
@@ -125,9 +169,9 @@ courtesy for the ideas, which are the interesting part. If that ever changes
 (even a single copied line), the license must be re-evaluated per the
 [hard rules](../AGENTS.md) before merging.
 
-## Future work (out of SPRINT-09 scope)
+## Future work
 
-- Window backend (X11/SDL via `dlopen`, mirroring the `highgui` `imshow`
-  pattern) implementing `Surface` + posting real input messages.
-- Themes / skins, touch & multi-point input.
+- Window backends beyond X11 (SDL/Windows/macOS), touch & multi-point input,
+  HiDPI per-screen scaling — the X11 backend is the pattern to extend.
+- Themes / skins.
 - Richer annotation editing (region drawing, undo), multi-track annotations.

@@ -224,9 +224,12 @@ what remains is the deferred vocoder and one piece of housekeeping.
   reuse: headless-testable widgets (`Label`/`Button`/`Slider`/
   `StackContainer`/`WaveformView`/`AnnotationLayer`), the `App` runtime, v1
   annotation persistence, and a playable `player` sample wired to `audioio`
-  (best-effort transport, wall-clock playhead, device soft-skip). A window
-  backend (X11/SDL, mirroring the `highgui` dlopen pattern) is the natural
-  next step. See `docs/gui.md`.
+  (best-effort transport, wall-clock playhead, device soft-skip).
+  **SPRINT-11 (v1.5.0 candidate): the window backend landed** — X11 via
+  `dlopen` (`run_x11` event loop, keysym→ASCII, resize, WM close; headless →
+  `NotImplemented`), plus `annotator --window` / `player --window`
+  interactive sessions. See `docs/gui.md` and
+  `research/decisions/gui-x11-backend.md`.
 - **`oa::annotation` — built-in speech annotation (landed, SPRINT-10).**
   Pure data model (tiers: span / speaker / transcription / point; per-tier
   label sets) + four interchange formats (JSON v2 source of truth, Praat
@@ -236,8 +239,9 @@ what remains is the deferred vocoder and one piece of housekeeping.
   VAD/ASR pre-label → correction → export. Ideas from Praat/ELAN/Label
   Studio/CVAT/stable-ts absorbed, zero code imported — see
   `research/decisions/annotation-formats.md` and `docs/annotation.md`.
-  Next steps recorded below: undo/redo, char-level forced alignment (SPIKE),
-  and the gui window backend that turns the editor interactive.
+  **SPRINT-11**: the gui window backend landed, so the editor is interactive
+  (`annotator --window`); remaining next steps recorded below: undo/redo and
+  char-level forced alignment (SPIKE).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
@@ -261,6 +265,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
 | PNG encoder | **Resolved**: in-tree deflate encoder with two whole-image filter strategies (`highgui/deflate.cpp`, `research/decisions/png-filter-selection.md`); palette PNGs shipped in v1.0.1 | — |
 | Thread pool vs fork-join | **Resolved**: persistent pool shipped; default serial, nested parallel degenerates gracefully | — |
 | GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see `research/decisions/imshow-backend.md` | — |
+| GUI window backend for `oa::gui` | **Resolved (SPRINT-11)**: private X11 backend in `modules/gui` (`run_x11` event loop, keysym→ASCII, `on_tick` timer hook, headless → `NotImplemented`); no code shared with highgui (different event models) — see `research/decisions/gui-x11-backend.md` | — |
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
 | dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `research/decisions/dnn-real-models.md` | — |
