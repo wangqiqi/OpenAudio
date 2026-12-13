@@ -5,8 +5,8 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.2.0 released** — the API freeze is cut, and
-v1.0.1, v1.1.0, and v1.2.0 have shipped on top of it. The v0.8 and v0.9 themes
+Status reference point: **v1.2.1 released** — the API freeze is cut, and
+v1.0.1, v1.1.0, v1.2.0, and v1.2.1 have shipped on top of it. The v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics), the v1.0
 pre-freeze work, and the first v1.x exploration round are all merged and
 tagged; see the landed lists below and the CHANGELOG. Next stop: the
@@ -168,7 +168,7 @@ decision docs, not here.
   `.cpp`, never the default build); `Session` loads and runs ONNX models,
   pinned by a 1x3 identity-model test. **asr now runs whisper-tiny end-to-end
   (SPRINT-04); tts/generation task APIs still await real models** (CHANGELOG
-  1.0.1 + Unreleased).
+  1.0.1 + 1.2.0).
 - **opencv_bridge A/V sync** — `frame_to_sample` / `sample_to_frame` /
   `frame_to_microseconds` / `audio_slice_for_frames` (`sync.hpp`;
   CHANGELOG 1.0.1).
@@ -183,7 +183,7 @@ decision docs, not here.
   melSpectrogram 1.19x, mfcc 1.21x, pitchF0 1.23x (CHANGELOG 1.1.0).
   Dispatch paths agree within a tight relative tolerance (1e-12, with the
   DFT-reference correctness gate at 1e-8) — bit-identity across
-  independently compiled FP paths is not portable (CHANGELOG Unreleased).
+  independently compiled FP paths is not portable (CHANGELOG 1.2.0).
   Non-x86 SIMD stays out of scope — the promise is AVX2 + scalar fallback.
 
 **Next round — candidates (re-triaged 2026-12-12)**
@@ -201,7 +201,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
   (G2P/espeak-ng frontend is GPL/LGPL-class); generation recorded as finding
   (no small permissive ONNX candidate). **SPRINT-05**: the non-pow2 DFT
   preprocess bottleneck behind it was cut ~12× (twiddle-cached `dft_magnitude`),
-  ~3.5× end-to-end (CHANGELOG Unreleased).
+  ~3.5× end-to-end (CHANGELOG 1.2.0).
 - ~~**ASR inference latency — session reuse is the real lever.**~~ **Landed
   (SPRINT-07 + SPRINT-08)**: an explicit `asr::Recognizer` type (Option A) —
   `Recognizer::create` loads the whisper encoder/decoder ONNX sessions + BPE

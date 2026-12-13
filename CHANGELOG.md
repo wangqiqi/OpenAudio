@@ -2,7 +2,12 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.2.1] - 2026-12-13
+
+Collects the work since v1.2.0: cross-call ASR session reuse (`Recognizer`),
+an opt-in decoder KV-cache, and a Bluestein chirp-z DFT for non-power-of-two
+sizes ≥ 128. All additive — no existing signature changed — and the
+whisper-tiny transcript stays byte-identical.
 
 ### Added
 
