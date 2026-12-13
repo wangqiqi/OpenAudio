@@ -1,0 +1,77 @@
+# SPIKE:强制对齐可行性(whisper-tiny token 时间戳)
+
+**Date**: 2026-12-13
+**Status**: Spike complete — 只读调研;结论:当前导出拿不到 token 时间戳,
+词级对齐需要「带 cross-attention 输出的 decoder 重导出」或留在启发式
+**Scope**: 零生产代码;本文档 + 下 sprint TASK 草案
+
+---
+
+## 问题
+
+标注编辑器(v1.6.0 候选)的预标注目前把 `oa::asr` 的文本按**字符数加权**摊到
+VAD 语音段上(`samples/annotator/annotator.cpp:17-18`,
+`docs/annotation.md:118`),文档明言这是 *correction aid, not an alignment*。
+要让预标注真正可用,需要词级(或 token 级)时间戳——即强制对齐。问题:
+whisper-tiny + 现有 ORT 基建,能不能拿到?代价多大?
+
+## 实测事实(本机,只读)
+
+1. **`oa::asr::Transcript` 只有 `text`**(`modules/asr/include/oa/asr/asr.hpp:22-25`),
+   无 token/时间戳字段。
+2. **decoder 图输出清单**(`decoder_model.onnx`,onnx-community/whisper-tiny 包,
+   `/data/test-jw/models/whisper-tiny-onnx/`,ORT InferenceSession 实查):
+   - `logits [B, T_dec, 51865]`
+   - `present.{0..3}.decoder.key/value`(自注意力 KV 缓存)
+   - `present.{0..3}.encoder.key/value`(cross-attention KV 缓存)
+   - **没有** cross-attention 权重、**没有** decoder hidden states。
+   → KV 缓存只是 K/V 张量;要算注意力权重还缺 Q 侧(decoder hidden),图里
+   不暴露,**当前导出在图层面拿不到任何对齐信号**。
+3. encoder 只输出 `last_hidden_state [1,1500,384]`(30 s @ 100 帧/s → 1500 帧,
+   每帧 10 ms 粒度可用)。
+4. `dnn::Session` 已支持按名选输出(`output_names`,`dnn.hpp:50,63`)——图里
+   有的话,树内取额外输出**无结构障碍**,不用改 dnn 层。
+5. 本机 python 环境只有 `onnxruntime`,**无 torch/transformers/onnx 包**——
+   任何重导出都要先建离线环境(pip 装 torch+transformers,~GB 级下载)。
+
+## 路线对比
+
+| 路线 | 做法 | 精度上限 | 代价 | 判定 |
+|------|------|----------|------|------|
+| **A. cross-attention 对齐**(whisperX 式) | 重导出 decoder 带 4 层 cross-attn 权重输出;逐生成 token 取注意力→帧分布,词内 token 聚合 + DP/Viterbi 切词边界 | 词级 ±1~2 帧(10–20 ms) | 离线重导出(torch+transformers 环境 + 自定义 forward 加图输出);树内 asr 增 `align()` 路径吃额外输出 | **唯一能到词级的路线;可行性未实证(本机无 torch 环境)** |
+| **B. 启发式增强** | 保留字符加权,但在 VAD 段内用帧能量谷(analysis 已有能量 VAD 基建)切候选词边界,再按字符数摊 | 段级,段内边界糙 | 极小,纯树内 | 保底;精度天花板低 |
+| **C. 外部工具**(stable-ts / MFA / aeneas) | 直接调 | 高 | 违反 in-tree-first 硬规则(AGENTS.md #1)+ 外部模型/依赖 | **否决**(`research/decisions/annotation-formats.md` 已有此口径) |
+| **D. 独立对齐模型**(CTC/DTW + 文本嵌入) | 训练或引入 aligner | 未知 | 重,whisper 生态无现成轻量对齐器 | 否决 |
+
+## 结论
+
+1. **现状即答案的一半**:现有导出图拿不到 token 时间戳——「whisper 自带时间戳」
+   是幻觉,whisper 本体不输出时间戳,whisperX 的时间戳也是从 cross-attention
+   二次计算的。
+2. **词级对齐只有路线 A 一条路**,且它的第一道门槛不在树内,在离线导出环境
+   (本机缺 torch/transformers)。建议下个 sprint 先做**廉价原型验证**再决定
+   是否投产,别直接改 asr 公共 API。
+3. **路线 B 可以先行**:不动模型、不动 ABI,把预标注从「摊平」升级为
+   「段内能量切分 + 字符摊分」,对 CC0 短语音的实用度已有明显收益。
+
+## 下 sprint TASK 草案
+
+- **TASK-A(原型,先做)**:`.scratch/align-proto/` 离线脚本(或临时 venv):
+  用 HF transformers `output_attentions=True` 跑 whisper-tiny 对
+  `samples/testdata/speech/` 的 CC0 短语音,导出 cross-attn,DP 切词边界,
+  与人工标注的 2–3 个黄金区间对比,报**词边界平均绝对误差**。
+  门槛:误差 ≤ 200 ms 才值得投产;> 500 ms 则放弃路线 A,转 B。
+  产出:findings 追加到本文档 + 决策记录。
+- **TASK-B(树内,视 A 结果)**:若 A 过门槛——重导出 decoder 带 attention
+  输出入 `3rdparty/`(或模型包约定),`oa::asr` 增 `StatusOr<AlignedTranscript>
+  align(const AudioBuffer&, ...)`,annotator `--align` 接线;若 A 不过——
+  实现路线 B 的能量切分预标注。
+- **无论 A/B**:预标注区间继续带 `meta["src"]` 溯源标注,对齐结果只进
+  correction-aid 通道,不冒充人工标注(沿用 annotation-formats 决策口径)。
+
+## 参考
+
+- whisperX(Maria Attwood et al.)cross-attention + forced alignment 思路;
+  其时间戳本质是注意力后处理,非模型原生输出。
+- `research/decisions/dnn-real-models.md`:whisper-tiny 包选型与预处理对齐史。
+- `research/decisions/annotation-formats.md`:stable-ts/MFA 否决先例。
