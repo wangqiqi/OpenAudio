@@ -110,7 +110,7 @@ headlessly:
 ```text
 annotator [wav] [--vad] [--asr] [--model dir]
            [--load doc] [--save out] [--export fmt [path]]
-           [--demo] [--out frame.ppm]
+           [--demo] [--out frame.ppm] [--window]
 ```
 
 - `--vad` — energy VAD (`oa::analysis`) cuts speech segments into the
@@ -122,9 +122,13 @@ annotator [wav] [--vad] [--asr] [--model dir]
   timestamps, so this is a *correction aid*, not an alignment; word-level
   forced alignment is researched in `research/spikes/forced-alignment.md`
   (route A awaits an offline cross-attention re-export prototype, deferred by
-  decision). Without an
-  asr-enabled build (or a model bundle) `--asr` soft-skips with a note —
-  same guard pattern as the `player` sample's `audioio`.
+  decision). Without an asr-enabled build (or a model bundle) `--asr`
+  soft-skips with a note — same guard pattern as the `player` sample's
+  `audioio`.
+- `--window` — open the interactive annotation editor in the X11 window
+  backend (SPRINT-11). No display → the backend's `NotImplemented`
+  propagates as a non-zero exit (the headless `--demo` path stays the
+  default). Alternative session mode to `--demo`.
 - `--load` / `--save` / `--export` — format by extension
   (`.json` / `.txt` / `.TextGrid` / `.rttm` / `.ctm`).
 - `--demo --out frame.ppm` — a scripted, deterministic editor session:

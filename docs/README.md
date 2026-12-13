@@ -23,5 +23,7 @@ records behind shipped features:
 | [png-filter-selection.md](../research/decisions/png-filter-selection.md) | PNG filters chosen per image, not per row |
 | [imshow-backend.md](../research/decisions/imshow-backend.md) | X11 via `dlopen` for `imshow` / `waitKey` |
 | [annotation-formats.md](../research/decisions/annotation-formats.md) | annotation model + interchange formats; ideas absorbed, zero code imported |
+| [dnn-real-models.md](../research/decisions/dnn-real-models.md) | real-model selection for `dnn` (whisper-tiny ONNX packaging, preprocessing alignment) |
+| [gui-x11-backend.md](../research/decisions/gui-x11-backend.md) | X11 window backend via `dlopen` (`run_x11`, headless-safe) |
 
 License comparisons live under [`../research/comparisons/`](../research/comparisons/).
