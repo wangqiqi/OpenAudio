@@ -340,6 +340,10 @@ void AnnotationEditor::relayout() {
 void AnnotationEditor::paint(oa::gui::Surface& s) {
   const Rect r = bounds_;
   if (r.height < kStatusHeight) return;
+  // paint_tree() never clears the surface, so every strip paints its own
+  // background — WaveformView is an overlay widget and does not clear its
+  // bounds, which would ghost the playhead line once per repaint.
+  if (wave_) s.fill_rect(wave_->bounds(), colors::black);
   const Rect strip{r.x, r.bottom() - kStatusHeight, r.width, kStatusHeight};
   s.fill_rect(strip, colors::light_gray);
   font::draw(s, status_text(),

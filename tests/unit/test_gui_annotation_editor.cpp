@@ -5,6 +5,7 @@
 // is pinned by color checks. Style mirrors the other tests: hand-rolled
 // CHECK, no framework.
 
+#include <oa/core/core.hpp>
 #include <oa/gui/gui.hpp>
 
 #include <iostream>
@@ -499,6 +500,24 @@ int main() {
     // Gutter column in the strip is also clamped onto the axis.
     CHECK(ed->handle_message(mouse(MessageType::MouseDown, 10, 50)));
     CHECK(ed->cursor_sec() == 0.0);
+  }
+
+  // --- repaint clears the previous playhead (no ghost lines) ---
+  // paint_tree() never clears the surface; the editor must repaint the
+  // wave strip background or the cursor ghosts once per Timer tick.
+  {
+    Document doc = make_doc();
+    auto ed = make_editor(&doc);
+    oa::AudioBuffer wav(64000, oa::AudioFormat{16000, 1});  // 4.0 s silence
+    ed->set_waveform(&wav);
+    ed->set_cursor_sec(0.5);  // frame 8000 → col 8000*450/64000 = 56
+    RasterSurface s(kW, kH);
+    ed->paint_tree(s);
+    CHECK(s.pixel_at(Point{56, 10}) == colors::red);
+    ed->set_cursor_sec(2.0);  // frame 32000 → col 225
+    ed->paint_tree(s);
+    CHECK(s.pixel_at(Point{225, 10}) == colors::red);
+    CHECK(s.pixel_at(Point{56, 10}) == colors::black);  // old cursor gone
   }
 
   // --- empty / document-less editor is inert but safe ---
