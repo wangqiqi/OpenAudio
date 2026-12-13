@@ -255,14 +255,16 @@ what remains is the deferred vocoder and one piece of housekeeping.
   timbre and polyphonic material is on record
   (`research/decisions/time-stretch.md`) — a second engine would have to
   beat that result, not repeat it.
-- **Packaging ports follow-through — templates aligned to 1.5.0; upstream
+- **Packaging ports follow-through — templates aligned to 1.7.0; upstream
   bump pending.** CHANGELOG 1.0.0's "submitted upstream" is confirmed: the
   vcpkg port is an open (unmerged) PR `microsoft/vcpkg#55684`, and the Homebrew
   formula lives at `wangqiqi/homebrew-tap/Formula/openaudio.rb`. Both upstream
   copies still pin **v1.0.0**, while `packaging/` templates now target
-  **v1.5.0** (url + freshly computed sha256/sha512, SPRINT-12 housekeeping).
+  **v1.7.0** (url + freshly computed sha256/sha512, post-v1.7.0 alignment).
   At the next release, bump the tap formula and the vcpkg PR to the new
-  version to keep them in lockstep.
+  version to keep them in lockstep. Note: the v1.7.0 tarball predates the
+  1.7.0 CMake `project()` bump (frozen by the tag), so binaries built from
+  it still report 1.5.0 — self-consistency resumes from the next tag.
 
 ---
 
