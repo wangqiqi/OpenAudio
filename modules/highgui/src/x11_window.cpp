@@ -1,6 +1,7 @@
 #include "x11_window.hpp"
 
 #include <chrono>
+#include <cstdio>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -59,6 +60,8 @@ struct X11Lib {
   // XSetWMProtocols returns X11's `Status` (an int), not oa::Status — the
   // name collides inside namespace oa, so spell the type out.
   int (*set_wm_protocols)(Display*, Window, Atom*, int) = nullptr;
+  int (*set_error_handler)(Display*, int (*)(Display*, XErrorEvent*)) = nullptr;
+  void (*get_error_text)(Display*, int, char*, int) = nullptr;
 };
 
 bool load_x11(X11Lib* lib) {
@@ -97,6 +100,8 @@ bool load_x11(X11Lib* lib) {
   OA_LOAD(lookup_keysym, "XLookupKeysym");
   OA_LOAD(intern_atom, "XInternAtom");
   OA_LOAD(set_wm_protocols, "XSetWMProtocols");
+  OA_LOAD(set_error_handler, "XSetErrorHandler");
+  OA_LOAD(get_error_text, "XGetErrorText");
 #undef OA_LOAD
   return ok;
 }
@@ -128,6 +133,24 @@ X11State& state() {
   return *s;
 }
 
+// X error handler: print and continue. The libX11 on this platform's
+// default handler *terminates the process* when an error is read (observed
+// on Xvfb: any BadMatch kills the client) — unacceptable for a display
+// backend that must survive transient X errors (focus races, resize
+// flicker). Runs on the thread making X calls, which already holds
+// X11State::mu — hence no locking here; state() itself does not lock.
+int x11_error_handler(Display* dpy, XErrorEvent* ev) {
+  char text[128] = {0};
+  X11State& s = state();
+  if (s.lib.get_error_text != nullptr) {
+    s.lib.get_error_text(dpy, ev->error_code, text, sizeof(text) - 1);
+  }
+  std::fprintf(stderr, "highgui::x11: X error %d (%s) request %u serial %lu — continuing\n",
+               static_cast<int>(ev->error_code), text, static_cast<unsigned>(ev->request_code),
+               static_cast<unsigned long>(ev->serial));
+  return 0;
+}
+
 bool ensure_display(X11State& s) {
   if (s.dpy != nullptr) {
     return true;
@@ -142,6 +165,7 @@ bool ensure_display(X11State& s) {
   if (s.dpy == nullptr) {
     return false;
   }
+  s.lib.set_error_handler(s.dpy, x11_error_handler);
   s.screen = s.lib.default_screen(s.dpy);
   s.root = s.lib.root_window(s.dpy, s.screen);
   s.gc = s.lib.default_gc(s.dpy, s.screen);
