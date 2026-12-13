@@ -429,6 +429,52 @@ int main() {
     }
   }
 
+  // --- energyValleys: pause candidates for boundary snapping (SPRINT-13) ---
+  {
+    // Three vowel-like bursts separated by digital silence:
+    // burst [0.0,0.4), gap [0.4,0.6), burst [0.6,0.8), gap [0.8,1.0),
+    // burst [1.0,1.4), gap [1.4,1.5) — three gaps, three valleys.
+    std::vector<float> y(sr + sr / 2, 0.f);  // 1.5 s
+    add_harmonics(y, 0, sr * 2 / 5, 150.f, 0.3f);
+    add_harmonics(y, sr * 3 / 5, sr * 1 / 5, 220.f, 0.3f);
+    add_harmonics(y, sr, sr * 2 / 5, 180.f, 0.3f);
+    const oa::AudioBuffer buf = buffer_of(y);
+    auto vad = oa::analysis::vadEnergy(buf);
+    CHECK(vad.ok());
+    const oa::analysis::TimeSegment full{0.0, 1.5};
+    auto v = oa::analysis::energyValleys(vad.value(), full);
+    CHECK(v.size() == 3);
+    if (v.size() == 3) {
+      // Valleys land inside the gaps (frame-quantized), in time order.
+      CHECK(v[0] > 0.35 && v[0] < 0.65);
+      CHECK(v[1] > 0.75 && v[1] < 1.05);
+      CHECK(v[2] > 1.35 && v[2] < 1.5);
+      CHECK(v[0] < v[1] && v[1] < v[2]);
+    }
+
+    // min_separation wider than the largest pairwise spacing collapses to one.
+    oa::analysis::ValleyOptions wide;
+    wide.min_separation_sec = 1.1;
+    CHECK(oa::analysis::energyValleys(vad.value(), full, wide).size() == 1);
+
+    // depth_ratio 0 admits nothing (no energy is below mean × 0).
+    oa::analysis::ValleyOptions strict;
+    strict.depth_ratio = 0.0f;
+    CHECK(oa::analysis::energyValleys(vad.value(), full, strict).empty());
+
+    // A steady tone over the queried range has no minima (its ramp edges sit
+    // outside the range; phase ripple stays above the depth threshold).
+    std::vector<float> ty(2 * sr, 0.f);
+    add_harmonics(ty, 0, 2 * sr, 150.f, 0.3f);
+    auto tvad = oa::analysis::vadEnergy(buffer_of(ty));
+    CHECK(tvad.ok());
+    CHECK(oa::analysis::energyValleys(tvad.value(), oa::analysis::TimeSegment{0.2, 1.8}).empty());
+
+    // Degenerate ranges: zero length and fully out of the buffer.
+    CHECK(oa::analysis::energyValleys(vad.value(), oa::analysis::TimeSegment{0.5, 0.5}).empty());
+    CHECK(oa::analysis::energyValleys(vad.value(), oa::analysis::TimeSegment{10.0, 11.0}).empty());
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s), median_f0=" << med << "\n";
     return 1;

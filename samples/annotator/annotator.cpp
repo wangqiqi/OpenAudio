@@ -14,10 +14,11 @@
 //   --vad  energy VAD (oa::analysis) cuts speech segments into the events
 //          tier (label "speech", meta src=vad).
 //   --asr  whisper-tiny (oa::asr, build-ort only) transcribes and distributes
-//          the words over the VAD speech time, character-count weighted
-//          (meta src=asr). oa::asr returns text without token timestamps,
-//          so this is a heuristic prefill for correction — forced alignment
-//          is out of scope here; see research/spikes/forced-alignment.md.
+//          the words over the VAD speech time, character-count weighted with
+//          boundaries snapped to energy valleys (meta src=asr). oa::asr
+//          returns text without token timestamps, so this is a heuristic
+//          prefill for correction — forced alignment is out of scope here;
+//          see research/spikes/forced-alignment.md.
 //
 // --demo runs the AnnotationEditor headlessly: every interaction is an
 // injected Message (gutter click, drag-create, drag-move, number keys, Tab,
@@ -59,6 +60,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -82,6 +84,10 @@ namespace gui = oa::gui;
 constexpr const char* kEventsTier = "events";
 constexpr const char* kSpeakerTier = "speaker";
 constexpr const char* kWordsTier = "words";
+
+// --asr word-boundary snapping (SPRINT-13): an internal boundary may move to
+// an energy valley at most this far from its character-weighted position.
+constexpr double kSnapRadiusSec = 0.15;
 
 // ---- small path helpers ----------------------------------------------------
 
@@ -238,6 +244,7 @@ int prefill_asr(Document& doc, const oa::AudioBuffer& wav,
     std::cout << "  --asr: empty transcript — nothing to prefill\n";
     return 0;
   }
+  const std::size_t n_words = words.size();
 
   // Timeline = concatenated VAD speech spans; without --vad, the whole clip.
   std::vector<oa::analysis::TimeSegment> windows = vad_segs;
@@ -269,21 +276,77 @@ int prefill_asr(Document& doc, const oa::AudioBuffer& wav,
     return windows.back().end_sec;
   };
 
-  double cursor = 0.0;
-  for (const auto& w : words) {
-    const double span = static_cast<double>(w.size()) / total_chars * total;
+  // Character-weighted boundaries b[0..N] along the concatenated timeline.
+  std::vector<double> b(n_words + 1, 0.0);
+  {
+    double cursor = 0.0;
+    for (std::size_t i = 0; i < n_words; ++i) {
+      b[i] = map_pos(cursor);
+      cursor += static_cast<double>(words[i].size()) / total_chars * total;
+    }
+    b[n_words] = map_pos(cursor);
+  }
+
+  // Energy-aware snapping (SPRINT-13, route B): candidate pauses are valleys
+  // of the smoothed frame energy inside each speech window; an internal
+  // boundary moves to the nearest valley within kSnapRadiusSec, provided it
+  // stays strictly after the previous boundary. View state and word order are
+  // never touched — this only nudges where the correction aid lands.
+  int snapped = 0;
+  if (n_words > 1) {
+    auto vad = oa::analysis::vadEnergy(wav);
+    if (!vad.ok()) {
+      std::cerr << "  --asr: energy VAD failed (" << vad.status().message()
+                << ") — boundaries stay character-weighted\n";
+    } else {
+      std::vector<double> valleys;
+      for (const auto& w : windows) {
+        auto vs = oa::analysis::energyValleys(vad.value(), w);
+        valleys.insert(valleys.end(), vs.begin(), vs.end());
+      }
+      std::sort(valleys.begin(), valleys.end());
+      std::vector<double> snapped_b = b;
+      for (std::size_t i = 1; i < n_words; ++i) {
+        double best = b[i];
+        double best_d = kSnapRadiusSec;
+        for (const double v : valleys) {
+          const double d = std::fabs(v - b[i]);
+          if (d < best_d) {
+            best_d = d;
+            best = v;
+          }
+        }
+        if (best != b[i] && best > snapped_b[i - 1]) {
+          snapped_b[i] = best;
+          ++snapped;
+        }
+      }
+      // Degenerate guard: a span shorter than the snap radius can cross;
+      // clamp so intervals stay well-formed (end == start is allowed).
+      for (std::size_t i = 1; i < n_words; ++i) {
+        if (snapped_b[i] < snapped_b[i - 1]) snapped_b[i] = snapped_b[i - 1];
+      }
+      b.swap(snapped_b);
+    }
+  }
+
+  for (std::size_t i = 0; i < n_words; ++i) {
     Interval iv;
-    iv.start = map_pos(cursor);
-    iv.end = map_pos(cursor + span);
-    iv.label = w;
+    iv.start = b[i];
+    iv.end = b[i + 1];
+    iv.label = words[i];
     iv.meta["src"] = "asr";
     if (!doc.add_interval(kWordsTier, std::move(iv)).ok()) return -1;
-    cursor += span;
   }
-  std::cout << "  --asr: prefilled " << words.size() << " word intervals ("
+  std::cout << "  --asr: prefilled " << n_words << " word intervals ("
             << (vad_segs.empty() ? "full duration" : "VAD speech")
-            << ", character-weighted — correct them in the editor)\n";
-  return static_cast<int>(words.size());
+            << ", character-weighted";
+  if (snapped > 0) {
+    std::cout << ", " << snapped << " boundar" << (snapped == 1 ? "y" : "ies")
+              << " snapped to energy valleys";
+  }
+  std::cout << " — correct them in the editor)\n";
+  return static_cast<int>(n_words);
 }
 #endif  // OA_SAMPLE_HAVE_ASR
 

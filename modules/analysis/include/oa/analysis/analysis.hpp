@@ -40,6 +40,27 @@ StatusOr<VadResult> vadEnergy(const AudioBuffer& input, const VadOptions& opt = 
 std::vector<TimeSegment> speechSegments(const VadResult& vad, int min_speech_frames = 3,
                                         int pad_frames = 1);
 
+struct ValleyOptions {
+  /// Moving-average window over the frame energies (odd, clamped to [1, frames]).
+  int smooth_frames = 3;
+  /// A candidate must dip below this fraction of the range's mean frame energy.
+  float depth_ratio = 0.35f;
+  /// Greedy thinning: kept valleys are at least this far apart (deepest first).
+  double min_separation_sec = 0.08;
+  /// Cap on returned valleys (the deepest ones are kept).
+  std::size_t max_valleys = 64;
+};
+
+/// Candidate word/pause boundary times (seconds, frame-start convention like
+/// `speechSegments`) inside `range`: local minima of the smoothed frame energy
+/// that fall below `depth_ratio` × the range's mean frame energy, greedily
+/// thinned to `min_separation_sec` and returned in time order. Empty when the
+/// range holds no frames or no qualifying minimum. Callers snap text boundaries
+/// onto these (e.g. ASR prefill word edges); this is a heuristic, not an
+/// alignment.
+std::vector<double> energyValleys(const VadResult& vad, TimeSegment range,
+                                  const ValleyOptions& opt = {});
+
 // --- Spectral voice activity detection ---
 
 struct SpectralVadOptions {

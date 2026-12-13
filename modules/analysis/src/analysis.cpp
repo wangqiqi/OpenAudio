@@ -91,6 +91,97 @@ std::vector<TimeSegment> speechSegments(const VadResult& vad, int min_speech_fra
                                       vad.frame_length, vad.sample_rate);
 }
 
+std::vector<double> energyValleys(const VadResult& vad, TimeSegment range, const ValleyOptions& opt) {
+  std::vector<double> out;
+  if (vad.energy.empty() || vad.hop_length <= 0 || vad.sample_rate <= 0) {
+    return out;
+  }
+  if (!(range.end_sec > range.start_sec)) {
+    return out;
+  }
+  const double hop_sec = static_cast<double>(vad.hop_length) / static_cast<double>(vad.sample_rate);
+  const int n = static_cast<int>(vad.energy.size());
+  // Frames whose start time falls inside the range: [f0, f1).
+  auto to_frame = [hop_sec](double sec) {
+    return static_cast<int>(std::lround(sec / hop_sec));
+  };
+  int f0 = std::clamp(to_frame(range.start_sec), 0, n);
+  int f1 = std::clamp(to_frame(range.end_sec), 0, n);
+  if (f1 - f0 < 3) {
+    return out;  // need neighbours on both sides for a minimum
+  }
+  const int count = f1 - f0;
+
+  // Mean frame energy over the range sets the depth threshold.
+  double mean = 0.0;
+  for (int i = f0; i < f1; ++i) {
+    mean += vad.energy[static_cast<std::size_t>(i)];
+  }
+  mean /= count;
+  const float threshold = static_cast<float>(mean) * opt.depth_ratio;
+
+  // Moving-average smoothing (window centred on each frame, clamped to the range).
+  int w = std::clamp(opt.smooth_frames, 1, count);
+  std::vector<float> s(static_cast<std::size_t>(count), 0.f);
+  const int half = w / 2;
+  for (int i = 0; i < count; ++i) {
+    const int lo = std::max(0, i - half);
+    const int hi = std::min(count - 1, i + half);
+    float acc = 0.f;
+    for (int k = lo; k <= hi; ++k) {
+      acc += vad.energy[static_cast<std::size_t>(f0 + k)];
+    }
+    s[static_cast<std::size_t>(i)] = acc / static_cast<float>(hi - lo + 1);
+  }
+
+  // Candidates: interior smoothed local minima (strict left, non-strict right so
+  // a flat dip yields its first frame) below the depth threshold.
+  struct Cand {
+    double t;
+    float e;
+  };
+  std::vector<Cand> cands;
+  for (int i = 1; i + 1 < count; ++i) {
+    const float e = s[static_cast<std::size_t>(i)];
+    if (e < s[static_cast<std::size_t>(i) - 1] && e <= s[static_cast<std::size_t>(i) + 1] &&
+        e < threshold) {
+      cands.push_back(Cand{(f0 + i) * hop_sec, e});
+    }
+  }
+  if (cands.empty()) {
+    return out;
+  }
+
+  // Greedy thinning: deepest (lowest energy) first, keep if far enough from
+  // every kept valley; then cap to the deepest max_valleys.
+  std::stable_sort(cands.begin(), cands.end(),
+                   [](const Cand& a, const Cand& b) { return a.e < b.e; });
+  std::vector<Cand> kept;
+  for (const auto& c : cands) {
+    bool ok = true;
+    for (const auto& k : kept) {
+      if (std::fabs(c.t - k.t) < opt.min_separation_sec) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) {
+      kept.push_back(c);
+    }
+  }
+  if (kept.size() > opt.max_valleys) {
+    std::stable_sort(kept.begin(), kept.end(),
+                     [](const Cand& a, const Cand& b) { return a.e < b.e; });
+    kept.resize(opt.max_valleys);
+  }
+  std::sort(kept.begin(), kept.end(), [](const Cand& a, const Cand& b) { return a.t < b.t; });
+  out.reserve(kept.size());
+  for (const auto& c : kept) {
+    out.push_back(c.t);
+  }
+  return out;
+}
+
 std::vector<TimeSegment> speechSegments(const SpectralVadResult& vad, int min_speech_frames,
                                         int pad_frames) {
   return internal::segments_from_mask(vad.speech, min_speech_frames, pad_frames, vad.hop_length,
