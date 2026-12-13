@@ -137,6 +137,11 @@ class PlayerRoot : public gui::Container {
   // cursor and the playing flag; the UI thread owns both otherwise.
   std::atomic<bool>& playing_flag() { return playing_; }
   std::atomic<int64_t>& feed_cursor() { return feed_cursor_; }
+  /// Set once by the feed thread when a device write fails: the feed is
+  /// dead from that point, so transport is disabled and the status line
+  /// reports the truth instead of a frozen "playing" cursor.
+  std::atomic<bool>& device_failed_flag() { return device_failed_; }
+  bool device_failed() const { return device_failed_.load(); }
 
   bool handle_message(const Message& msg) override {
     if (msg.type == MessageType::User) {
@@ -172,7 +177,12 @@ class PlayerRoot : public gui::Container {
     }
     if (msg.type == MessageType::KeyDown && msg.key == gui::keys::kSpace) {
       // Window-mode transport: Space toggles play/pause (the stdin loop and
-      // the buttons cover the rest).
+      // the buttons cover the rest). After a device write failure the feed
+      // thread is gone — do not resurrect a playhead nothing advances.
+      if (device_failed_.load()) {
+        refresh();
+        return true;
+      }
       if (playing_.load()) {
         pause();
       } else {
@@ -246,6 +256,7 @@ class PlayerRoot : public gui::Container {
   int64_t play_start_frame_ = 0;  ///< frame at the last play/seek (anchor)
   int64_t play_start_ms_ = 0;     ///< clock reading at the last play/seek
   std::atomic<bool> playing_{false};
+  std::atomic<bool> device_failed_{false};
   std::atomic<int64_t> feed_cursor_{0};  ///< next frame the device feed writes
   std::function<int64_t()> clock_;       ///< injectable for deterministic demos
 };
@@ -259,8 +270,13 @@ class PlayerRoot : public gui::Container {
 class DeviceFeed {
  public:
   DeviceFeed(oa::audioio::AudioPlayer* player, const AudioBuffer& wav,
-             std::atomic<bool>* playing, std::atomic<int64_t>* cursor)
-      : player_(player), wav_(wav), playing_(playing), cursor_(cursor) {}
+             std::atomic<bool>* playing, std::atomic<int64_t>* cursor,
+             std::atomic<bool>* device_failed)
+      : player_(player),
+        wav_(wav),
+        playing_(playing),
+        cursor_(cursor),
+        device_failed_(device_failed) {}
 
   void start() { thread_ = std::thread([this] { loop(); }); }
 
@@ -288,6 +304,10 @@ class DeviceFeed {
       // (stopped and joined before main() tears the player down).
       AudioBuffer chunk = wav_.view_shared(static_cast<int>(pos), n);
       if (!player_->write(chunk)) {
+        // Ghost-play fix: flip the shared state first (UI pauses and the
+        // status line reports the failure), then stop this thread.
+        device_failed_->store(true);
+        playing_->store(false);
         std::cerr << "player: device write failed — stopping feed\n";
         return;
       }
@@ -299,6 +319,7 @@ class DeviceFeed {
   const AudioBuffer& wav_;
   std::atomic<bool>* playing_;
   std::atomic<int64_t>* cursor_;
+  std::atomic<bool>* device_failed_;
   std::atomic<bool> stop_ = false;
   std::thread thread_;
 };
@@ -431,13 +452,18 @@ int main(int argc, char** argv) {
   std::unique_ptr<DeviceFeed> feed;
   if (device_ok) {
     feed = std::make_unique<DeviceFeed>(&device, wav, &pr->playing_flag(),
-                                        &pr->feed_cursor());
+                                        &pr->feed_cursor(),
+                                        &pr->device_failed_flag());
     feed->start();
   }
 #endif
 
   auto state_line = [&] {
     const int64_t f = pr->current_frame();
+    if (pr->device_failed()) {
+      return std::string("DEVICE ERROR (write failed)  pos=") + fmt_time(f, rate) +
+             " (frame " + std::to_string(f) + ")  playback stopped";
+    }
     return std::string(pr->is_playing() ? "playing" : "paused ") + "  pos=" +
            fmt_time(f, rate) + " (frame " + std::to_string(f) + ")" +
            "  annots=" + std::to_string(layer->size());
