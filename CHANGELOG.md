@@ -2,7 +2,12 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-13
+
+ASR prefill quality sprint (SPRINT-13): annotator ASR prefill word boundaries
+now snap to energy valleys instead of pure character-count spreading. The
+word-level alignment prototype (route A) was deferred by decision; the spike
+doc carries the decision addendum.
 
 ### Added
 
