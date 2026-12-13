@@ -147,6 +147,103 @@ int main() {
     CHECK(acc2.data == batch2->data);
   }
 
+  // Bluestein chirp-z regression: dft_magnitude() switches to the chirp-z path
+  // for non-power-of-two sizes >= 128 (whisper's STFT uses n_fft=400). The
+  // spectrum must match a direct reference (centered framing + Hamming window +
+  // naive DFT). n_fft=512 (power of two, RealFft path) is checked with the same
+  // reference to confirm the reference framing itself is correct.
+  {
+    constexpr double kPi = 3.14159265358979323846;
+    const int n_samples = 16000;
+    oa::AudioBuffer exc(n_samples, oa::AudioFormat{sr, 1});
+    unsigned seed = 12345u;
+    for (int i = 0; i < n_samples; ++i) {
+      seed = seed * 1664525u + 1013904223u;
+      const float noise = static_cast<float>((seed >> 8) / 8388608.0 - 1.0);
+      exc.data()[i] = 0.6f * noise +
+                      0.4f * std::sin(2.f * 3.14159265f * 997.f * static_cast<float>(i) / sr);
+    }
+    const std::vector<float> signal(exc.data(), exc.data() + n_samples);
+
+    // Reference magnitude STFT replicating stft()'s framing: center padding,
+    // Hamming window, then a naive O(n^2) DFT with a twiddle table.
+    const auto reference = [&](int n_fft, int hop) {
+      const int pad = n_fft / 2;
+      std::vector<float> mono;
+      mono.reserve(signal.size() + 2u * static_cast<std::size_t>(pad));
+      mono.insert(mono.end(), static_cast<std::size_t>(pad), 0.f);
+      mono.insert(mono.end(), signal.begin(), signal.end());
+      mono.insert(mono.end(), static_cast<std::size_t>(pad), 0.f);
+      const auto window = oa::dsp::make_window(n_fft, oa::dsp::WindowType::Hamming);
+      const int n_frames = 1 + (static_cast<int>(mono.size()) - n_fft) / hop;
+      const int n_bins = n_fft / 2 + 1;
+      std::vector<double> tw_cos(static_cast<std::size_t>(n_fft));
+      std::vector<double> tw_sin(static_cast<std::size_t>(n_fft));
+      for (int j = 0; j < n_fft; ++j) {
+        const double angle = -2.0 * kPi * static_cast<double>(j) / static_cast<double>(n_fft);
+        tw_cos[static_cast<std::size_t>(j)] = std::cos(angle);
+        tw_sin[static_cast<std::size_t>(j)] = std::sin(angle);
+      }
+      std::vector<std::vector<float>> out(
+          static_cast<std::size_t>(n_frames),
+          std::vector<float>(static_cast<std::size_t>(n_bins), 0.f));
+      for (int f = 0; f < n_frames; ++f) {
+        const int start = f * hop;
+        for (int k = 0; k < n_bins; ++k) {
+          double re = 0.0;
+          double im = 0.0;
+          int j = 0;
+          for (int t = 0; t < n_fft; ++t) {
+            // Round the windowed sample to float so the reference input matches
+            // stft()'s float framing bit-for-bit; only the DFT algorithm differs.
+            const float win_sample =
+                mono[static_cast<std::size_t>(start + t)] * window[static_cast<std::size_t>(t)];
+            const double x = static_cast<double>(win_sample);
+            re += x * tw_cos[static_cast<std::size_t>(j)];
+            im += x * tw_sin[static_cast<std::size_t>(j)];
+            j += k;
+            if (j >= n_fft) {
+              j -= n_fft;
+            }
+          }
+          out[static_cast<std::size_t>(f)][static_cast<std::size_t>(k)] =
+              static_cast<float>(std::sqrt(re * re + im * im));
+        }
+      }
+      return out;
+    };
+
+    for (int n_fft : {512, 400}) {
+      const int hop = 160;
+      oa::dsp::StftOptions sopt;
+      sopt.n_fft = n_fft;
+      sopt.hop_length = hop;
+      sopt.win_length = n_fft;
+      sopt.window = oa::dsp::WindowType::Hamming;
+      sopt.center = true;
+      auto sspec = oa::dsp::stft(exc, sopt);
+      CHECK(sspec.ok());
+      if (!sspec.ok()) {
+        continue;
+      }
+      const int nbins = n_fft / 2 + 1;
+      CHECK(sspec->n_bins == nbins);
+      const auto ref = reference(n_fft, hop);
+      CHECK(static_cast<int>(ref.size()) == sspec->n_frames);
+      double worst = 0.0;
+      for (int fi = 0; fi < sspec->n_frames && fi < static_cast<int>(ref.size()); ++fi) {
+        for (int bi = 0; bi < nbins; ++bi) {
+          const double got = static_cast<double>(sspec->at(fi, bi));
+          const double expected =
+              static_cast<double>(ref[static_cast<std::size_t>(fi)][static_cast<std::size_t>(bi)]);
+          const double denom = std::fabs(expected) + 1e-6;
+          worst = std::max(worst, std::fabs(got - expected) / denom);
+        }
+      }
+      CHECK(worst <= 1e-3);
+    }
+  }
+
   // Filter family: transfer-function spot checks + application.
   {
     auto lp = oa::dsp::biquad_lowpass(16000.0, 500.0);
