@@ -103,6 +103,13 @@ bool load_x11(X11Lib* lib) {
   OA_LOAD(set_error_handler, "XSetErrorHandler");
   OA_LOAD(get_error_text, "XGetErrorText");
 #undef OA_LOAD
+  if (!ok) {
+    // Partial symbol resolution: release the handle so a later retry does
+    // not accumulate dlopen references, and clear the half-filled table.
+    dlclose(lib->handle);
+    *lib = X11Lib{};
+    return false;
+  }
   return ok;
 }
 

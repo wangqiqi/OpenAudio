@@ -104,6 +104,13 @@ bool load_x11(X11Lib* lib) {
   OA_LOAD(intern_atom, "XInternAtom");
   OA_LOAD(set_wm_protocols, "XSetWMProtocols");
 #undef OA_LOAD
+  if (!ok) {
+    // Partial symbol resolution: release the handle so a later retry does
+    // not accumulate dlopen references, and clear the half-filled table.
+    dlclose(lib->handle);
+    *lib = X11Lib{};
+    return false;
+  }
   return ok;
 }
 
@@ -421,7 +428,8 @@ Status run_x11(App& app, const std::string& title, int width, int height,
 
 bool x11_available() { return false; }
 
-Status run_x11(App&, const std::string&, int width, int height) {
+Status run_x11(App&, const std::string&, int width, int height,
+               const std::function<void()>&) {
   if (width <= 0 || height <= 0) {
     return Status::error(StatusCode::InvalidArg, "gui::run_x11: window size must be positive");
   }
