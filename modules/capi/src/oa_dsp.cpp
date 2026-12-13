@@ -135,7 +135,11 @@ oa_status oa_stft_complex(const oa_audio* audio, const oa_stft_options* opt,
 }
 
 oa_audio* oa_istft(const oa_complex_spec* spec) {
-  if (!spec || !spec->re || !spec->im) {
+  // n_frames/n_bins come straight from caller memory; a negative int
+  // static_cast<size_t>'s to a huge value and the assigns below would
+  // read far past the buffers. Same guard as oa_istft_channels.
+  // (review-2026-12 FB-5; structures must come from oa_stft_complex.)
+  if (!spec || !spec->re || !spec->im || spec->n_frames <= 0 || spec->n_bins <= 0) {
     return nullptr;
   }
   oa::dsp::ComplexSpectrogram cpp;

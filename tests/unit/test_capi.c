@@ -176,6 +176,24 @@ int main(void) {
     oa_complex_spec_free(&cspec);
   }
 
+  fprintf(stderr, "capi: istft rejects bad dimensions\n");
+  /* oa_istft must reject non-positive dimensions instead of reading
+   * n_frames*n_bins floats past the buffers (a negative int would wrap
+   * to a huge size_t). Valid pointers, forged dimensions. */
+  {
+    oa_complex_spec forged;
+    memset(&forged, 0, sizeof(forged));
+    float scratch[4] = {0.f, 0.f, 0.f, 0.f};
+    forged.re = scratch;
+    forged.im = scratch;
+    forged.n_frames = -3;
+    forged.n_bins = 2;
+    CHECK(oa_istft(&forged) == NULL);
+    forged.n_frames = 2;
+    forged.n_bins = 0;
+    CHECK(oa_istft(&forged) == NULL);
+  }
+
   fprintf(stderr, "capi: stft stream\n");
   /* Streaming STFT must match the batch frame count exactly. */
   {

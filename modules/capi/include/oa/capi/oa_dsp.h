@@ -43,6 +43,10 @@ typedef struct oa_complex_spec {
   int center;
   int sample_rate;
 } oa_complex_spec;
+/* Both members and the dimensions must come from this library
+ * (oa_stft_complex / oa_stft_complex_channels): oa_istft() trusts
+ * n_frames/n_bins to describe the re/im buffers and rejects only
+ * non-positive dimensions. Hand-filled specs are not supported. */
 
 typedef struct oa_stft_stream oa_stft_stream;
 typedef struct oa_istft_stream oa_istft_stream;
