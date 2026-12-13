@@ -1,7 +1,8 @@
 // Unit tests for oa::gui — geometry, headless surface + clipping, message
-// queue, widget tree hit-testing, message dispatch, clipped painting, and
-// the TASK-002 widgets: built-in font, Label, Button (click + mouse
-// capture), Slider (drag value + capture), StackContainer layout.
+// queue, widget tree hit-testing, message dispatch, clipped painting, the
+// TASK-002 widgets (built-in font, Label, Button, Slider, StackContainer),
+// and TASK-003: WaveformView peak-envelope rendering + cursor,
+// AnnotationLayer markers and click-to-add/near-remove.
 // Style mirrors the other tests: hand-rolled CHECK, no framework.
 
 #include <oa/gui/gui.hpp>
@@ -26,6 +27,10 @@ namespace font = oa::gui::font;
 
 namespace {
 
+using oa::AudioBuffer;
+using oa::AudioFormat;
+using oa::gui::Annotation;
+using oa::gui::AnnotationLayer;
 using oa::gui::Button;
 using oa::gui::Color;
 using oa::gui::Container;
@@ -39,6 +44,7 @@ using oa::gui::RasterSurface;
 using oa::gui::Rect;
 using oa::gui::Slider;
 using oa::gui::StackContainer;
+using oa::gui::WaveformView;
 using oa::gui::Widget;
 
 /// Fills its whole bounds with one flat color (paint test target).
@@ -493,6 +499,192 @@ int main() {
     vstack.set_orientation(Orientation::Horizontal);  // now 2 across width 10
     CHECK(v0->bounds() == (Rect{5, 5, 5, 30}));
     CHECK(v1->bounds() == (Rect{10, 5, 5, 30}));
+  }
+
+  // --- TASK-003: WaveformView + AnnotationLayer ---
+  {
+    // A 100-frame mono buffer (zero-filled) used across the subtests.
+    const AudioFormat fmt{16000, 1};
+    AudioBuffer buf(100, fmt);
+
+    // Null / empty waveform paints nothing.
+    WaveformView wv0;
+    wv0.set_bounds(Rect{0, 0, 10, 10});
+    RasterSurface s0(10, 10);
+    wv0.paint_tree(s0);
+    CHECK(s0.pixel_at(Point{5, 5}) == colors::transparent);
+    AudioBuffer empty_buf;  // default: 0 frames
+    WaveformView wv_e(&empty_buf);
+    wv_e.set_bounds(Rect{0, 0, 10, 10});
+    RasterSurface s0b(10, 10);
+    wv_e.paint_tree(s0b);
+    CHECK(s0b.pixel_at(Point{5, 5}) == colors::transparent);
+
+    // Silence: every column shows a 1px dot on the midline (mid = 10).
+    WaveformView wv(&buf);
+    wv.set_bounds(Rect{0, 0, 100, 20});
+    RasterSurface s1(100, 20);
+    wv.paint_tree(s1);
+    for (int x = 0; x < 100; x += 7) {
+      CHECK(s1.pixel_at(Point{x, 10}) == colors::blue);
+      CHECK(s1.pixel_at(Point{x, 9}) == colors::transparent);
+      CHECK(s1.pixel_at(Point{x, 11}) == colors::transparent);
+    }
+
+    // Peak envelope: 100 columns / 100 frames → one frame per column.
+    // A 0.8 sample at frame 5 → column 5: amp = round(0.8 * 9) = 7 →
+    // rows 3..17 filled at x=5.
+    buf.data()[5] = 0.8f;
+    RasterSurface s2(100, 20);
+    wv.paint_tree(s2);
+    CHECK(s2.pixel_at(Point{5, 3}) == colors::blue);
+    CHECK(s2.pixel_at(Point{5, 17}) == colors::blue);
+    CHECK(s2.pixel_at(Point{5, 2}) == colors::transparent);
+    CHECK(s2.pixel_at(Point{5, 18}) == colors::transparent);
+    // Neighboring columns are silent.
+    CHECK(s2.pixel_at(Point{1, 3}) == colors::transparent);
+    CHECK(s2.pixel_at(Point{10, 3}) == colors::transparent);
+    // Negative samples count too: -0.5 at frame 15 → column 15,
+    // amp = round(0.5 * 9 + 0.5) = 5 → rows 5..15.
+    buf.data()[15] = -0.5f;
+    RasterSurface s3(100, 20);
+    wv.paint_tree(s3);
+    CHECK(s3.pixel_at(Point{15, 5}) == colors::blue);
+    CHECK(s3.pixel_at(Point{15, 15}) == colors::blue);
+    CHECK(s3.pixel_at(Point{15, 4}) == colors::transparent);
+
+    // Stereo: peak is the max |sample| across channels (0.9 beats 0.1).
+    const AudioFormat fmt2{16000, 2};
+    AudioBuffer stereo(10, fmt2);
+    stereo.data()[0] = 0.1f;   // frame 0, left
+    stereo.data()[1] = -0.9f;  // frame 0, right
+    WaveformView wv2(&stereo);
+    wv2.set_bounds(Rect{0, 0, 10, 20});  // one frame per column
+    RasterSurface s4(10, 20);
+    wv2.paint_tree(s4);
+    CHECK(s4.pixel_at(Point{0, 2}) == colors::blue);   // amp = round(8.1) = 8
+    CHECK(s4.pixel_at(Point{0, 18}) == colors::blue);
+    CHECK(s4.pixel_at(Point{0, 1}) == colors::transparent);
+
+    // Cursor: full-height line at the cursor column; negative hides it.
+    wv.set_cursor_frame(50);
+    RasterSurface s5(100, 20);
+    wv.paint_tree(s5);
+    CHECK(s5.pixel_at(Point{50, 0}) == colors::red);
+    CHECK(s5.pixel_at(Point{50, 19}) == colors::red);
+    CHECK(s5.pixel_at(Point{49, 0}) == colors::transparent);
+    wv.set_cursor_frame(-1);
+    RasterSurface s6(100, 20);
+    wv.paint_tree(s6);
+    CHECK(s6.pixel_at(Point{50, 0}) == colors::transparent);  // cursor gone
+    // Out-of-range cursor clamps to the last column.
+    wv.set_cursor_frame(500);
+    RasterSurface s6b(100, 20);
+    wv.paint_tree(s6b);
+    CHECK(s6b.pixel_at(Point{99, 0}) == colors::red);
+
+    // Wider-than-surface view clips cleanly (no crash, no bleed).
+    WaveformView wv3(&buf);
+    wv3.set_bounds(Rect{0, 0, 200, 10});
+    RasterSurface s7(50, 10);
+    wv3.paint_tree(s7);
+    CHECK(s7.pixel_at(Point{49, 5}) == colors::blue);  // mid = 5
+
+    // --- AnnotationLayer ---
+
+    // Markers render as ticks from the top at the mapped column.
+    AnnotationLayer al(&buf);
+    al.set_bounds(Rect{0, 0, 100, 20});
+    al.add(Annotation{50, "mark"});
+    RasterSurface sa(100, 20);
+    al.paint_tree(sa);
+    CHECK(sa.pixel_at(Point{50, 0}) == colors::yellow);
+    CHECK(sa.pixel_at(Point{50, 5}) == colors::yellow);  // kMarkerHeight = 6
+    CHECK(sa.pixel_at(Point{50, 6}) == colors::transparent);
+    CHECK(sa.pixel_at(Point{49, 0}) == colors::transparent);
+
+    // add() keeps the list sorted by frame.
+    al.add(Annotation{30, ""});
+    CHECK(al.size() == 2);
+    CHECK(al.at(0).frame == 30 && al.at(1).frame == 50);
+
+    // Click far from markers adds at the clicked frame; on_changed fires.
+    int changes = 0;
+    al.set_on_changed([&]() { ++changes; });
+    CHECK(al.handle_message(Message{MessageType::MouseDown, Point{80, 10}}));
+    CHECK(al.size() == 3);
+    CHECK(al.at(2).frame == 80);
+    CHECK(changes == 1);
+
+    // Click near a marker removes it (leftmost match); just outside the
+    // radius adds instead.
+    CHECK(al.handle_message(Message{MessageType::MouseDown, Point{51, 10}}));
+    CHECK(al.size() == 2);
+    CHECK(al.at(0).frame == 30 && al.at(1).frame == 80);
+    CHECK(changes == 2);
+    CHECK(al.handle_message(Message{MessageType::MouseDown, Point{55, 10}}));
+    CHECK(al.size() == 3);  // frame 55 added back
+    CHECK(changes == 3);
+
+    // Clicks outside bounds / while disabled do nothing.
+    CHECK(!al.handle_message(Message{MessageType::MouseDown, Point{200, 10}}));
+    al.set_enabled(false);
+    CHECK(!al.handle_message(Message{MessageType::MouseDown, Point{10, 10}}));
+    al.set_enabled(true);
+
+    // No timeline → no mapping: clicks ignored, nothing painted.
+    AnnotationLayer al2;
+    al2.set_bounds(Rect{0, 0, 100, 20});
+    CHECK(!al2.handle_message(Message{MessageType::MouseDown, Point{10, 10}}));
+    CHECK(al2.size() == 0);
+    RasterSurface sb(100, 20);
+    al2.paint_tree(sb);
+    CHECK(sb.pixel_at(Point{10, 0}) == colors::transparent);
+
+    // Model APIs: remove_at / clear.
+    AudioBuffer buf2(200, fmt);
+    AnnotationLayer al4(&buf2);
+    al4.set_bounds(Rect{0, 0, 100, 20});
+    al4.add(Annotation{150, ""});
+    CHECK(al4.remove_at(0));
+    CHECK(al4.size() == 0);
+    CHECK(!al4.remove_at(5));
+    al4.add(Annotation{150, ""});
+    al4.clear();
+    CHECK(al4.size() == 0);
+    // Different frames/width mapping: frame 150 of 200 → column 75.
+    al4.add(Annotation{150, ""});
+    RasterSurface sd(100, 20);
+    al4.paint_tree(sd);
+    CHECK(sd.pixel_at(Point{75, 0}) == colors::yellow);
+    CHECK(sd.pixel_at(Point{74, 0}) == colors::transparent);
+    // Click at column 25 → frame 50, sorted before 150.
+    CHECK(al4.handle_message(Message{MessageType::MouseDown, Point{25, 10}}));
+    CHECK(al4.size() == 2);
+    CHECK(al4.at(0).frame == 50 && al4.at(1).frame == 150);
+    // Marker color is configurable.
+    al4.set_marker_color(colors::green);
+    al4.add(Annotation{100, ""});
+    RasterSurface se(100, 20);
+    al4.paint_tree(se);
+    CHECK(se.pixel_at(Point{50, 0}) == colors::green);  // frame 100 → column 50
+
+    // Overlay: layer on top of the waveform — clicks hit the layer,
+    // paint shows both (marker over waveform pixels).
+    Container root;
+    root.set_bounds(Rect{0, 0, 100, 20});
+    auto* wv4 = static_cast<WaveformView*>(root.add(std::make_unique<WaveformView>(&buf)));
+    wv4->set_bounds(Rect{0, 0, 100, 20});
+    auto* al3 = static_cast<AnnotationLayer*>(root.add(std::make_unique<AnnotationLayer>(&buf)));
+    al3->set_bounds(Rect{0, 0, 100, 20});
+    buf.data()[50] = 0.7f;  // peak in column 50 → amp = round(6.3) = 6
+    CHECK(root.handle_message(Message{MessageType::MouseDown, Point{50, 15}}));
+    CHECK(al3->size() == 1 && al3->at(0).frame == 50);
+    RasterSurface sc(100, 20);
+    root.paint_tree(sc);
+    CHECK(sc.pixel_at(Point{50, 0}) == colors::yellow);  // marker on top
+    CHECK(sc.pixel_at(Point{50, 10}) == colors::blue);   // waveform below marker zone
+    CHECK(sc.pixel_at(Point{0, 10}) == colors::blue);    // other columns unaffected
   }
 
   if (g_failures) {
