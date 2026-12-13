@@ -25,6 +25,12 @@
 // CI-friendly, no window system required. --out writes the final frame as a
 // PPM image (the gui module's only built-in surface encoder).
 //
+// --window runs the same editor interactively through the X11 window backend
+// (oa::gui::run_x11): real mouse drags and keyboard, no injection. The window
+// closes via the window manager (WM_DELETE); --save/--export then persist
+// whatever the session produced. Without a display it reports the backend
+// error and exits non-zero (the CLI pipeline itself stays headless-safe).
+//
 // Usage:
 //   annotator [wav] [options]
 //     --vad                prefill 'events' with VAD speech segments
@@ -39,11 +45,12 @@
 //     --export <fmt> [p]   export textgrid | rttm | ctm | json; [p] defaults
 //                          to <wav-name>.<ext> next to the input
 //     --demo               scripted, deterministic editor run
+//     --window             interactive editor window (needs an X display)
 //     --out <path.ppm>     write the demo's final frame (needs --demo)
 //
-// Defaults: samples/testdata/speech/sample-speech-short.wav. The editor's
-// interactive mouse path needs a window backend (ROADMAP / SPRINT-11); this
-// sample is the headless pipeline around the same widgets.
+// Defaults: samples/testdata/speech/sample-speech-short.wav. --demo and
+// --window are alternative session modes (not combinable); --load/--vad/
+// --asr prefill and --save/--export persist compose with both.
 
 #include <oa/annotation/annotation.hpp>
 #include <oa/analysis/analysis.hpp>
@@ -429,6 +436,45 @@ int run_demo(Document& doc, const oa::AudioBuffer& wav,
   return 0;
 }
 
+// ---- interactive window session ------------------------------------------------
+
+/// Interactive editor run through the X11 window backend: the real mouse and
+/// keyboard drive the same widgets the --demo script injects into. run_x11
+/// owns the event loop and returns when the window closes (WM_DELETE) — the
+/// document keeps whatever edits the session made, so --save/--export below
+/// persist them. No display → the backend's NotImplemented propagates as a
+/// non-zero exit (the headless CLI path stays the default).
+int run_window(Document& doc, const oa::AudioBuffer& wav) {
+  if (!(doc.audio().duration_sec > 0.0)) {
+    std::cerr << "  --window: document has no positive duration — cannot lay lanes\n";
+    return 1;
+  }
+  ensure_tier(doc, kSpeakerTier, TierKind::Speaker, {"spk1", "spk2"});
+
+  constexpr int kWidth = 960;
+  constexpr int kHeight = 600;
+  auto editor = std::make_unique<gui::AnnotationEditor>(&doc);
+  editor->set_waveform(&wav);
+  gui::App app(std::move(editor));
+
+  std::cout << "  [window] interactive session (" << kWidth << "x" << kHeight << "): "
+            << "drag lanes to create/move/resize, Tab/1-9/Del/Space keys, "
+            << "close the window to finish\n";
+  const oa::Status st = gui::run_x11(app, "OpenAudio annotator", kWidth, kHeight);
+  if (!st.ok()) {
+    std::cerr << "  --window: " << st.message() << "\n";
+    return 1;
+  }
+
+  auto* ed = static_cast<gui::AnnotationEditor*>(app.root());
+  std::cout << "  [window] session ended — active tier '" << ed->active_tier_name()
+            << "', cursor " << ed->cursor_sec() << " s\n";
+  for (const auto& t : doc.tiers()) {
+    std::cout << "    tier '" << t.name << "': " << t.intervals.size() << " interval(s)\n";
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -437,6 +483,7 @@ int main(int argc, char** argv) {
   bool want_vad = false;
   bool want_asr = false;
   bool demo = false;
+  bool window = false;
   std::string load_path;
   std::string save_path;
   std::string out_path;
@@ -453,6 +500,8 @@ int main(int argc, char** argv) {
       want_asr = true;
     } else if (a == "--demo") {
       demo = true;
+    } else if (a == "--window") {
+      window = true;
     } else if (a == "--load" && i + 1 < argc) {
       load_path = argv[++i];
     } else if (a == "--save" && i + 1 < argc) {
@@ -478,6 +527,10 @@ int main(int argc, char** argv) {
   }
   if (!out_path.empty() && !demo) {
     std::cerr << "annotator: --out renders a frame and needs --demo\n";
+    return 1;
+  }
+  if (demo && window) {
+    std::cerr << "annotator: --demo and --window are alternative session modes\n";
     return 1;
   }
 
@@ -534,8 +587,9 @@ int main(int argc, char** argv) {
               << "): " << t.intervals.size() << " interval(s)\n";
   }
 
-  // ---- headless editor session ------------------------------------------------
+  // ---- editor session ----------------------------------------------------------
   if (demo && run_demo(doc, wav, out_path) != 0) return 1;
+  if (window && run_window(doc, wav) != 0) return 1;
 
   // ---- save / export -----------------------------------------------------------
   int rc = 0;
