@@ -18,6 +18,7 @@ compile_commands.json
 # --- sample / test artifacts ---
 *.ppm
 oa_test_*.wav
+.scratch/
 
 # --- python ---
 __pycache__/
