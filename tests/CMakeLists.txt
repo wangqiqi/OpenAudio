@@ -131,3 +131,15 @@ if(BUILD_oa_audiocodecs AND BUILD_oa_dsp)
     LIBS oa_dsp oa_audiocodecs oa_core
   )
 endif()
+
+# --- testdata integrity ---
+# SHA256SUMS pins the shared CC0 fixtures, but nothing verified it, so a
+# silently modified fixture would have drifted golden tests / sample output
+# while looking like a code change (review-2026-12.md S-10). Needs no build
+# artifacts; runs wherever coreutils sha256sum exists (skipped elsewhere).
+find_program(OA_SHA256SUM_EXE sha256sum)
+if(OA_SHA256SUM_EXE)
+  add_test(NAME oa_test_testdata_sha256
+    COMMAND ${OA_SHA256SUM_EXE} -c samples/testdata/SHA256SUMS
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+endif()
