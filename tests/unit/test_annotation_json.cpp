@@ -387,6 +387,31 @@ void test_load_json_rejects_v1_with_hint() {
   std::remove(path.c_str());
 }
 
+void test_load_rejects_deep_nesting() {
+  const std::string path = "test_annotation_json_deep.tmp";
+  // parse_value/parse_object/parse_array are mutually recursive, so an
+  // attacker-supplied deeply nested file used to overflow the native
+  // stack (SIGSEGV). It must come back as an error Status instead.
+  for (const int depth : {200000, 257}) {
+    write_file(path, std::string(static_cast<std::size_t>(depth), '['));
+    Document d;
+    const oa::Status st = load_json(path, d);
+    CHECK(!st.ok());
+    CHECK(st.message().find("nesting depth") != std::string::npos);
+    CHECK(d.tier_count() == 0);  // target document untouched
+  }
+  // Just under the cap does not trip the depth guard either: it walks
+  // all 255 levels and fails with a plain parse error (unexpected end
+  // of input — the file is only brackets), proving the guard sits
+  // above legitimate nesting, not below it.
+  write_file(path, std::string(255, '['));
+  Document d;
+  const oa::Status st = load_json(path, d);
+  CHECK(!st.ok());
+  CHECK(st.message().find("nesting depth") == std::string::npos);
+  std::remove(path.c_str());
+}
+
 }  // namespace
 
 int main() {
@@ -398,6 +423,7 @@ int main() {
   test_v1_migration();
   test_v1_rejects();
   test_load_json_rejects_v1_with_hint();
+  test_load_rejects_deep_nesting();
 
   if (g_failures != 0) {
     std::cerr << g_failures << " failure(s)" << std::endl;

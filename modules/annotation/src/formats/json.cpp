@@ -77,7 +77,7 @@ class JParser {
 
   Status parse(JValue& out) {
     skip_ws();
-    Status st = parse_value(out);
+    Status st = parse_value(out, 0);
     if (!st.ok()) {
       return st;
     }
@@ -89,6 +89,14 @@ class JParser {
   }
 
  private:
+  // parse_value / parse_object / parse_array are mutually recursive, so
+  // document nesting maps directly onto the native stack; a malicious or
+  // corrupt "(((((..."-style file ('[' * 200000) would otherwise overflow
+  // it and crash the process. 256 is far above anything a real annotation
+  // document nests (the v2 schema tops out around six levels), and well
+  // below any stack (review-2026-12 FB-3).
+  static constexpr int kMaxDepth = 256;
+
   std::string s_;
   std::size_t pos_ = 0;
 
@@ -118,16 +126,19 @@ class JParser {
     return false;
   }
 
-  Status parse_value(JValue& out) {
+  Status parse_value(JValue& out, int depth) {
+    if (depth > kMaxDepth) {
+      return err("maximum nesting depth exceeded");
+    }
     if (pos_ >= s_.size()) {
       return err("unexpected end of input");
     }
     const char c = s_[pos_];
     switch (c) {
       case '{':
-        return parse_object(out);
+        return parse_object(out, depth);
       case '[':
-        return parse_array(out);
+        return parse_array(out, depth);
       case '"': {
         out.type = JType::String;
         return parse_string(out.str);
@@ -151,7 +162,7 @@ class JParser {
     }
   }
 
-  Status parse_object(JValue& out) {
+  Status parse_object(JValue& out, int depth) {
     out.type = JType::Object;
     ++pos_;  // '{'
     skip_ws();
@@ -174,7 +185,7 @@ class JParser {
       }
       ++pos_;
       skip_ws();
-      if (Status st = parse_value(kv.second); !st.ok()) {
+      if (Status st = parse_value(kv.second, depth + 1); !st.ok()) {
         return st;
       }
       out.obj.push_back(std::move(kv));
@@ -191,7 +202,7 @@ class JParser {
     }
   }
 
-  Status parse_array(JValue& out) {
+  Status parse_array(JValue& out, int depth) {
     out.type = JType::Array;
     ++pos_;  // '['
     skip_ws();
@@ -202,7 +213,7 @@ class JParser {
     while (true) {
       skip_ws();
       JValue item;
-      if (Status st = parse_value(item); !st.ok()) {
+      if (Status st = parse_value(item, depth + 1); !st.ok()) {
         return st;
       }
       out.arr.push_back(std::move(item));
