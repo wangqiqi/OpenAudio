@@ -3,6 +3,7 @@
 #include <onnxruntime_cxx_api.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,18 @@ class OrtBackend : public InferenceBackend {
       options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
       if (!env_) {
         env_ = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "openaudio");
+        // First backend engagement reports the linked ORT build once, to
+        // stderr: the C++ ABI has broken across ORT releases, and a
+        // header/lib mismatch is UB, not a clean error — this line is what
+        // makes the pair identifiable in a bug report (docs/building.md).
+        static bool version_reported = false;
+        if (!version_reported) {
+          version_reported = true;
+          // GetVersionString returns std::string — materialize it before
+          // printf; a temporary through varargs is UB (prints object bytes).
+          const std::string ort_version = Ort::GetVersionString();
+          std::fprintf(stderr, "dnn::onnxruntime: linked ORT %s\n", ort_version.c_str());
+        }
       }
       session_ = std::make_unique<Ort::Session>(*env_, model_path.c_str(), options);
       input_names_.clear();

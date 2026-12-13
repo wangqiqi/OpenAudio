@@ -50,6 +50,13 @@ cmake -S . -B build \
 
 On Linux, building `highgui` needs the X11 development headers (`libx11-dev`) for the `imshow` backend; the library still loads `libX11.so.6` with `dlopen` at runtime.
 
+For `WITH_ONNXRUNTIME`, the backend is tested against ORT **1.26.0** (the
+release the whisper-tiny ASR path runs on). Keep the `include/` and `lib/`
+under `ONNXRUNTIME_ROOT` from the **same** release: the ORT C++ ABI has
+broken across releases before, so a header/lib mismatch is undefined
+behaviour, not a clean error. On the first model load the backend prints
+the linked ORT version to stderr — include that line in bug reports.
+
 ## Install
 
 ```bash
