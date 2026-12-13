@@ -2,7 +2,7 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-13
 
 Editor undo/redo sprint (SPRINT-12): the annotation editor can take things
 back, plus release housekeeping and a forced-alignment research spike. All
