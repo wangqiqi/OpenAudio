@@ -58,6 +58,8 @@
 #include <oa/audiocodecs/io.hpp>
 #include <oa/gui/gui.hpp>
 
+#include "common/write_ppm.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -82,6 +84,7 @@ using oa::annotation::Tier;
 using oa::annotation::TierKind;
 using oa::annotation::load_doc_any;
 using oa::annotation::save_doc_any;
+using oa::samples::write_ppm;
 namespace gui = oa::gui;
 
 constexpr const char* kEventsTier = "events";
@@ -318,20 +321,6 @@ int prefill_asr(Document& doc, const oa::AudioBuffer& wav,
 #endif  // OA_SAMPLE_HAVE_ASR
 
 // ---- headless demo run -----------------------------------------------------------
-
-bool write_ppm(const std::string& path, const gui::RasterSurface& s) {
-  std::FILE* f = std::fopen(path.c_str(), "wb");
-  if (!f) return false;
-  std::fprintf(f, "P6\n%d %d\n255\n", s.width(), s.height());
-  const std::uint8_t* px = s.data();
-  const std::size_t n = static_cast<std::size_t>(s.width()) * s.height();
-  for (std::size_t i = 0; i < n; ++i) {
-    const std::uint8_t rgb[3] = {px[i * 4 + 0], px[i * 4 + 1], px[i * 4 + 2]};
-    std::fwrite(rgb, 1, 3, f);
-  }
-  std::fclose(f);
-  return true;
-}
 
 /// Scripted, deterministic editor session: every interaction is an injected
 /// Message dispatched through the App queue (the GuiLite way — nothing calls
