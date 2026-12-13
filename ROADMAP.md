@@ -5,8 +5,8 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.2.1 released** — the API freeze is cut, and
-v1.0.1, v1.1.0, v1.2.0, and v1.2.1 have shipped on top of it. The v0.8 and v0.9 themes
+Status reference point: **v1.3.0 released** — the API freeze is cut, and
+v1.0.1, v1.1.0, v1.2.0, v1.2.1, and v1.3.0 have shipped on top of it. The v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics), the v1.0
 pre-freeze work, and the first v1.x exploration round are all merged and
 tagged; see the landed lists below and the CHANGELOG. Next stop: the
@@ -219,7 +219,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
   ~7.5× faster, transcript unchanged), while the matching `complex_from_mono`
   fallback remains deferred (`research/decisions/dnn-real-models.md`).
 - **`oa::gui` — message-driven widget foundation + annotated player (landed,
-  SPRINT-09, branch `gui-module`).** In-tree GUI absorbing GuiLite's design
+  SPRINT-09, released in v1.3.0).** In-tree GUI absorbing GuiLite's design
   ideas (posted-message loop, widget tree, surface abstraction) with zero code
   reuse: headless-testable widgets (`Label`/`Button`/`Slider`/
   `StackContainer`/`WaveformView`/`AnnotationLayer`), the `App` runtime, v1

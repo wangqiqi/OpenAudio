@@ -2,7 +2,12 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-13
+
+GUI release: collects the work since v1.2.1 — the new `oa::gui` module, a
+message-driven widget foundation with zero third-party dependencies, plus the
+playable annotated `player` sample. All additive — no existing signature
+changed — and the whisper-tiny transcript stays byte-identical.
 
 ### Added
 
