@@ -5,8 +5,10 @@
 #include <oa/dsp/mono.hpp>
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <unordered_map>
@@ -68,10 +70,19 @@ struct BPETokenizer {
         while (i < content.size() && (isdigit(content[i]) || content[i] == '-')) ++i;
         
         if (i > val_start) {
-          std::string val_str = content.substr(val_start, i - val_start);
-          int id = std::stoi(val_str);
-          vocab[key] = id;
-          inv_vocab[id] = key;
+          // A corrupt vocab file must not throw through the StatusOr API —
+          // parse with strtol and skip entries that do not fully convert,
+          // overflow long, or are negative (matching this loader's
+          // best-effort line handling).
+          const std::string val_str = content.substr(val_start, i - val_start);
+          errno = 0;
+          char* endp = nullptr;
+          const long id = std::strtol(val_str.c_str(), &endp, 10);
+          if (endp == val_str.c_str() + val_str.size() && errno == 0 &&
+              id >= 0 && id <= std::numeric_limits<int>::max()) {
+            vocab[key] = static_cast<int>(id);
+            inv_vocab[static_cast<int>(id)] = key;
+          }
         }
       }
     }
@@ -302,8 +313,19 @@ StatusOr<dnn::Tensor> preprocessAudio(const AudioBuffer& audio) {
 /// `suppress_first` skips `begin_suppress_tokens` (used only on the first
 /// generated step, matching HF generate's handling).
 int argmaxLastToken(const dnn::Tensor& logits, bool suppress_first) {
-  const int seq_len =
-      logits.shape.size() >= 2 ? static_cast<int>(logits.shape[1]) : 1;
+  // The decoder graph is [1, seq, kVocabSize]; anything else — a foreign
+  // graph, a non-positive seq dim, a buffer shorter than the stride math
+  // assumes — is refused here instead of read through the hardcoded stride.
+  // All callers map -1 to a BackendError.
+  if (logits.shape.size() != 3 || logits.shape[2] != kVocabSize) {
+    return -1;
+  }
+  const std::int64_t seq_len = logits.shape[1];
+  if (seq_len <= 0 ||
+      logits.data.size() <
+          static_cast<std::size_t>(seq_len) * static_cast<std::size_t>(kVocabSize)) {
+    return -1;
+  }
   const float* last =
       logits.data.data() + static_cast<std::size_t>(seq_len - 1) * kVocabSize;
   int best = -1;
@@ -341,10 +363,10 @@ StatusOr<std::vector<int>> greedyDecode(dnn::Session& decoder,
       return Status::error(StatusCode::BackendError, "asr: decoder run failed: " + outputs.status().message());
     }
 
-    const auto& logits = outputs.value()[0];
-    if (logits.data.empty()) {
+    if (outputs.value().empty() || outputs.value()[0].data.empty()) {
       return Status::error(StatusCode::BackendError, "asr: empty logits");
     }
+    const auto& logits = outputs.value()[0];
 
     // Suppress begin_suppress_tokens only at the first generated step (matches
     // HF generate's begin_suppress_tokens handling).
@@ -423,6 +445,12 @@ StatusOr<std::vector<int>> greedyDecodeKV(dnn::Session& decoder,
   // Split the prefill's present.* outputs (per layer: decoder.key, decoder.value,
   // encoder.key, encoder.value) into decoder K/V (updated each step) and encoder
   // K/V (fixed — derived from encoder_hidden_states, constant across steps).
+  // The present.* count is a graph property, not a guarantee — a foreign or
+  // truncated decoder output list must not be indexed past its end.
+  if (pre.size() < 1u + 4u * static_cast<unsigned>(kDecoderLayers)) {
+    return Status::error(StatusCode::BackendError,
+                         "asr: decoder prefill returned too few present outputs");
+  }
   std::vector<dnn::Tensor> dec_kv(static_cast<std::size_t>(2 * kDecoderLayers));
   std::vector<dnn::Tensor> enc_kv(static_cast<std::size_t>(2 * kDecoderLayers));
   for (int l = 0; l < kDecoderLayers; ++l) {
@@ -465,7 +493,12 @@ StatusOr<std::vector<int>> greedyDecodeKV(dnn::Session& decoder,
     }
 
     // Update decoder K/V from the with-past present.* outputs (o[1..] are the
-    // 2*kDecoderLayers decoder key/values, in layer order).
+    // 2*kDecoderLayers decoder key/values, in layer order). Count checked:
+    // a short output list must not be indexed past its end.
+    if (o.size() < 1u + dec_kv.size()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: decoder_with_past returned too few present outputs");
+    }
     for (std::size_t i = 0; i < dec_kv.size(); ++i) {
       dec_kv[i] = o[1 + i];
     }
@@ -505,6 +538,9 @@ struct Recognizer::Impl {
   /// Run the full pipeline (preprocess -> encode -> greedy decode -> tokenize)
   /// on one clip, reusing the already-loaded sessions and tokenizer.
   StatusOr<Transcript> run(const AudioBuffer& audio) {
+    if (audio.num_samples() == 0) {
+      return Status::error(StatusCode::InvalidArg, "asr: empty audio buffer");
+    }
     auto mel_result = preprocessAudio(audio);
     if (!mel_result.ok()) {
       return Status::error(StatusCode::InvalidArg, "asr: audio preprocessing failed");
@@ -515,6 +551,11 @@ struct Recognizer::Impl {
     if (!encoder_outputs.ok()) {
       return Status::error(StatusCode::BackendError,
                            "asr: encoder run failed: " + encoder_outputs.status().message());
+    }
+    if (encoder_outputs.value().empty() ||
+        encoder_outputs.value()[0].data.empty()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: encoder returned no hidden states");
     }
     const auto& encoder_hidden = encoder_outputs.value()[0];
 
