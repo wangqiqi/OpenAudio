@@ -111,3 +111,30 @@ whisper-tiny + 现有 ORT 基建,能不能拿到?代价多大?
 - 待 TASK-235:零 torch 原型(numpy + onnxruntime)对 CC0 短语音实测词
   边界 MAE,按 200/500ms 门槛分档裁决(≤200ms 投产 / 200-500ms 不投产留
   结论 / >500ms 放弃转 B)。
+
+## 原型实测与门槛裁决(2026-12-13,SPRINT-16 TASK-235)
+
+- **实测**:零 torch 原型 `.scratch/align-proto/align_proto.py`(numpy +
+  onnxruntime 1.23.2 user-site),管线:log-mel(slaney) → encoder → greedy
+  decode(全序列重跑,逐步收 `cross_attentions.2/3` 末行) → 官方 6 个
+  alignment heads → median_filter(7) → 逐头 z-score → 头间 mean → DTW
+  切词,口径照 openai/whisper `timing.py:207-216`(post-softmax 变体)。
+  黄金区间人工标注留证 `.scratch/align-proto/golden/`(2 条:short 全句
+  11 词;long 前 5.9s 窗 13 词,均经逐词 wav 切片复核边界)。复跑入口
+  `python3 .scratch/align-proto/align_proto.py`(无参驱动全量测量,汇总
+  出 `mae_report.json`;退出码只反映测量完整性,不随 MAE 翻转)。
+- **数字**(词起点 MAE):long-first **110.0 ms** / short **293.6 ms** /
+  总体 **201.8 ms**。两条 whisper 转写与黄金逐词一致(词数、词序全对齐),
+  测量完整 rc=0;逐词误差留档 `.scratch/align-proto/mae_report.json`。
+- **裁决:总体 201.8ms 落 200–500ms 档 —— 不投产,结论留档**。距投产线
+  仅 1.8ms,如实记录、不放宽门槛;SPRINT-17 候选(TASK-236 树内接线)按
+  Sprint 冻结分支作废;route B(字符摊分 + 能量谷吸附,SPRINT-13 已落地)
+  仍是树内唯一投产路径。
+- **信号画像**(留档供复评):A3 通路信号真实有效,劣化点明确。连贯语速
+  (long-first)110ms 已达实用档;词间停顿密集的 TTS 短句(short)劣化到
+  294ms——中段词系统性偏早 170–690ms("recording"/"is"/"used"/"for"/
+  "testing"),DTW 把停顿吞进词跨度,与 tiny 模型注意力在静音段摊薄一致,
+  属模型容量限制而非管线缺陷(转写本身逐词全对)。若未来重启:第一试验
+  是同管线换 whisper-base/small(只换模型目录与 alignment heads,资产与
+  管线全复用),其次给 DTW 加停顿惩罚;树内接线成本结论(dnn 按名选输出
+  + asr output_names 追加,见上文 TASK-234 节)不受本裁决影响,留档备用。
