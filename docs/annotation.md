@@ -116,11 +116,13 @@ annotator [wav] [--vad] [--asr] [--model dir]
 - `--vad` — energy VAD (`oa::analysis`) cuts speech segments into the
   `events` tier (`label "speech"`, `meta["src"]="vad"`).
 - `--asr` — whisper-tiny (`oa::asr`) transcribes and distributes the words
-  over the VAD speech time, character-count weighted (`meta["src"]="asr"`).
-  `oa::asr` returns text without token timestamps, so this is a *correction
-  aid*, not an alignment; forced alignment is researched in
-  `research/spikes/forced-alignment.md` (word-level alignment awaits a
-  cross-attention re-export prototype). Without an
+  over the VAD speech time, character-count weighted, then each internal word
+  boundary is snapped to the nearest energy valley (`oa::analysis::energyValleys`)
+  within 0.15 s (`meta["src"]="asr"`). `oa::asr` returns text without token
+  timestamps, so this is a *correction aid*, not an alignment; word-level
+  forced alignment is researched in `research/spikes/forced-alignment.md`
+  (route A awaits an offline cross-attention re-export prototype, deferred by
+  decision). Without an
   asr-enabled build (or a model bundle) `--asr` soft-skips with a note —
   same guard pattern as the `player` sample's `audioio`.
 - `--load` / `--save` / `--export` — format by extension

@@ -75,3 +75,14 @@ whisper-tiny + 现有 ORT 基建,能不能拿到?代价多大?
   其时间戳本质是注意力后处理,非模型原生输出。
 - `research/decisions/dnn-real-models.md`:whisper-tiny 包选型与预处理对齐史。
 - `research/decisions/annotation-formats.md`:stable-ts/MFA 否决先例。
+## 决策追记(2026-12-13,SPRINT-13)
+
+- **路线 B 已落地**(TASK-001,commit `14d956f`):annotator `--asr` 预标的内部词
+  边界先按字符摊分,再吸附到 `oa::analysis::energyValleys` 的能量谷(半径 0.15 s,
+  保序 + 末位钳制),真 whisper-tiny ONNX 构建跑通验证。
+- **路线 A 原型(TASK-A)本 sprint 跳过**:用户决策「不装 torch,太重」。venv
+  已建已删,环境零残留。TASK-A 的 200/500 ms 门槛与做法(见上文「下 sprint TASK
+  草案」)原样保留,后续重启时可直接照跑;重启前提是明确接受离线装
+  torch+transformers(~350MB)的成本。
+- 结论不变:词级对齐只有路线 A 一条路;在 A 裁决之前,字符摊分 + 能量谷吸附
+  是树内能做到的最好近似。

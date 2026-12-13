@@ -243,7 +243,11 @@ what remains is the deferred vocoder and one piece of housekeeping.
   (`annotator --window`). **SPRINT-12**: editor undo/redo landed (`Ctrl+Z` /
   `Ctrl+Y`, command stacks — see `docs/gui.md`); the forced-alignment spike
   closed with findings (`research/spikes/forced-alignment.md`) — word-level
-  alignment awaits a cross-attention re-export prototype.
+  alignment awaits a cross-attention re-export prototype. **SPRINT-13**:
+  ASR prefill word boundaries now snap to energy valleys
+  (`oa::analysis::energyValleys`, route B); the route-A torch prototype was
+  deferred by decision (no torch in this environment) — see the decision
+  addendum in the spike doc.
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
@@ -272,7 +276,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
 | dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `research/decisions/dnn-real-models.md` | — |
-| Char-level forced alignment | **Spike closed (SPRINT-12)**: shipped whisper-tiny ONNX exposes only logits + KV cache — no token timestamps from the graph; word-level alignment needs an offline cross-attention re-export (whisperX-style), prototype gated at 200 ms / 500 ms word-boundary error. Character-weighted prefill stays until then — see `research/spikes/forced-alignment.md` | annotation prefill quality |
+| Char-level forced alignment | **Spike closed (SPRINT-12); route B landed (SPRINT-13)**: shipped whisper-tiny ONNX exposes only logits + KV cache — no token timestamps from the graph. Annotator `--asr` prefill now snaps word boundaries to energy valleys (`oa::analysis::energyValleys`). Route A (word-level alignment via offline cross-attention re-export, whisperX-style) stays gated at 200 ms / 500 ms word-boundary error; its torch prototype was deferred by decision (no torch this environment) — see `research/spikes/forced-alignment.md` | annotation prefill quality |
 | Annotation undo/redo | **Resolved (SPRINT-12)**: command-stack undo/redo in the annotation editor (`Ctrl+Z` / `Ctrl+Y`, 256-deep, value-match inverse) — see `docs/gui.md` | — |
 
 ## Non-goals (deliberate, not gaps)

@@ -2,6 +2,22 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `oa::analysis::energyValleys` — smoothed per-frame energy local minima
+  inside a time range (`ValleyOptions`: smoothing, depth ratio, minimum
+  separation, cap), returned time-ordered. Heuristic boundary candidates,
+  not an alignment guarantee.
+
+### Changed
+
+- Annotator `--asr` prefill now snaps internal word boundaries to energy
+  valleys (0.15 s radius, order-preserving) instead of pure character-count
+  spreading; word order, count, and first/last boundaries are unchanged
+  (SPRINT-13, route B).
+
 ## [1.6.0] - 2026-12-13
 
 Editor undo/redo sprint (SPRINT-12): the annotation editor can take things
