@@ -31,8 +31,10 @@ All notable changes to OpenAudio are documented in this file.
   (load ~314 ms one-time; transcribe ~677 ms on the CC0 clip), so a second and
   later `transcribe` on the same `Recognizer` runs at decode-only cost —
   ~1.0 s → ~0.68 s per call on the test machine. The opt-in KV-cache
-  (`Options.kv_cache`) takes repeated calls further toward ~0.45 s by decoding
-  one token at a time with cached attention key/values.
+  (`Options.kv_cache`) is projected to take repeated calls further toward
+  ~0.45 s by decoding one token at a time with cached attention key/values;
+  measured on the 30 s clip the end-to-end transcribe is ~1.65× faster
+  (same-process, machine-dependent).
 
 ## [1.2.0] - 2026-12-13
 

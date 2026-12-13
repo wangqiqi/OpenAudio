@@ -305,10 +305,15 @@ while letting repeated-call users opt into the faster decode.
 ### Result
 
 A `Recognizer` created with `kv_cache=true` transcribes the CC0 clip to the
-exact same text as the default path (pinned byte-for-byte by `test_asr`). The
-per-step decode is ~2.5× faster (one token vs the whole prefix), which compounds
-on longer clips; on the ~13-step test clip the decode itself is ~1.67× faster
-(the extra load is amortized away by session reuse).
+exact same text as the default path (pinned byte-for-byte by `test_asr`).
+
+The per-step decode is ~2.5× faster (one token vs the whole prefix; SPRINT-06
+measurement), so the end-to-end win grows with the number of decode steps. On
+the ~5 s test clip the decoder is only a fraction of the call, so the win is
+modest; on the 30 s clip the decoder dominates and the end-to-end transcribe is
+~1.65× faster (same-process back-to-back median on the test machine — absolute
+times are machine-dependent, and the machine is shared). A numpy + ORT reference
+during the spike confirmed the token sequences are identical (MATCH True).
 
 ### Won / kept / deferred
 
