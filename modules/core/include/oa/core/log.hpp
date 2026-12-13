@@ -19,8 +19,9 @@ using LogSink = void (*)(void* user, LogLevel level, const char* message);
 
 /// Installs the process-wide sink; nullptr removes the current one (this
 /// is the default state — the library never prints on its own). The sink
-/// must not call set_log_sink from inside the callback (it would
-/// deadlock on the emit mutex). Emissions from concurrent threads are
+/// must not call set_log_sink — or log_line — from inside the callback
+/// (either would deadlock on the non-recursive emit mutex). Emissions
+/// from concurrent threads are
 /// serialized here; the sink itself must tolerate being called from
 /// whatever thread emitted.
 void set_log_sink(LogSink sink, void* user = nullptr);

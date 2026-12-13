@@ -71,7 +71,9 @@ atomic persistence landed separately in 1.7.0's follow-ups.
   externally (some window managers close without delivering WM_DELETE —
   previously the loop kept blitting the dead window forever), and
   `run_x11`'s fallback declaration matches the header signature again
-  (the drift was a link error on non-Linux platforms).
+  (the drift was a link error on non-Linux platforms). Both X11 loaders
+  also `dlclose` after a partial symbol load instead of leaking one
+  dlopen reference per retry.
 - **audioio**: the first `alsa` dynamic load runs under `std::call_once`
   (player/writer threads racing in on first use previously double-opened
   libasound and tore the Api struct).
