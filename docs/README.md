@@ -10,6 +10,7 @@
 | [capi.md](capi.md) | C API + Python ctypes bindings |
 | [api-conventions.md](api-conventions.md) | frozen 1.x semantics: errors, units, framing, determinism |
 | [gui.md](gui.md) | `oa::gui`: message-driven widgets, `App` runtime, annotation format, GuiLite credit |
+| [annotation.md](annotation.md) | `oa::annotation`: speech annotation model, JSON/TextGrid/RTTM/CTM, editor, `annotator` sample |
 
 Design notes live under [`../research/`](../research/) — the decision
 records behind shipped features:
@@ -21,5 +22,6 @@ records behind shipped features:
 | [time-stretch.md](../research/decisions/time-stretch.md) | WSOLA `time_stretch` / `pitch_shift` (the phase vocoder lost) |
 | [png-filter-selection.md](../research/decisions/png-filter-selection.md) | PNG filters chosen per image, not per row |
 | [imshow-backend.md](../research/decisions/imshow-backend.md) | X11 via `dlopen` for `imshow` / `waitKey` |
+| [annotation-formats.md](../research/decisions/annotation-formats.md) | annotation model + interchange formats; ideas absorbed, zero code imported |
 
 License comparisons live under [`../research/comparisons/`](../research/comparisons/).

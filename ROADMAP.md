@@ -227,6 +227,17 @@ what remains is the deferred vocoder and one piece of housekeeping.
   (best-effort transport, wall-clock playhead, device soft-skip). A window
   backend (X11/SDL, mirroring the `highgui` dlopen pattern) is the natural
   next step. See `docs/gui.md`.
+- **`oa::annotation` — built-in speech annotation (landed, SPRINT-10).**
+  Pure data model (tiers: span / speaker / transcription / point; per-tier
+  label sets) + four interchange formats (JSON v2 source of truth, Praat
+  TextGrid, NIST RTTM, NIST CTM, plus a v1 line-format compat read), an
+  editable `oa::gui` annotation editor (drag-create/move/resize, keyboard
+  flow, headless pixel-tested), and the `annotator` sample wiring WAV →
+  VAD/ASR pre-label → correction → export. Ideas from Praat/ELAN/Label
+  Studio/CVAT/stable-ts absorbed, zero code imported — see
+  `research/decisions/annotation-formats.md` and `docs/annotation.md`.
+  Next steps recorded below: undo/redo, char-level forced alignment (SPIKE),
+  and the gui window backend that turns the editor interactive.
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
@@ -253,6 +264,8 @@ what remains is the deferred vocoder and one piece of housekeeping.
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
 | dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `research/decisions/dnn-real-models.md` | — |
+| Char-level forced alignment | **Open**: whisper-tiny timestamp stability for stable-ts/MFA-style word/char alignment; the annotator's ASR prefill is character-weighted heuristics until this lands | annotation prefill quality |
+| Annotation undo/redo | **Open**: v1 editor has no undo (deliberate); command-stack undo is a gui follow-up | — |
 
 ## Non-goals (deliberate, not gaps)
 

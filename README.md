@@ -85,6 +85,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `analysis` | energy VAD, speech segments, F0 (ACF) |
 | `highgui` | `play` + waveform/Mel render + PPM |
 | `gui` | headless-first widgets + `App` runtime (waveform, annotations, transport) |
+| `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O |
 | `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`) |
 | `asr` | whisper-tiny transcription via `oa::dnn` (real ONNX model) |
 | `tts` / `generation` | task API stubs (await real models) |

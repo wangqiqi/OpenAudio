@@ -2,6 +2,48 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [Unreleased]
+
+Speech-annotation sprint (SPRINT-10): a built-in annotation data model, four
+interchange formats, an editable GUI, and an end-to-end sample. All additive —
+no existing signature changed.
+
+### Added
+
+- **annotation**: new `oa::annotation` module — a pure speech/audio annotation
+  data model depending only on `core`: `Document` = audio info + ordered
+  `Tier`s; `Tier` = name + kind (`Span` segment classification / `Speaker`
+  turns / `Transcription` word-char tokens / `Point` markers) + ordered
+  `LabelSet` + ordered `Interval` list (`[t0, t1)` seconds, zero length =
+  point, overlaps legal). Queries (`intervals_at`, `spans_overlap`) and edits
+  (`add/remove/move_interval`, sort-maintained) included.
+- **annotation**: four exchange formats, all public specs or in-tree design,
+  zero third-party code: **JSON v2** (native lossless source of truth,
+  `save_json`/`load_json`), **TextGrid** (Praat long/short read, long write),
+  **RTTM** (NIST speaker turns), **CTM** (NIST word timestamps); plus a
+  compatibility *read* for the legacy v1 line format (migrated to a `Point`
+  tier). Per-format lossy mappings documented in the headers; round-trip
+  tests pin JSON/TextGrid exact and RTTM/CTM epsilon.
+- **gui**: annotation editor — `TierLane` (per-tier lane: color blocks,
+  drag-create / drag-move / edge-resize, click-select, gutter-click activate,
+  playhead) and `AnnotationEditor` (waveform + lane stack + label palette +
+  status line; keyboard flow `Tab` / `1`–`9` / `Del` / `Space` transport),
+  fully headless-testable via injected messages and pixel assertions.
+  `Container::remove()` added as the rebuild primitive.
+- **samples**: `annotator` (group `gui`) — the end-to-end flow: WAV → VAD
+  (`oa::analysis`) / ASR (`oa::asr`, soft-guarded like `player`'s audioio)
+  pre-label → headless scripted editor session (`--demo --out frame.ppm`) →
+  JSON/TextGrid/RTTM/CTM export (`--save` / `--export`, format by extension).
+  ASR prefill distributes transcript words over VAD speech time,
+  character-count weighted (correction aid; `oa::asr` has no token timestamps).
+
+### Docs
+
+- `docs/annotation.md` — model / formats / editor / sample guide.
+- `research/decisions/annotation-formats.md` — survey (Praat, ELAN, Label
+  Studio, CVAT, potato/labelit, stable-ts/MFA, NIST), options, and the
+  license posture: ideas absorbed, zero code imported.
+
 ## [1.3.0] - 2026-12-13
 
 GUI release: collects the work since v1.2.1 — the new `oa::gui` module, a

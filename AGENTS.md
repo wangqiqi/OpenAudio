@@ -41,12 +41,14 @@ docs/
 | `features` | Mel, MFCC | `dsp`, `core` |
 | `highgui` | play + viz | `audioio`, `features`, … |
 | `analysis` | VAD, F0, … | `features`, … |
+| `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O | `core` |
+| `gui` | message-driven widgets + annotation editor | `annotation`, `core` |
 | `dnn` | inference compat layer | `core` |
 | `asr` / `tts` / `generation` | task APIs | via `dnn` + features/dsp as listed |
 | `capi` | C ABI facade (`oa/capi/*.h`) for bindings | `features`, `audiocodecs`, … |
 | `opencv_bridge` | optional `Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat` | `core` (+ OpenCV) |
 
-Default `OPENAUDIO_BUILD_LIST`: `core,dsp,audiocodecs,features,analysis,capi`.
+Default `OPENAUDIO_BUILD_LIST`: `core,annotation,dsp,audiocodecs,features,analysis,capi,gui`.
 
 **Core data:** `oa::AudioBuffer` (PCM) is the Mat-analogue; `Spectrogram` for features; `Image` for viz only.
 
