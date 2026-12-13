@@ -189,9 +189,9 @@ decision docs, not here.
 **Next round — candidates (re-triaged 2026-12-12)**
 
 Nothing from the first round is left dangling: everything else is landed
-above; the dnn headline (asr) landed in SPRINT-04 and its preprocess
-bottleneck was cut in SPRINT-05, so what remains is the deferred vocoder, one
-piece of housekeeping, and the next ASR latency lever.
+above; the dnn headline (asr) landed in SPRINT-04, its preprocess bottleneck
+was cut in SPRINT-05, and the ASR session-reuse lever landed in SPRINT-07, so
+what remains is the deferred vocoder and one piece of housekeeping.
 
 - ~~**dnn real models — headline candidate.**~~ **Landed (SPRINT-04)**:
   asr runs whisper-tiny end-to-end through `oa::dnn` — ORT integration, Tensor
@@ -202,16 +202,17 @@ piece of housekeeping, and the next ASR latency lever.
   (no small permissive ONNX candidate). **SPRINT-05**: the non-pow2 DFT
   preprocess bottleneck behind it was cut ~12× (twiddle-cached `dft_magnitude`),
   ~3.5× end-to-end (CHANGELOG Unreleased).
-- **ASR inference latency — measured; KV-cache alone loses, session reuse is
-  the real lever.** SPRINT-06 benchmarked `decoder_with_past_model.onnx`: the
-  with-past step is ~2.5× faster (5.7 ms vs 14.3 ms), but it needs a **second**
-  decoder session (+~427 ms load — the with-past model takes `input_ids[batch,1]`
-  and cannot prefill), so a single `transcribe` call is a **net loss (~280 ms)**.
-  The KV-cache only pays off when ORT sessions are reused across calls, which
-  would also amortize the ~400 ms `model_load` — an explicit `Recognizer` type
-  (preferred) or a private session cache. That is the actual next lever and a
-  maintainer design call. Bluestein chirp-z and the matching `complex_from_mono`
-  fallback remain smaller options (`research/decisions/dnn-real-models.md`).
+- ~~**ASR inference latency — session reuse is the real lever.**~~ **Landed
+  (SPRINT-07)**: an explicit `asr::Recognizer` type (Option A) — `Recognizer::create`
+  loads the whisper encoder/decoder ONNX sessions + BPE tokenizer once (~310 ms),
+  and `transcribe(AudioBuffer)` reuses them, so repeated-call ASR amortizes the
+  one-time model load (~1.0 s → ~0.68 s per call on the test machine). The one-shot
+  `asr::transcribe` is now a thin wrapper over `Recognizer` (behaviour-identical,
+  pinned by the existing test). SPRINT-06 had benchmarked `decoder_with_past_model.onnx`
+  and found the KV-cache a net loss standalone (a second decoder session's +~427 ms
+  load outweighs the ~2.5×/step saving); it now only pays off on top of this
+  session reuse and remains deferred, along with Bluestein chirp-z and the matching
+  `complex_from_mono` fallback (`research/decisions/dnn-real-models.md`).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on

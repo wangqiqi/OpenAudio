@@ -202,15 +202,64 @@ That is a design change, not a drop-in:
   implicit ~150 MB residency per calling thread.
 
 Either unlocks repeated-call ASR at roughly **~0.45 s** (vs ~1.0 s today) and
-makes the KV-cache a net win. Deferred to a maintainer design decision.
+makes the KV-cache a net win. **Option A landed in SPRINT-07** (see "Session
+Reuse: `Recognizer` Landed" below); the ~0.45 s figure additionally needs the
+deferred KV-cache.
 
 ### Won / kept / deferred
 
 - **Won**: a measured answer — KV-cache standalone is a loser; recorded so it
   is not re-attempted blindly.
 - **Kept**: the single-session `transcribe` path unchanged (no regression).
-- **Deferred**: session reuse (Option A/B above) **together with** the KV-cache;
-  Bluestein chirp-z; the `complex_from_mono` fallback.
+- **Deferred**: the KV-cache (now only pays off on top of session reuse);
+  Bluestein chirp-z; the `complex_from_mono` fallback. Session reuse itself
+  **landed in SPRINT-07** as Option A — see "Session Reuse: `Recognizer` Landed"
+  below.
+
+---
+
+## Session Reuse: `Recognizer` Landed (SPRINT-07)
+
+**Date**: 2026-12-13  
+**Status**: Landed — Option A (explicit `Recognizer` type) implemented; the
+one-shot `asr::transcribe` is now a thin wrapper over it.
+
+### What landed
+
+SPRINT-06 identified cross-call session reuse as the real lever (Option A
+preferred over Option B). SPRINT-07 implemented **Option A**:
+
+- **`asr::Recognizer`** (additive public class in `asr.hpp`):
+  `Recognizer::create(Options)` loads the whisper encoder + decoder ONNX sessions
+  and the BPE tokenizer once (~310 ms on the test machine) and returns a
+  `StatusOr<Recognizer>`. `transcribe(AudioBuffer)` (non-const, future-proof for
+  a KV-cache) reuses the loaded model for every call. Move-only; a public default
+  ctor keeps it compatible with `StatusOr<Recognizer>`'s value-initialized error
+  path (mirrors the `dnn::Session` pattern).
+- **`asr::transcribe`** is now a thin wrapper — `Recognizer::create(options)` then
+  `.transcribe(audio)` — so the one-shot path is behaviour-identical and the
+  existing test doubles as a regression guard.
+- **pimpl** (`struct Impl; unique_ptr<Impl>`) keeps `asr.hpp` header-light: no
+  `dnn.hpp` or ORT types leak into the public header (AGENTS rule 3).
+
+### Result
+
+The `transcribe_wav` sample now reports load time separately from transcribe
+time: model load ~314 ms (one-time) + transcribe ~677 ms on the CC0 clip. A
+second and later `transcribe` on the same `Recognizer` skips the load, so
+repeated-call ASR runs at ~0.68 s/call instead of ~1.0 s — the session-reuse
+amortization the SPRINT-06 analysis predicted. The KV-cache
+(`decoder_with_past_model.onnx`) now only pays off on top of this reuse and
+remains deferred.
+
+### Won / kept / deferred
+
+- **Won**: Option A `Recognizer` — additive, behaviour-identical one-shot path,
+  no public signature changed.
+- **Kept**: the single-session `transcribe` path (now the wrapper), the whisper
+  preprocessing, greedy decode.
+- **Deferred**: the KV-cache decoder (now a net win with reuse, but a separate
+  change); Bluestein chirp-z; the `complex_from_mono` fallback.
 
 ---
 

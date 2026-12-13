@@ -2,6 +2,30 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **asr**: explicit `Recognizer` type for cross-call session reuse (SPRINT-07).
+  `Recognizer::create(Options)` loads the whisper encoder/decoder ONNX sessions
+  and the BPE tokenizer once (~310 ms on the test machine); `transcribe(AudioBuffer)`
+  then reuses the loaded model for every call, so repeated ASR skips the one-time
+  model load. The one-shot `asr::transcribe` is now a thin wrapper over
+  `Recognizer` and is behaviour-identical (pinned by the existing test). Additive
+  public API — no existing signature changed; `Recognizer` is move-only with a
+  public default ctor so it fits `StatusOr<Recognizer>`, and a pimpl keeps
+  `dnn`/ORT types out of the public header. See
+  `research/decisions/dnn-real-models.md`.
+
+### Performance
+
+- **asr**: repeated-call ASR now amortizes the one-time model load. The
+  `transcribe_wav` sample reports load time separately from transcribe time
+  (load ~314 ms one-time; transcribe ~677 ms on the CC0 clip), so a second and
+  later `transcribe` on the same `Recognizer` runs at decode-only cost —
+  ~1.0 s → ~0.68 s per call on the test machine. The SPRINT-06 KV-cache
+  (deferred) would take repeated calls further toward ~0.45 s.
+
 ## [1.2.0] - 2026-12-13
 
 ASR release: `asr::transcribe` is implemented end-to-end — whisper-tiny now
