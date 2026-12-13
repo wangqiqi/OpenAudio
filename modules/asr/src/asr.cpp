@@ -360,22 +360,100 @@ StatusOr<std::vector<int>> greedyDecode(dnn::Session& decoder,
 }  // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Public API: transcribe
+// Recognizer: load the model once, transcribe many clips
 // ─────────────────────────────────────────────────────────────────────────────
 
-StatusOr<Transcript> transcribe(const AudioBuffer& audio, const Options& options) {
+struct Recognizer::Impl {
+  Options options;
+  dnn::Session encoder;
+  dnn::Session decoder;
+  BPETokenizer tokenizer;
+  bool tokenizer_ready = false;
+
+  /// Run the full pipeline (preprocess -> encode -> greedy decode -> tokenize)
+  /// on one clip, reusing the already-loaded sessions and tokenizer.
+  StatusOr<Transcript> run(const AudioBuffer& audio) {
+    auto mel_result = preprocessAudio(audio);
+    if (!mel_result.ok()) {
+      return Status::error(StatusCode::InvalidArg, "asr: audio preprocessing failed");
+    }
+    const auto& mel = mel_result.value();
+
+    auto encoder_outputs = encoder.run({mel});
+    if (!encoder_outputs.ok()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: encoder run failed: " + encoder_outputs.status().message());
+    }
+    const auto& encoder_hidden = encoder_outputs.value()[0];
+
+    std::vector<int> prefix = {kStartOfTranscript};
+    const std::string lang = options.language.empty() ? "en" : options.language;
+    auto lang_it = kLanguageTokens.find(lang);
+    if (lang_it != kLanguageTokens.end()) {
+      prefix.push_back(lang_it->second);
+    } else {
+      prefix.push_back(kLanguageTokens.at("en"));
+    }
+    prefix.push_back(kTranscribe);
+    prefix.push_back(kNoTimestamps);
+
+    auto tokens_result = greedyDecode(decoder, encoder_hidden, prefix, 128);
+    if (!tokens_result.ok()) {
+      return Status::error(StatusCode::BackendError, "asr: decoding failed");
+    }
+    const auto& tokens = tokens_result.value();
+
+    // Drop special tokens (decoder prefix + EOS are all >= 50257); keep BPE
+    // content only, then trim the leading/trailing whitespace whisper leaves.
+    std::vector<int> content;
+    content.reserve(tokens.size());
+    for (int t : tokens) {
+      if (t < kEndOfText) content.push_back(t);
+    }
+
+    Transcript result;
+    if (tokenizer_ready) {
+      result.text = tokenizer.decode_tokens(content);
+      const auto is_ws = [](char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+      };
+      std::size_t b = 0, e = result.text.size();
+      while (b < e && is_ws(result.text[b])) ++b;
+      while (e > b && is_ws(result.text[e - 1])) --e;
+      result.text = result.text.substr(b, e - b);
+    } else {
+      result.text = "decoded " + std::to_string(tokens.size()) + " tokens";
+    }
+    return result;
+  }
+};
+
+Recognizer::~Recognizer() = default;
+
+Recognizer::Recognizer(Recognizer&& other) noexcept : impl_(std::move(other.impl_)) {}
+
+Recognizer& Recognizer::operator=(Recognizer&& other) noexcept {
+  if (this != &other) {
+    impl_ = std::move(other.impl_);
+  }
+  return *this;
+}
+
+StatusOr<Recognizer> Recognizer::create(const Options& options) {
   if (options.model_path.empty()) {
     return Status::error(StatusCode::InvalidArg, "asr: model_path is empty");
   }
+
+  auto impl = std::make_unique<Impl>();
+  impl->options = options;
 
   auto encoder_backend = dnn::createBackend("onnxruntime");
   if (!encoder_backend) {
     return Status::error(StatusCode::BackendError, "asr: failed to create ORT backend");
   }
-
-  dnn::Session encoder(std::move(encoder_backend));
-  std::string encoder_path = options.model_path + "/encoder_model.onnx";
-  auto load_status = encoder.load(encoder_path);
+  impl->encoder = dnn::Session(std::move(encoder_backend));
+  const std::string encoder_path = options.model_path + "/encoder_model.onnx";
+  auto load_status = impl->encoder.load(encoder_path);
   if (!load_status.ok()) {
     return Status::error(StatusCode::BackendError, "asr: failed to load encoder: " + encoder_path);
   }
@@ -384,71 +462,42 @@ StatusOr<Transcript> transcribe(const AudioBuffer& audio, const Options& options
   if (!decoder_backend) {
     return Status::error(StatusCode::BackendError, "asr: failed to create decoder backend");
   }
-
-  dnn::Session decoder(std::move(decoder_backend));
-  std::string decoder_path = options.model_path + "/decoder_model.onnx";
-  load_status = decoder.load(decoder_path);
+  impl->decoder = dnn::Session(std::move(decoder_backend));
+  const std::string decoder_path = options.model_path + "/decoder_model.onnx";
+  load_status = impl->decoder.load(decoder_path);
   if (!load_status.ok()) {
     return Status::error(StatusCode::BackendError, "asr: failed to load decoder: " + decoder_path);
   }
 
-  auto mel_result = preprocessAudio(audio);
-  if (!mel_result.ok()) {
-    return Status::error(StatusCode::InvalidArg, "asr: audio preprocessing failed");
+  // Tokenizer load is non-fatal: when vocab.json is missing/unreadable the
+  // recognizer still transcribes and falls back to a token-count placeholder.
+  impl->tokenizer_ready =
+      impl->tokenizer.load(options.model_path + "/vocab.json",
+                           options.model_path + "/merges.txt");
+
+  Recognizer recognizer;
+  recognizer.impl_ = std::move(impl);
+  return recognizer;
+}
+
+StatusOr<Transcript> Recognizer::transcribe(const AudioBuffer& audio) {
+  if (!impl_) {
+    return Status::error(StatusCode::InvalidArg,
+                         "asr: recognizer is not initialized (use Recognizer::create)");
   }
-  const auto& mel = mel_result.value();
+  return impl_->run(audio);
+}
 
-  auto encoder_outputs = encoder.run({mel});
-  
-  if (!encoder_outputs.ok()) {
-    return Status::error(StatusCode::BackendError, "asr: encoder run failed: " + encoder_outputs.status().message());
+// ─────────────────────────────────────────────────────────────────────────────
+// Public API: transcribe (one-shot convenience wrapper over Recognizer)
+// ─────────────────────────────────────────────────────────────────────────────
+
+StatusOr<Transcript> transcribe(const AudioBuffer& audio, const Options& options) {
+  auto recognizer = Recognizer::create(options);
+  if (!recognizer.ok()) {
+    return recognizer.status();
   }
-
-  const auto& encoder_hidden = encoder_outputs.value()[0];
-
-  std::vector<int> prefix = {kStartOfTranscript};
-  std::string lang = options.language.empty() ? "en" : options.language;
-  auto lang_it = kLanguageTokens.find(lang);
-  if (lang_it != kLanguageTokens.end()) {
-    prefix.push_back(lang_it->second);
-  } else {
-    prefix.push_back(kLanguageTokens["en"]);
-  }
-  prefix.push_back(kTranscribe);
-  prefix.push_back(kNoTimestamps);
-
-  auto tokens_result = greedyDecode(decoder, encoder_hidden, prefix, 128);
-  if (!tokens_result.ok()) {
-    return Status::error(StatusCode::BackendError, "asr: decoding failed");
-  }
-
-  const auto& tokens = tokens_result.value();
-
-  BPETokenizer tokenizer;
-  std::string vocab_path = options.model_path + "/vocab.json";
-  std::string merges_path = options.model_path + "/merges.txt";
-  
-  // Drop special tokens (decoder prefix + EOS are all >= 50257); keep BPE content
-  // only, then trim the leading/trailing whitespace whisper leaves behind.
-  std::vector<int> content;
-  content.reserve(tokens.size());
-  for (int t : tokens) {
-    if (t < kEndOfText) content.push_back(t);
-  }
-
-  Transcript result;
-  if (tokenizer.load(vocab_path, merges_path)) {
-    result.text = tokenizer.decode_tokens(content);
-    auto is_ws = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
-    std::size_t b = 0, e = result.text.size();
-    while (b < e && is_ws(result.text[b])) ++b;
-    while (e > b && is_ws(result.text[e - 1])) --e;
-    result.text = result.text.substr(b, e - b);
-  } else {
-    result.text = "decoded " + std::to_string(tokens.size()) + " tokens";
-  }
-
-  return result;
+  return recognizer.value().transcribe(audio);
 }
 
 }  // namespace asr
