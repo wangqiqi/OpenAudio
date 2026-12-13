@@ -34,6 +34,9 @@ OA_API oa_status oa_audio_get_info(const oa_audio* audio, oa_audio_info* out);
 /** Pointer to interleaved float samples; valid until destroy. */
 OA_API float* oa_audio_data(oa_audio* audio);
 OA_API const float* oa_audio_data_const(const oa_audio* audio);
+/** Total interleaved sample count; saturates at INT_MAX instead of
+ *  wrapping negative for buffers past ~2^31 samples (the return type is
+ *  int by ABI, so saturation preserves "non-negative = valid"). */
 OA_API int oa_audio_num_samples(const oa_audio* audio);
 
 #ifdef __cplusplus

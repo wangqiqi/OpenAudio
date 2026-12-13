@@ -4,6 +4,7 @@
 
 #include <oa/dsp/resample.hpp>
 
+#include <limits>
 #include <utility>
 
 extern "C" {
@@ -69,7 +70,13 @@ int oa_audio_num_samples(const oa_audio* audio) {
   if (!audio) {
     return 0;
   }
-  return static_cast<int>(audio->buffer.num_samples());
+  // Saturates at INT_MAX: the C ABI returns int, and a wrap to negative
+  // (buffers past ~2^31 samples, i.e. >6.2 h at 96 kHz stereo) would read
+  // as an error to callers (review-2026-12 S-8).
+  const std::size_t n = audio->buffer.num_samples();
+  return n > static_cast<std::size_t>(std::numeric_limits<int>::max())
+             ? std::numeric_limits<int>::max()
+             : static_cast<int>(n);
 }
 
 }  // extern "C"
