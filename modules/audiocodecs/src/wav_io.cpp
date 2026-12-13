@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 namespace oa {
@@ -115,7 +116,14 @@ Status frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFor
   if (frame_bytes <= 0 || data_size % static_cast<std::uint32_t>(frame_bytes) != 0) {
     return Status::error(StatusCode::IoError, "wav: bad data size");
   }
-  n_frames = static_cast<int>(data_size / static_cast<std::uint32_t>(frame_bytes));
+  const std::uint64_t frames =
+      static_cast<std::uint64_t>(data_size) / static_cast<std::uint32_t>(frame_bytes);
+  if (frames > static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
+    // static_cast<int> would wrap negative and AudioBuffer's constructor
+    // would throw past StatusOr/C ABI (review-2026-12 FB-6).
+    return Status::error(StatusCode::IoError, "wav: data chunk too large");
+  }
+  n_frames = static_cast<int>(frames);
   return Status::OK();
 }
 
@@ -278,8 +286,18 @@ Status write_wav_file(const std::string& path, const AudioBuffer& buffer, int bi
   const int ch = buffer.num_channels();
   const int frames = buffer.num_frames();
   const int bytes_per_sample = bits / 8;
-  const std::uint32_t data_size =
-      static_cast<std::uint32_t>(frames) * static_cast<std::uint32_t>(ch * bytes_per_sample);
+  // The RIFF chunk sizes are uint32: reject buffers whose PCM payload
+  // cannot be expressed there instead of wrapping around and writing a
+  // corrupt header (review-2026-12 FB-6). 44 = header overhead.
+  constexpr std::uint64_t kMaxDataSize =
+      static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) - 44u;
+  const std::uint64_t needed =
+      static_cast<std::uint64_t>(frames) * static_cast<std::uint64_t>(ch) *
+      static_cast<std::uint64_t>(bytes_per_sample);
+  if (needed > kMaxDataSize) {
+    return Status::error(StatusCode::InvalidArg, "write: buffer exceeds the WAV size limit");
+  }
+  const std::uint32_t data_size = static_cast<std::uint32_t>(needed);
 
   std::vector<std::uint8_t> pcm(data_size);
   if (bits == 16) {
