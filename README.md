@@ -1,6 +1,6 @@
 # OpenAudio
 
-MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, and ASR (TTS/generation in exploration).
+MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, headless GUI widgets, and ASR (TTS/generation in exploration).
 
 **In-tree first, cross-platform audio I/O** — no vendored miniaudio.
 
@@ -24,6 +24,12 @@ Every image below is rendered **by OpenAudio itself** — `highgui::renderSpectr
 | **Speech — log-mel** | **Speech — waveform** |
 | ![](docs/images/oa_mel_speech.png) | ![](docs/images/oa_waveform_speech.png) |
 
+And the first real `oa::gui` application — waveform, annotations and transport,
+rendered **headless** by the [`player`](samples/player/audio_player.cpp) sample
+on a `RasterSurface` and encoded by the in-tree PNG writer:
+
+![](docs/images/oa_player_gui.png)
+
 And the sounds behind the images (CC0 fixtures, playable on GitHub):
 
 **[speech](samples/testdata/speech/sample-speech-short.wav)** · **[music — Goldberg aria](samples/testdata/music/goldberg_aria_10s.wav)** · **[chirp](samples/testdata/synthetic/chirp_16k_mono.wav)**
@@ -41,10 +47,12 @@ Desktop playback (same `build/`):
 
 ```bash
 cmake -S . -B build \
-  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui,analysis \
+  -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,audioio,highgui,analysis,gui \
   -DOPENAUDIO_SAMPLES_LIST=all
 cmake --build build -j
 ./build/samples/highgui/play_mel samples/testdata/synthetic/tone_440_16k_mono.wav
+# GUI player: waveform + annotations + transport (soft-skips audio without a device)
+./build/samples/player/player samples/testdata/speech/sample-speech-short.wav
 ```
 
 Only build some example groups:
@@ -57,6 +65,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 
 - Roadmap: [`ROADMAP.md`](ROADMAP.md)
 - Documentation: [`docs/`](docs/README.md) (incl. [samples](docs/samples.md), [C API / Python](docs/capi.md))
+- GUI design: [`docs/gui.md`](docs/gui.md) (widgets, `App` runtime, annotation format, GuiLite credit)
 - One-key local loop: [`./onekey_start.sh`](onekey_start.sh)
 - Samples: [`samples/`](samples/README.md) (per-module, on-demand)
 - Media fixtures: [`samples/testdata/`](samples/testdata/README.md)
@@ -75,11 +84,25 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `features` | Mel, MFCC |
 | `analysis` | energy VAD, speech segments, F0 (ACF) |
 | `highgui` | `play` + waveform/Mel render + PPM |
+| `gui` | headless-first widgets + `App` runtime (waveform, annotations, transport) |
 | `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`) |
 | `asr` | whisper-tiny transcription via `oa::dnn` (real ONNX model) |
 | `tts` / `generation` | task API stubs (await real models) |
 | `capi` | C ABI (`#include <oa/capi/oa.h>`) for bindings |
 | `opencv_bridge` | optional `cv::Mat` convert (`-DWITH_OPENCV=ON`) |
+
+## Acknowledgments
+
+- **[GuiLite](https://github.com/68244788/GuiLite)** (Apache-2.0) — source of the
+  design ideas `oa::gui` absorbs: a posted-message event loop, a widget tree
+  with virtual paint / hit-test, and a surface abstraction decoupling painting
+  from window systems. **No GuiLite code is copied** — see
+  [docs/gui.md](docs/gui.md#relation-to-guilite) for the full license analysis.
+- **OpenCV** — the engineering model: in-tree modules with honest dependency
+  graphs, generated umbrellas, and primitives testable without a display.
+- **CC0 fixture authors** — the sample media under
+  [`samples/testdata/`](samples/testdata/README.md) that make the gallery
+  playable.
 
 ## License
 
