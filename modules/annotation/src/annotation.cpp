@@ -1,6 +1,7 @@
 #include <oa/annotation/types.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace oa {
 namespace annotation {
@@ -57,7 +58,11 @@ std::vector<Interval>::iterator sorted_insert_pos(std::vector<Interval>& v,
 }
 
 bool interval_malformed(const Interval& iv) {
-  return iv.start < 0.0 || iv.end < iv.start;
+  // NaN/inf pass the ordering comparisons below and would produce corrupt
+  // Praat/NIST output; the JSON loader already rejects them at parse time
+  // (review-2026-12 S-1).
+  return !std::isfinite(iv.start) || !std::isfinite(iv.end) || iv.start < 0.0 ||
+         iv.end < iv.start;
 }
 
 }  // namespace

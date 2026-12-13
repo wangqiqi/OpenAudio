@@ -6,6 +6,7 @@
 #include <oa/annotation/types.hpp>
 #include <oa/core/status.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <iomanip>
 #include <sstream>
@@ -75,7 +76,7 @@ inline bool parse_time(const std::string& tok, double& out) {
   if (endp != tok.c_str() + tok.size()) {
     return false;
   }
-  if (v != v || v < 0.0) {  // NaN or negative
+  if (!std::isfinite(v) || v < 0.0) {  // NaN, ±inf, or negative
     return false;
   }
   out = v;

@@ -47,8 +47,10 @@ bool looks_number(const std::string& w) {
     return false;
   }
   char* endp = nullptr;
-  std::strtod(w.c_str(), &endp);
-  return endp == w.c_str() + w.size();
+  const double v = std::strtod(w.c_str(), &endp);
+  // "+inf"/"-inf"/"nan" scan as numbers to strtod; they would later leak
+  // into TextGrid output as corrupt times (review-2026-12 S-1).
+  return endp == w.c_str() + w.size() && std::isfinite(v);
 }
 
 Status tokenize(const std::string& s, std::vector<Token>& out) {
