@@ -8,7 +8,12 @@
 // this repo's conventions (Status/StatusOr, no exceptions, C++17).
 // No GuiLite code is used; see docs/gui.md for the credit note.
 
+#include <oa/gui/button.hpp>
+#include <oa/gui/font.hpp>
+#include <oa/gui/label.hpp>
 #include <oa/gui/message.hpp>
+#include <oa/gui/slider.hpp>
+#include <oa/gui/stack.hpp>
 #include <oa/gui/surface.hpp>
 #include <oa/gui/types.hpp>
 #include <oa/gui/widget.hpp>

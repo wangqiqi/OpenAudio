@@ -55,6 +55,12 @@ Widget* Container::child(std::size_t i) const {
 
 bool Container::handle_message(const Message& msg) {
   if (is_positional(msg)) {
+    // A capturing child (pressed button, dragged slider) gets mouse
+    // messages first, wherever the cursor is — otherwise a release
+    // outside the widget would never arrive and it would stay stuck.
+    if (Widget* cap = find_capturing_widget()) {
+      if (cap->handle_message(msg)) return true;
+    }
     // Topmost (last added) hit child gets first refusal; a child that
     // does not consume lets the next candidate try.
     for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
@@ -63,6 +69,17 @@ bool Container::handle_message(const Message& msg) {
     }
   }
   return Widget::handle_message(msg);
+}
+
+Widget* Container::find_capturing_widget() {
+  // Reverse add order = topmost first; nested containers recurse, so a
+  // capturer buried two levels down is still found.
+  for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
+    Widget* c = it->get();
+    if (c->captures_mouse()) return c;
+    if (Widget* deeper = c->find_capturing_widget()) return deeper;
+  }
+  return nullptr;
 }
 
 void Container::paint(Surface&) {}
