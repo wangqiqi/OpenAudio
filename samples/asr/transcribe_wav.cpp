@@ -1,5 +1,9 @@
 // transcribe_wav — transcribe a WAV file with whisper-tiny through oa::asr.
 //
+// Builds an oa::asr::Recognizer so the model loads once and every transcribe()
+// call reuses it — a batch of clips pays the load a single time, not once per
+// clip. Timings printed below are illustrative and machine-dependent.
+//
 // oa::asr talks to oa::dnn, which runs the ONNX Runtime backend. Point this
 // sample at a whisper-tiny ONNX bundle: a directory holding encoder_model.onnx
 // and decoder_model.onnx. Give it as the second argument, or set
@@ -15,6 +19,7 @@
 #include <oa/asr/asr.hpp>
 #include <oa/audiocodecs/io.hpp>
 
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -53,13 +58,32 @@ int main(int argc, char** argv) {
   options.model_path = model_dir;
   options.language = "en";
 
-  auto result = oa::asr::transcribe(audio.value(), options);
+  // Build the recognizer once — this is the only step that loads the model
+  // (encoder + decoder + tokenizer). Keep it alive and call transcribe() per
+  // clip to amortize that load; a one-shot asr::transcribe() pays it again on
+  // every call.
+  auto load_start = std::chrono::steady_clock::now();
+  auto recognizer = oa::asr::Recognizer::create(options);
+  auto load_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now() - load_start).count();
+  if (!recognizer.ok()) {
+    std::cerr << "transcribe_wav: failed to load recognizer: "
+              << recognizer.status().message() << "\n";
+    return 1;
+  }
+  std::cout << "transcribe_wav: loaded model in " << load_ms << " ms (one-time)\n";
+
+  // Transcribe with the already-loaded model.
+  auto run_start = std::chrono::steady_clock::now();
+  auto result = recognizer.value().transcribe(audio.value());
+  auto run_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - run_start).count();
   if (!result.ok()) {
     std::cerr << "transcribe_wav: transcription failed: "
               << result.status().message() << "\n";
     return 1;
   }
 
-  std::cout << "transcript: " << result.value().text << "\n";
+  std::cout << "transcript (" << run_ms << " ms): " << result.value().text << "\n";
   return 0;
 }
