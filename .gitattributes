@@ -1,0 +1,5 @@
+# Test fixtures are checksummed content (samples/testdata/SHA256SUMS,
+# verified by oa_test_testdata_sha256 on every ctest run): git must
+# never convert their line endings on any platform — a CRLF smudge on
+# Windows checkouts breaks the transcript hash (seen 2026-12-13).
+samples/testdata/** -text
