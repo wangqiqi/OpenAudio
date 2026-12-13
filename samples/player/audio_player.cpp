@@ -40,6 +40,7 @@
 #include "common/write_ppm.hpp"
 
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -543,9 +544,32 @@ int main(int argc, char** argv) {
       if (line.empty()) continue;
       const char cmd = line[0];
       if (cmd == 'q') break;
-      const char* num = line.c_str() + 1;
-      while (*num == ' ') ++num;
-      const int arg = std::atoi(num);
+      // Numeric arguments are validated, not atoi'd: "k abc" used to seek
+      // to 0, an overflowing value was UB, and negatives were silently
+      // dropped — all three now answer with an error line
+      // (review-2026-12.md P2).
+      long long arg = 0;
+      bool arg_ok = false;
+      if (cmd == 'k' || cmd == 'a') {
+        const char* num = line.c_str() + 1;
+        while (*num == ' ') ++num;
+        errno = 0;
+        char* endp = nullptr;
+        const long long v = std::strtoll(num, &endp, 10);
+        while (*endp == ' ') ++endp;
+        if (endp == num || *endp != '\0') {
+          std::cout << "  ? '" << cmd << "' needs a plain seconds value "
+                       "(integer), e.g. '" << cmd << " 12'\n";
+          continue;
+        }
+        if (errno == ERANGE || v < 0) {
+          std::cout << "  ? '" << cmd << "' needs a non-negative seconds "
+                       "value in range\n";
+          continue;
+        }
+        arg = v;
+        arg_ok = true;
+      }
       switch (cmd) {
         case 'p':
           post_action(kActPlay);
@@ -557,10 +581,10 @@ int main(int argc, char** argv) {
           post_action(kActStop);
           break;
         case 'k':
-          if (arg >= 0) post_action(kActSeek, static_cast<int64_t>(arg) * rate);
+          if (arg_ok) post_action(kActSeek, static_cast<int64_t>(arg) * rate);
           break;
         case 'a':
-          if (arg >= 0) post_action(kActAnnotate, static_cast<int64_t>(arg) * rate);
+          if (arg_ok) post_action(kActAnnotate, static_cast<int64_t>(arg) * rate);
           break;
         case 'r':
           post_action(kActRemoveLast);
