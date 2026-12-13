@@ -3,4 +3,5 @@ oa_add_module(annotation
   SOURCES
     src/annotation.cpp
     src/formats/json.cpp
+    src/formats/textgrid.cpp
 )
