@@ -21,9 +21,11 @@ are all merged and tagged; see the landed lists below and the CHANGELOG.
 Next stop: the re-triaged v1.x section — the next exploration round.
 
 > 2026-12-13 systematic six-dimension review (docs/architecture/UI/data-layer/security):
-> findings, triage, and the proposed First Batch live in
-> [`docs/review-2026-12.md`](docs/review-2026-12.md). Pending owner sign-off before
-> implementation.
+> findings, triage, and the proposed batches live in
+> [`docs/review-2026-12.md`](docs/review-2026-12.md). Signed off and executed: the
+> First Batch (SPRINT-14) and the full P1 batch (SPRINT-15) plus selected P2 items
+> shipped in v1.8.0; the unpicked P2/long-term pool and the open fuzz-investment
+> call remain tracked there.
 
 ---
 
@@ -254,13 +256,16 @@ what remains is the deferred vocoder and one piece of housekeeping.
   `research/decisions/annotation-formats.md` and `docs/annotation.md`.
   **SPRINT-11**: the gui window backend landed, so the editor is interactive
   (`annotator --window`). **SPRINT-12**: editor undo/redo landed (`Ctrl+Z` /
-  `Ctrl+Y`, command stacks — see `docs/gui.md`); the forced-alignment spike
-  closed with findings (`research/spikes/forced-alignment.md`) — word-level
-  alignment awaits a cross-attention re-export prototype. **SPRINT-13**:
-  ASR prefill word boundaries now snap to energy valleys
-  (`oa::analysis::energyValleys`, route B); the route-A torch prototype was
-  deferred by decision (no torch in this environment) — see the decision
-  addendum in the spike doc.
+  `Ctrl+Y`, command stacks — see `docs/gui.md`). **SPRINT-13**: ASR prefill
+  word boundaries now snap to energy valleys
+  (`oa::analysis::energyValleys`, route B). **SPRINT-16**: route A
+  adjudicated — no production: the whisper-tiny_timestamped bundle exposes
+  cross-attention outputs in-graph (A3 — no torch, no graph surgery), but
+  the zero-torch prototype measured **201.8 ms** overall word-start MAE
+  against two CC0 goldens (110 ms continuous / 294 ms pause-dense) —
+  inside the frozen 200–500 ms no-production band, 1.8 ms above the line.
+  Route B stays the only in-tree alignment path; a restart would point the
+  same prototype at whisper-base/small (the spike doc's TASK-235 verdict).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
@@ -295,7 +300,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
 | dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `research/decisions/dnn-real-models.md` | — |
-| Char-level forced alignment | **Spike closed (SPRINT-12); route B landed (SPRINT-13)**: shipped whisper-tiny ONNX exposes only logits + KV cache — no token timestamps from the graph. Annotator `--asr` prefill now snaps word boundaries to energy valleys (`oa::analysis::energyValleys`). Route A (word-level alignment via offline cross-attention re-export, whisperX-style) stays gated at 200 ms / 500 ms word-boundary error; its torch prototype was deferred by decision (no torch this environment) — see `research/spikes/forced-alignment.md` | annotation prefill quality |
+| Char-level forced alignment | **Resolved — route A adjudicated no-production (SPRINT-16); route B landed (SPRINT-13)**: the whisper-tiny_timestamped bundle exposes `cross_attentions` in-graph (A3, zero torch), yet the prototype scored **201.8 ms** overall word-start MAE (110 ms continuous speech, 294 ms pause-dense — tiny-model attention smears into pauses) — the frozen 200–500 ms band means archive, not production. Annotator `--asr` prefill keeps snapping word boundaries to energy valleys (`oa::analysis::energyValleys`); a restart would try whisper-base/small on the same pipeline — see `research/spikes/forced-alignment.md` | annotation prefill quality |
 | Annotation undo/redo | **Resolved (SPRINT-12)**: command-stack undo/redo in the annotation editor (`Ctrl+Z` / `Ctrl+Y`, 256-deep, value-match inverse) — see `docs/gui.md` | — |
 
 ## Non-goals (deliberate, not gaps)
