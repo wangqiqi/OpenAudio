@@ -214,8 +214,10 @@ what remains is the deferred vocoder and one piece of housekeeping.
   decoder session's +~427 ms load outweighs the ~2.5×/step saving), so it only
   pays off on top of this session reuse; it is now an opt-in flag that decodes one
   token at a time with cached attention key/values (byte-identical transcript,
-  pinned by the test). Bluestein chirp-z and the matching `complex_from_mono`
-  fallback remain deferred (`research/decisions/dnn-real-models.md`).
+  pinned by the test). **SPRINT-09**: the Bluestein chirp-z DFT landed for
+  non-power-of-two sizes ≥ 128 (O(n log n); whisper's `n_fft=400` magnitude DFT
+  ~7.5× faster, transcript unchanged), while the matching `complex_from_mono`
+  fallback remains deferred (`research/decisions/dnn-real-models.md`).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on

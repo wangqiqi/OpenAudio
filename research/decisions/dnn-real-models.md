@@ -115,7 +115,7 @@ The resulting feature range was `[-23.0, 6.5]` (mean ≈ -20) versus whisper's `
 
 **Optional follow-ups** (not blocking):
 
-1. **Speed**: n_fft=400 is not a power of two, so `dsp::stft` falls back to an O(n²) DFT (~3.4s end-to-end). The twiddle-cached path **landed in SPRINT-05** (see below); a Bluestein chirp-z path (O(n log n)) remains the further option if more is needed; correctness is unaffected either way.
+1. **Speed**: n_fft=400 is not a power of two, so `dsp::stft` falls back to an O(n²) DFT (~3.4s end-to-end). The twiddle-cached path **landed in SPRINT-05** (see below); a Bluestein chirp-z path (O(n log n)) **landed in SPRINT-09** for non-pow2 sizes ≥ 128 (see "Bluestein Chirp-z DFT: Landed" below); correctness is unaffected either way.
 2. **Larger models**: the same pipeline should carry to whisper base/small; only the model bundle changes.
 3. **KV-cache decoder**: `decoder_with_past_model.onnx` is present but unused. **Measured in SPRINT-06 and rejected as a standalone change** — it needs a second decoder session (+~427 ms load, since the with-past model takes `input_ids[batch,1]` and cannot prefill) that outweighs the ~2.5×/step decode saving for a single call. It only pays off with cross-call session reuse. See "KV-cache Follow-up" below.
 
@@ -151,7 +151,7 @@ End-to-end is Amdahl-limited: model load, encoder run, and greedy decode are unc
 
 - **Won**: the twiddle table — preprocess ~12×, transcript and goldens unchanged, one focused diff (`modules/dsp/src/fft.cpp`).
 - **Kept as-is**: `RealFft` power-of-two path and the golden baselines; no public signature changed.
-- **Deferred (not lost)**: Bluestein chirp-z for non-pow2 (O(n log n), higher complexity/risk); the identical naive-DFT fallback in `complex_from_mono` (only `stft_complex`/capi use it, ASR does not); and the decoder KV-cache — **measured in SPRINT-06 and rejected as a standalone change** (it needs a second decoder session whose load cost outweighs the per-step saving; see the KV-cache follow-up below). Cross-call session reuse is the real lever.
+- **Deferred (not lost)**: Bluestein chirp-z for non-pow2 (O(n log n), higher complexity/risk) — **landed in SPRINT-09** (see "Bluestein Chirp-z DFT: Landed" below); the identical naive-DFT fallback in `complex_from_mono` (only `stft_complex`/capi use it, ASR does not); and the decoder KV-cache — **measured in SPRINT-06 and rejected as a standalone change** (it needs a second decoder session whose load cost outweighs the per-step saving; see the KV-cache follow-up below). Cross-call session reuse is the real lever.
 
 ---
 
@@ -213,7 +213,7 @@ Opt-in" below).
   is not re-attempted blindly.
 - **Kept**: the single-session `transcribe` path unchanged (no regression).
 - **Deferred**: the KV-cache (now only pays off on top of session reuse);
-  Bluestein chirp-z; the `complex_from_mono` fallback. Session reuse itself
+  Bluestein chirp-z — **landed in SPRINT-09**; the `complex_from_mono` fallback. Session reuse itself
   **landed in SPRINT-07** as Option A — see "Session Reuse: `Recognizer` Landed"
   below.
 
@@ -260,9 +260,10 @@ Opt-in" below).
   no public signature changed.
 - **Kept**: the single-session `transcribe` path (now the wrapper), the whisper
   preprocessing, greedy decode.
-- **Deferred**: Bluestein chirp-z; the `complex_from_mono` fallback. The
-  KV-cache decoder, then a separate change, **landed opt-in in SPRINT-08** —
-  see "KV-cache Decoder: Landed Opt-in" below.
+- **Deferred**: Bluestein chirp-z — **landed in SPRINT-09** (see "Bluestein
+  Chirp-z DFT: Landed" below); the `complex_from_mono` fallback. The KV-cache
+  decoder, then a separate change, **landed opt-in in SPRINT-08** — see
+  "KV-cache Decoder: Landed Opt-in" below.
 
 ---
 
@@ -321,7 +322,77 @@ during the spike confirmed the token sequences are identical (MATCH True).
   transcript, default path untouched.
 - **Kept**: the single-session `greedyDecode` path (default), the one-shot
   `asr::transcribe` wrapper, whisper preprocessing.
-- **Deferred**: Bluestein chirp-z; the `complex_from_mono` fallback.
+- **Deferred**: Bluestein chirp-z — **landed in SPRINT-09** (see below); the
+  `complex_from_mono` fallback.
+
+---
+
+## Bluestein Chirp-z DFT: Landed (SPRINT-09)
+
+**Date**: 2026-12-13  
+**Status**: Landed — `dsp::dft_magnitude` gains a Bluestein chirp-z path for
+non-power-of-two sizes ≥ 128; power-of-two sizes keep the `RealFft` path and
+sizes < 128 keep the SPRINT-05 twiddle-table naive loop.
+
+### What landed
+
+SPRINT-05's twiddle table removed the O(n²) transcendentals from the non-pow2
+fallback but left it quadratic (O(n²) table lookups per frame). SPRINT-09 changed
+the asymptotics: for non-power-of-two `n ≥ 128`, `dft_magnitude` now runs a
+**Bluestein chirp-z** transform — a linear convolution evaluated with two
+length-`L` complex FFTs (`L` = next power of two ≥ 2n−1) — making it O(n log n):
+
+- `X[k] = e^{-πik²/n} · Σ_m [x[m]·e^{-πim²/n}] · e^{+πi(k−m)²/n}`. The inner sum
+  is the convolution of `a[m] = x[m]·chirp[m]` with the even kernel
+  `b[j] = e^{+πij²/n}` (`b[−j] = b[j]`), read off at `k`; zero-padding both to `L`
+  makes the circular convolution equal the linear one for `k ∈ [0, n)`.
+- Magnitude-only output: since `|e^{-πik²/n}| = 1`, `|X[k]| = |conv[k]|`, so the
+  output chirp is never formed — only the convolution magnitude is needed.
+- Chirp angles are reduced mod 2n before `cos`/`sin` so large `m²` stays in a
+  precisely representable range.
+- Input chirp, kernel spectrum, FFT twiddles, bit-reversal and AVX2 stage twiddles
+  are built once per `n` and cached `thread_local` (the `RealFft` pattern), so
+  every frame after the first reuses them.
+- Dispatch in `dft_magnitude`: `n ≥ 128 && !is_pow2(n)` → Bluestein; otherwise the
+  existing `RealFft` (pow2) / twiddle-naive (`n < 128`) paths. The threshold keeps
+  the golden `n_fft=100` case on the naive path and avoids FFT setup overhead
+  where it would exceed the naive cost.
+
+`dsp::stft` and the streaming STFT both call `dft_magnitude`, so batch and stream
+spectrograms stay bit-identical to the twiddle path (same function, same result).
+`dft_magnitude` is internal (`src/fft.hpp`), so no public signature changed.
+
+### Result
+
+Correctness — the float magnitude output is **bit-identical** (max abs diff = 0.0)
+to an independent double-precision naive DFT for n ∈ {129, 200, 333, 400, 500,
+777, 1000, 1023, 2049}, on both the AVX2 and the scalar path. The whisper-tiny
+transcript through the full ASR pipeline is unchanged (`oa_test_asr` passes), and
+both build trees are green (main 10/10, ORT 11/11).
+
+Speed — back-to-back A/B against a faithful replica of the pre-Bluestein
+twiddle-table naive DFT (same process, min of 3 interleaved rounds):
+
+| n | Bluestein | twiddle-naive | speedup |
+|-----|-----------|---------------|---------|
+| 200 | 4.5 µs | 18.3 µs | ~4.0× |
+| 400 | 9.4 µs | 71.1 µs | ~7.5× |
+| 500 | 17.4 µs | 142.3 µs | ~8.2× |
+| 800 | 20.2 µs | 282.2 µs | ~14.0× |
+
+The end-to-end ASR win is modest because the pipeline is decode-dominated and
+SPRINT-05 already shrank preprocess; the Bluestein gain is concentrated in the
+non-pow2 DFT that whisper's `n_fft=400` frontend drives.
+
+### Won / kept / deferred
+
+- **Won**: Bluestein chirp-z — O(n log n) for non-pow2 ≥ 128, bit-identical
+  output, whisper transcript unchanged, one focused diff (`modules/dsp/src/fft.cpp`)
+  plus a permanent regression test against a reference STFT.
+- **Kept**: the `RealFft` pow2 path; the SPRINT-05 twiddle-table naive loop as the
+  fallback for `n < 128` (pins the golden `n_fft=100` case); the golden baselines.
+- **Deferred**: the `complex_from_mono` inline O(n²) complex DFT fallback (only
+  `stft_complex`/capi use it, ASR does not) — still deferred by design.
 
 ---
 

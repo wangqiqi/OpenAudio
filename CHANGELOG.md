@@ -35,6 +35,15 @@ All notable changes to OpenAudio are documented in this file.
   ~0.45 s by decoding one token at a time with cached attention key/values;
   measured on the 30 s clip the end-to-end transcribe is ~1.65× faster
   (same-process, machine-dependent).
+- **dsp**: `dft_magnitude` gains a Bluestein chirp-z path for non-power-of-two
+  sizes ≥ 128, replacing the O(n²) naive DFT with two length-`L` complex FFTs
+  (`L` = next power of two ≥ 2n−1), i.e. O(n log n). Whisper's frontend uses
+  `n_fft=400`, so this accelerates the ASR log-mel preprocess: back-to-back on
+  the test machine the 400-point magnitude DFT is ~7.5× faster than the naive
+  form (~4× at n=200, ~14× at n=800), with output bit-identical to the naive DFT
+  and the whisper transcript unchanged. Power-of-two sizes keep the `RealFft`
+  path and sizes < 128 keep the naive loop, so the `n_fft=100` golden case is
+  untouched.
 
 ## [1.2.0] - 2026-12-13
 
