@@ -1,0 +1,14 @@
+#pragma once
+
+// oa::gui — message-driven widget foundation (in-tree, zero third-party).
+//
+// Design absorbs GuiLite's core ideas — a posted-message event loop, a
+// widget tree with virtual paint/hit-test, and a surface abstraction that
+// decouples painting from window systems — implemented from scratch under
+// this repo's conventions (Status/StatusOr, no exceptions, C++17).
+// No GuiLite code is used; see docs/gui.md for the credit note.
+
+#include <oa/gui/message.hpp>
+#include <oa/gui/surface.hpp>
+#include <oa/gui/types.hpp>
+#include <oa/gui/widget.hpp>
