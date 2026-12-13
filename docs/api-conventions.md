@@ -118,4 +118,5 @@ bugs. Versioning and packaging live in [capi.md](capi.md) and
 | `oa/highgui/highgui.hpp` | render + `imwrite` (PPM/PNG), play |
 | `oa/capi/*.h` | the stable C ABI (see capi.md) |
 | `oa/dnn/dnn.hpp` | inference compat layer (Session/Tensor/backends) |
+| `oa/asr/asr.hpp` | ASR: `transcribe` + `Recognizer` (whisper-tiny via `oa::dnn`) |
 | `oa/opencv_bridge/opencv_bridge.hpp` | optional `cv::Mat` interop |

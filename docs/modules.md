@@ -12,7 +12,7 @@ Headers live under `modules/<name>/include/oa/<name>/`.
 | `analysis` | `oa::analysis` | `vadEnergy`, `vadSpectral` (level + periodicity), `speechSegments`, `pitchF0` (FFT-ACF), `estimateSnr`, `nonsilentSegments`, `detectOnsets` |
 | `highgui` | `oa::highgui` | `play`, `renderWaveform` / Mel, `imwrite` (PNG/PPM) |
 | `dnn` | `oa::dnn` | `Session`, `InferenceBackend`; ONNX Runtime backend behind `WITH_ONNXRUNTIME`, null backend otherwise |
-| `asr` | `oa::asr` | `transcribe` — whisper-tiny end-to-end via `oa::dnn` (real ONNX model, `WITH_ONNXRUNTIME`) |
+| `asr` | `oa::asr` | `transcribe` — whisper-tiny end-to-end via `oa::dnn` (real ONNX model, `WITH_ONNXRUNTIME`); `Recognizer` loads the model once for repeated `transcribe` |
 | `tts` / `generation` | `oa::tts` / `oa::generation` | Task stubs (`NotImplemented`) |
 
 Enable with `OPENAUDIO_BUILD_LIST` or `BUILD_oa_<name>=ON`. Dependencies are expanded automatically (e.g. `features` ⇒ `dsp` + `core`).
