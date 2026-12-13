@@ -13,6 +13,11 @@ window backend, annotation model + editor, undo/redo, ASR prefill quality)
 are all merged and tagged; see the landed lists below and the CHANGELOG.
 Next stop: the re-triaged v1.x section — the next exploration round.
 
+> 2026-12-13 systematic six-dimension review (docs/architecture/UI/data-layer/security):
+> findings, triage, and the proposed First Batch live in
+> [`docs/review-2026-12.md`](docs/review-2026-12.md). Pending owner sign-off before
+> implementation.
+
 ---
 
 ## Principles (stable across versions)
