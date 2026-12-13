@@ -1,6 +1,7 @@
 #include "alsa_dyn.hpp"
 
 #include <dlfcn.h>
+#include <mutex>
 
 namespace oa {
 namespace audioio {
@@ -15,19 +16,12 @@ bool load_sym(void* h, T& fn, const char* name) {
 }
 
 Api g_api;
-bool g_tried = false;
+std::once_flag g_load_once;
 
-}  // namespace
-
-const Api& load() {
-  if (g_tried) {
-    return g_api;
-  }
-  g_tried = true;
-
+void load_impl() {
   void* h = dlopen("libasound.so.2", RTLD_LAZY | RTLD_LOCAL);
   if (!h) {
-    return g_api;
+    return;
   }
   g_api.handle = h;
 
@@ -47,6 +41,15 @@ const Api& load() {
     dlclose(h);
     g_api = Api{};
   }
+}
+
+}  // namespace
+
+const Api& load() {
+  // First load runs exactly once: the old g_tried bool was a plain flag two
+  // threads could race on (both dlopening; one overwriting the other's
+  // half-filled Api).
+  std::call_once(g_load_once, load_impl);
   return g_api;
 }
 
