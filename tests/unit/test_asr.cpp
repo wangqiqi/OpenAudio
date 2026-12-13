@@ -91,6 +91,41 @@ int main() {
   }
   CHECK(found_keyword);
 
+  // ── Recognizer: load the model once, transcribe many clips ───────────────
+  // The reusable path amortizes the one-time model load across calls. Verify it
+  // agrees with the one-shot result above, is deterministic across repeated
+  // calls on the same recognizer, and still hits the expected keyword.
+  {
+    auto recognizer = oa::asr::Recognizer::create(options);
+    if (!recognizer.ok()) {
+      std::cerr << "test_asr: Recognizer::create failed: "
+                << recognizer.status().message() << std::endl;
+      return 1;
+    }
+
+    auto first = recognizer.value().transcribe(audio);
+    auto second = recognizer.value().transcribe(audio);
+    if (!first.ok() || !second.ok()) {
+      std::cerr << "test_asr: Recognizer::transcribe failed" << std::endl;
+      return 1;
+    }
+
+    std::cout << "test_asr: recognizer transcript: " << first.value().text << std::endl;
+
+    // Repeated calls on one recognizer are deterministic, and the reusable path
+    // produces exactly the one-shot transcript (same model, same clip).
+    CHECK(first.value().text == second.value().text);
+    CHECK(first.value().text == transcript.text);
+
+    std::string r_lower = first.value().text;
+    std::transform(r_lower.begin(), r_lower.end(), r_lower.begin(), ::tolower);
+    bool r_keyword = r_lower.find("sample") != std::string::npos ||
+                     r_lower.find("voice") != std::string::npos ||
+                     r_lower.find("recording") != std::string::npos ||
+                     r_lower.find("testing") != std::string::npos;
+    CHECK(r_keyword);
+  }
+
   std::cout << "test_asr OK" << std::endl;
   return 0;
 }
