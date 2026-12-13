@@ -2,7 +2,7 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-13
 
 Window-backend sprint (SPRINT-11): `oa::gui` grows a real X11 window, so the
 annotation editor and the player become interactive. All additive — no
