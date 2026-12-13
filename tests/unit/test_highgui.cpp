@@ -379,6 +379,23 @@ int main() {
   CHECK(wave.height() == 100);
   CHECK(!wave.empty());
 
+  // ±full-scale reference lines: with a 0.4-peak signal the envelope never
+  // reaches them, so the dim-gray rows stay visible across the width (P2
+  // low-cost pass).
+  {
+    const int mid = 50;
+    const int full = static_cast<int>(100 * 0.45f);
+    int gray = 0;
+    for (int x = 0; x < 320; ++x) {
+      const std::size_t o = static_cast<std::size_t>((mid + full) * 320 + x) * 3;
+      if (wave.data()[o + 0] == 64 && wave.data()[o + 1] == 64 &&
+          wave.data()[o + 2] == 72) {
+        ++gray;
+      }
+    }
+    CHECK(gray >= 300);
+  }
+
   oa::features::MelOptions mel_opt;
   mel_opt.n_fft = 256;
   mel_opt.hop_length = 128;
@@ -397,6 +414,14 @@ int main() {
   CHECK(spec_img.width() == 200);
   CHECK(spec_img.height() == 80);
   CHECK(!spec_img.empty());
+
+  // Empty spectrogram shares the waveform's dark-gray empty state, not
+  // black (P2 unification).
+  {
+    auto empty_img = oa::highgui::renderSpectrogram(oa::Spectrogram{}, oa::Size{40, 30});
+    CHECK(empty_img.data()[0] == 20 && empty_img.data()[1] == 20 &&
+          empty_img.data()[2] == 24);
+  }
 
   const char* path = "oa_test_mel.ppm";
   auto st = oa::highgui::imwrite(path, img);

@@ -60,7 +60,12 @@ const std::uint8_t* turbo_lut() {
 
 Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
   if (size.width <= 0 || size.height <= 0 || spec.n_frames <= 0 || spec.n_bins <= 0) {
-    return Image(std::max(1, size.width), std::max(1, size.height), 3);
+    // Same empty state as renderWaveform — black-vs-dark-gray divergence
+    // made the two renderers look like different applications
+    // (review-2026-12.md P2, low-cost pass).
+    Image empty(std::max(1, size.width), std::max(1, size.height), 3);
+    empty.fill(20, 20, 24);
+    return empty;
   }
   Image img(size.width, size.height, 3);
 
@@ -122,6 +127,23 @@ Image renderWaveform(const AudioBuffer& buffer, Size size) {
   const int ch = buffer.num_channels();
   const int n = buffer.num_frames();
   const int mid = size.height / 2;
+
+  // ±full-scale reference lines where peaks land (peak * 0.45 * height):
+  // a visual anchor for the amplitude scale, drawn under the envelope.
+  // Text labels await an in-module font — highgui must not depend on
+  // oa::gui's, which would invert the layering (review-2026-12.md P2).
+  const int full = static_cast<int>(size.height * 0.45f);
+  for (const int ry : {mid - full, mid + full}) {
+    if (ry < 0 || ry >= size.height) {
+      continue;
+    }
+    for (int x = 0; x < size.width; ++x) {
+      std::uint8_t* px = img.data() + static_cast<std::size_t>(ry * size.width + x) * 3;
+      px[0] = 64;
+      px[1] = 64;
+      px[2] = 72;
+    }
+  }
 
   for (int x = 0; x < size.width; ++x) {
     const int i0 = x * n / size.width;
