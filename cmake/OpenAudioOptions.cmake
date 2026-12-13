@@ -7,6 +7,7 @@ set(OA_ALL_MODULES
   audioio
   features
   highgui
+  gui
   analysis
   dnn
   asr
@@ -22,6 +23,7 @@ set(OA_DEPS_audiocodecs "core")
 set(OA_DEPS_audioio "core")
 set(OA_DEPS_features "dsp;core")
 set(OA_DEPS_highgui "audioio;features;dsp;core")
+set(OA_DEPS_gui "core")
 set(OA_DEPS_analysis "features;dsp;core")
 set(OA_DEPS_dnn "core")
 set(OA_DEPS_asr "features;dnn;dsp;core")
@@ -30,7 +32,7 @@ set(OA_DEPS_generation "dnn;dsp;core")
 set(OA_DEPS_capi "analysis;features;audiocodecs;dsp;core")
 set(OA_DEPS_opencv_bridge "core")
 
-set(OPENAUDIO_BUILD_LIST "core,dsp,audiocodecs,features,analysis,capi"
+set(OPENAUDIO_BUILD_LIST "core,dsp,audiocodecs,features,analysis,capi,gui"
   CACHE STRING "Comma-separated modules to build (OpenCV BUILD_LIST style)")
 
 option(OPENAUDIO_CAPI_SHARED "Build liboa_capi as a shared library (ctypes / bindings)" ON)

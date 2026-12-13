@@ -218,6 +218,15 @@ what remains is the deferred vocoder and one piece of housekeeping.
   non-power-of-two sizes ≥ 128 (O(n log n); whisper's `n_fft=400` magnitude DFT
   ~7.5× faster, transcript unchanged), while the matching `complex_from_mono`
   fallback remains deferred (`research/decisions/dnn-real-models.md`).
+- **`oa::gui` — message-driven widget foundation + annotated player (landed,
+  SPRINT-09, branch `gui-module`).** In-tree GUI absorbing GuiLite's design
+  ideas (posted-message loop, widget tree, surface abstraction) with zero code
+  reuse: headless-testable widgets (`Label`/`Button`/`Slider`/
+  `StackContainer`/`WaveformView`/`AnnotationLayer`), the `App` runtime, v1
+  annotation persistence, and a playable `player` sample wired to `audioio`
+  (best-effort transport, wall-clock playhead, device soft-skip). A window
+  backend (X11/SDL, mirroring the `highgui` dlopen pattern) is the natural
+  next step. See `docs/gui.md`.
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on

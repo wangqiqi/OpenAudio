@@ -16,6 +16,7 @@ samples/
   audioio/
   highgui/
   dnn/
+  player/         # oa::gui demo (group `gui`): waveform + annotations + transport
 ```
 
 ## Select what to build
