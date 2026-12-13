@@ -149,6 +149,45 @@ jobs:
       - name: Test
         run: setarch x86_64 -R ctest --test-dir build --output-on-failure
 
+  onnxruntime:
+    name: build-test (WITH_ONNXRUNTIME)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build curl ca-certificates
+
+      # The ORT C++ ABI breaks across releases and a header/lib mismatch
+      # fails silently (docs/building.md, "ONNX Runtime version"): pin
+      # the release the dnn/asr path is validated against.
+      - name: Fetch pinned ONNX Runtime 1.26.0
+        run: |
+          curl -fsSL -o /tmp/ort.tgz \
+            https://github.com/microsoft/onnxruntime/releases/download/v1.26.0/onnxruntime-linux-x64-1.26.0.tgz
+          tar -xzf /tmp/ort.tgz -C /tmp
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_ONNXRUNTIME=ON \
+            -DONNXRUNTIME_ROOT=/tmp/onnxruntime-linux-x64-1.26.0 \
+            -DOPENAUDIO_BUILD_LIST=core,dnn,asr \
+            -DBUILD_OA_TESTS=ON \
+            -DBUILD_OA_SAMPLES=OFF
+
+      - name: Build
+        run: cmake --build build -j
+
+      # oa_dnn links onnxruntime PRIVATE without an RPATH: point the
+      # loader at the extracted lib dir for the test run.
+      - name: Test
+        run: LD_LIBRARY_PATH=/tmp/onnxruntime-linux-x64-1.26.0/lib ctest --test-dir build --output-on-failure
+
   bench:
     name: benchmark (budgets warn, not a gate)
     runs-on: ubuntu-latest
