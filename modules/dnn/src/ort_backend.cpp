@@ -3,6 +3,7 @@
 #include <onnxruntime_cxx_api.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,12 @@ class OrtBackend : public InferenceBackend {
       options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
       if (!env_) {
         env_ = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "openaudio");
+        // ONNXRUNTIME_ROOT is a free path: a header/lib version mismatch is
+        // silent UB (the ORT C++ API has broken ABI across releases), so the
+        // first successful load announces the runtime actually linked
+        // (review-2026-12 FB-9). One line, optional builds only.
+        std::fprintf(stderr, "dnn::onnxruntime: runtime version %s\n",
+                     Ort::GetVersionString().c_str());
       }
       session_ = std::make_unique<Ort::Session>(*env_, model_path.c_str(), options);
       input_names_.clear();

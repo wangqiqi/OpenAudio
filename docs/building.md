@@ -50,6 +50,22 @@ cmake -S . -B build \
 
 On Linux, building `highgui` needs the X11 development headers (`libx11-dev`) for the `imshow` backend; the library still loads `libX11.so.6` with `dlopen` at runtime.
 
+### ONNX Runtime version
+
+`WITH_ONNXRUNTIME` links the ORT C++ runtime from `ONNXRUNTIME_ROOT` at build
+time. The ORT C++ API has broken ABI across releases, and a header/lib version
+mismatch fails silently (undefined behaviour), not at configure time:
+
+- **Tested with ORT 1.26.0** (full prebuilt Linux x64 package). That is the
+  version the `asr` whisper-tiny path and `oa_test_dnn` are validated against
+  (all SPRINT dnn/ASR work ran on it); other versions are unverified — pin
+  `ONNXRUNTIME_ROOT` to a 1.26.x release unless you can re-run the tests
+  against your copy.
+- The first successful `Session::load` prints the linked runtime version to
+  stderr (`dnn::onnxruntime: runtime version ...`). If that line disagrees
+  with the headers you compiled against, stop and realign — that mismatch is
+  the UB case above.
+
 ## Install
 
 ```bash
