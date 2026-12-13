@@ -5,6 +5,8 @@
 
 #include <oa/annotation/formats/json.hpp>
 
+#include "atomic_write.hpp"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -639,18 +641,9 @@ Status save_json(const std::string& path, const Document& doc) {
   std::string text;
   document_to_json(doc, text);  // total function, always OK
 
-  std::ofstream out(path, std::ios::binary);
-  if (!out) {
-    return Status::error(StatusCode::IoError,
-                         "save_json: cannot open '" + path + "'");
-  }
-  out << text;
-  out.flush();
-  if (!out) {
-    return Status::error(StatusCode::IoError,
-                         "save_json: write failed for '" + path + "'");
-  }
-  return Status::OK();
+  // Atomic replace: the previous file stays intact until the new content is
+  // fully written to "<path>.tmp" and renamed over the target.
+  return internal::atomic_write_text(path, text, "save_json");
 }
 
 Status load_json(const std::string& path, Document& doc) {

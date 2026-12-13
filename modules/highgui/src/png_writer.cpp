@@ -1,9 +1,11 @@
 #include "png_writer.hpp"
 
+#include "atomic_file.hpp"
 #include "deflate.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -242,16 +244,8 @@ Status write_png_rgb8(const std::string& path, const std::uint8_t* rgb, int widt
   }
   append_chunk(out, "IEND", nullptr, 0);
 
-  std::ofstream ofs(path, std::ios::binary);
-  if (!ofs) {
-    return Status::error(StatusCode::IoError, "png: cannot open " + path);
-  }
-  ofs.write(reinterpret_cast<const char*>(out.data()),
-            static_cast<std::streamsize>(out.size()));
-  if (!ofs) {
-    return Status::error(StatusCode::IoError, "png: write failed");
-  }
-  return Status::OK();
+  // Atomic replace — see atomic_file.hpp.
+  return atomic_write_bytes(path, out.data(), out.size(), "png");
 }
 
 }  // namespace internal

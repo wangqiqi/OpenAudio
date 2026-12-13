@@ -5,6 +5,8 @@
 
 #include <oa/annotation/formats/textgrid.hpp>
 
+#include "atomic_write.hpp"
+
 #include <cmath>
 #include <cctype>
 #include <cstdlib>
@@ -659,18 +661,8 @@ Status save_textgrid(const std::string& path, const Document& doc) {
     }
   }
 
-  std::ofstream file(path, std::ios::binary);
-  if (!file) {
-    return Status::error(StatusCode::IoError,
-                         "save_textgrid: cannot open '" + path + "'");
-  }
-  file << out;
-  file.flush();
-  if (!file) {
-    return Status::error(StatusCode::IoError,
-                         "save_textgrid: write failed for '" + path + "'");
-  }
-  return Status::OK();
+  // Atomic replace — see internal/atomic_write.hpp.
+  return internal::atomic_write_text(path, out, "save_textgrid");
 }
 
 Status load_textgrid(const std::string& path, Document& doc) {

@@ -3,11 +3,13 @@
 #include "x11_window.hpp"
 #include <oa/audioio/audioio.hpp>
 
+#include "atomic_file.hpp"
 #include "png_writer.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -183,18 +185,16 @@ Status imwrite(const std::string& path, const Image& image) {
   if (ext == ".png") {
     return internal::write_png_rgb8(path, image.data(), image.width(), image.height());
   }
-  // Write binary PPM (P6) — portable, no deps
-  std::ofstream ofs(path, std::ios::binary);
-  if (!ofs) {
-    return Status::error(StatusCode::IoError, "imwrite: cannot open " + path);
-  }
-  ofs << "P6\n" << image.width() << " " << image.height() << "\n255\n";
-  ofs.write(reinterpret_cast<const char*>(image.data()),
-            static_cast<std::streamsize>(image.width() * image.height() * 3));
-  if (!ofs) {
-    return Status::error(StatusCode::IoError, "imwrite: write failed");
-  }
-  return Status::OK();
+  // Write binary PPM (P6) — portable, no deps. Atomic replace: the previous
+  // file survives a crash or full disk mid-write (internal/atomic_file.hpp).
+  std::string bytes = "P6\n" + std::to_string(image.width()) + " " +
+                      std::to_string(image.height()) + "\n255\n";
+  const std::size_t pixels =
+      static_cast<std::size_t>(image.width()) * image.height() * 3;
+  bytes.reserve(bytes.size() + pixels);
+  bytes.append(reinterpret_cast<const char*>(image.data()), pixels);
+  return internal::atomic_write_bytes(path, bytes.data(), bytes.size(),
+                                      "imwrite");
 }
 
 }  // namespace highgui

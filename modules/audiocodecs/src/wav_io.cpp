@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <vector>
@@ -321,17 +322,28 @@ Status write_wav_file(const std::string& path, const AudioBuffer& buffer, int bi
   std::memcpy(data_hdr.id, "data", 4);
   data_hdr.size = data_size;
 
-  std::ofstream ofs(path, std::ios::binary);
-  if (!ofs) {
-    return Status::error(StatusCode::IoError, "write: cannot open file");
+  // Atomic replace: write "<path>.tmp", flush, close, then rename over the
+  // target — a crash or full disk mid-write leaves the previous file intact.
+  const std::string tmp = path + ".tmp";
+  {
+    std::ofstream ofs(tmp, std::ios::binary);
+    if (!ofs) {
+      return Status::error(StatusCode::IoError, "write: cannot open file");
+    }
+    ofs.write(reinterpret_cast<const char*>(&riff), sizeof(riff));
+    ofs.write(reinterpret_cast<const char*>(&fmt_hdr), sizeof(fmt_hdr));
+    ofs.write(reinterpret_cast<const char*>(&fmt), sizeof(fmt));
+    ofs.write(reinterpret_cast<const char*>(&data_hdr), sizeof(data_hdr));
+    ofs.write(reinterpret_cast<const char*>(pcm.data()), static_cast<std::streamsize>(pcm.size()));
+    ofs.flush();
+    if (!ofs) {
+      std::remove(tmp.c_str());
+      return Status::error(StatusCode::IoError, "write: failed");
+    }
   }
-  ofs.write(reinterpret_cast<const char*>(&riff), sizeof(riff));
-  ofs.write(reinterpret_cast<const char*>(&fmt_hdr), sizeof(fmt_hdr));
-  ofs.write(reinterpret_cast<const char*>(&fmt), sizeof(fmt));
-  ofs.write(reinterpret_cast<const char*>(&data_hdr), sizeof(data_hdr));
-  ofs.write(reinterpret_cast<const char*>(pcm.data()), static_cast<std::streamsize>(pcm.size()));
-  if (!ofs) {
-    return Status::error(StatusCode::IoError, "write: failed");
+  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+    std::remove(tmp.c_str());
+    return Status::error(StatusCode::IoError, "write: cannot replace file");
   }
   return Status::OK();
 }

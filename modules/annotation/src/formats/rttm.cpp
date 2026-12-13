@@ -3,6 +3,7 @@
 
 #include <oa/annotation/formats/rttm.hpp>
 
+#include "atomic_write.hpp"
 #include "nist_common.hpp"
 
 #include <fstream>
@@ -16,18 +17,8 @@ namespace {
 
 Status write_lines(const std::string& path, const std::string& what,
                    const std::string& out) {
-  std::ofstream file(path, std::ios::binary);
-  if (!file) {
-    return Status::error(StatusCode::IoError,
-                         what + ": cannot open '" + path + "'");
-  }
-  file << out;
-  file.flush();
-  if (!file) {
-    return Status::error(StatusCode::IoError,
-                         what + ": write failed for '" + path + "'");
-  }
-  return Status::OK();
+  // Atomic replace — see internal/atomic_write.hpp.
+  return internal::atomic_write_text(path, out, what);
 }
 
 }  // namespace
