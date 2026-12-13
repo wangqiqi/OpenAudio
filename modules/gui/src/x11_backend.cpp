@@ -48,6 +48,7 @@ struct X11Lib {
   int (*map_window)(Display*, Window) = nullptr;
   int (*resize_window)(Display*, Window, unsigned, unsigned) = nullptr;
   int (*flush)(Display*) = nullptr;
+  int (*sync)(Display*, Bool) = nullptr;
   XImage* (*create_image)(Display*, Visual*, unsigned, int, int, char*, unsigned, unsigned,
                           int, int) = nullptr;
   int (*put_image)(Display*, Drawable, GC, XImage*, int, int, int, int, unsigned,
@@ -96,6 +97,7 @@ bool load_x11(X11Lib* lib) {
   OA_LOAD(map_window, "XMapWindow");
   OA_LOAD(resize_window, "XResizeWindow");
   OA_LOAD(flush, "XFlush");
+  OA_LOAD(sync, "XSync");
   OA_LOAD(create_image, "XCreateImage");
   OA_LOAD(put_image, "XPutImage");
   OA_LOAD(put_pixel, "XPutPixel");
@@ -372,12 +374,15 @@ Status run_x11(App& app, const std::string& title, int width, int height,
         if (static_cast<Atom>(event.xclient.data.l[0]) == s.wm_delete) {
           app.request_quit();
         }
-      } else if (event.type == DestroyNotify) {
-        // Window destroyed externally — some window managers close without
-        // delivering WM_DELETE (observed: _NET_CLOSE_WINDOW handled as a raw
-        // destroy). Without this the loop kept blitting the dead window: an
-        // endless BadDrawable stream under the tick hook, never quitting
-        // (exposed once the error handler was actually installed).
+      } else if (event.type == DestroyNotify &&
+                 static_cast<Window>(event.xdestroywindow.window) == w.win) {
+        // This window was destroyed externally — some window managers close
+        // without delivering WM_DELETE (observed: _NET_CLOSE_WINDOW handled
+        // as a raw destroy). Without this the loop kept blitting the dead
+        // window: an endless BadDrawable stream under the tick hook, never
+        // quitting (exposed once the error handler was actually installed).
+        // Matched on the XID: stale destroy notifications from a previous
+        // run_x11 window (Xlib reuses IDs) must not kill this round.
         app.request_quit();
       } else if (event.type == ButtonPress || event.type == ButtonRelease) {
         const int b = x11_detail::x11_button_to_gui(static_cast<int>(event.xbutton.button));
@@ -424,6 +429,11 @@ Status run_x11(App& app, const std::string& title, int width, int height,
   }
 
   s.lib.destroy_window(s.dpy, w.win);
+  // Drain in-flight events for the destroyed window before returning:
+  // destroy is asynchronous, and a stale DestroyNotify arriving during the
+  // next run_x11 call (Xlib reuses window IDs) would otherwise look like an
+  // external kill of the new window.
+  s.lib.sync(s.dpy, False);
   w = WindowState{};
   return Status::OK();
 }
