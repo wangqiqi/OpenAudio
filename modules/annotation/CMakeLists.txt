@@ -4,4 +4,6 @@ oa_add_module(annotation
     src/annotation.cpp
     src/formats/json.cpp
     src/formats/textgrid.cpp
+    src/formats/rttm.cpp
+    src/formats/ctm.cpp
 )

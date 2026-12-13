@@ -55,6 +55,7 @@ if(BUILD_oa_annotation)
   oa_add_test(annotation SOURCES unit/test_annotation.cpp LIBS oa_annotation oa_core)
   oa_add_test(annotation_json SOURCES unit/test_annotation_json.cpp LIBS oa_annotation oa_core)
   oa_add_test(annotation_textgrid SOURCES unit/test_annotation_textgrid.cpp LIBS oa_annotation oa_core)
+  oa_add_test(annotation_nist SOURCES unit/test_annotation_nist.cpp LIBS oa_annotation oa_core)
 endif()
 
 if(BUILD_oa_gui)

@@ -6,9 +6,11 @@
 // types.hpp; format readers/writers:
 //   formats/json.hpp      — native JSON v2 (+ v1 line-format compat)
 //   formats/textgrid.hpp  — Praat TextGrid long/short read, long write
-//   formats/rttm.hpp      — NIST RTTM                                   [TODO]
-//   formats/ctm.hpp       — NIST CTM                                    [TODO]
+//   formats/rttm.hpp      — NIST RTTM (speaker turns)
+//   formats/ctm.hpp       — NIST CTM (word timestamps)
 
 #include <oa/annotation/types.hpp>
 #include <oa/annotation/formats/json.hpp>
 #include <oa/annotation/formats/textgrid.hpp>
+#include <oa/annotation/formats/rttm.hpp>
+#include <oa/annotation/formats/ctm.hpp>
