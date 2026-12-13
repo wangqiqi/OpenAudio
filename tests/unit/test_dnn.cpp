@@ -15,6 +15,14 @@ static int g_failures = 0;
     }                                                                                        \
   } while (0)
 
+// Log-hook capture (see the unknown-backend block in main).
+static int g_log_calls = 0;
+static std::string g_log_msg;
+static void capture_sink(void*, oa::LogLevel, const char* msg) {
+  ++g_log_calls;
+  g_log_msg = msg;
+}
+
 int main() {
   // The null backend is always present: it is the "no runtime linked" answer.
   auto null_session = oa::dnn::createSession("null");
@@ -25,6 +33,15 @@ int main() {
   }
   auto unknown = oa::dnn::createSession("nope");
   CHECK(unknown.ok());  // unknown names degrade to null, not a crash
+
+  // ... and the degradation is observable (S-3): the warning names the
+  // backend through the log hook, then removal restores silence.
+  oa::set_log_sink(capture_sink);
+  auto unknown_logged = oa::dnn::createSession("made-up-backend");
+  oa::set_log_sink(nullptr);
+  CHECK(unknown_logged.ok());
+  CHECK(g_log_calls == 1);
+  CHECK(g_log_msg.find("made-up-backend") != std::string::npos);
 
 #if defined(OA_WITH_ONNXRUNTIME)
   auto session = oa::dnn::createSession("onnxruntime");

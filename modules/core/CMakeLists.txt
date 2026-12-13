@@ -7,6 +7,7 @@ configure_file(
 oa_add_module(core
   SOURCES
     src/audio_buffer.cpp
+    src/log.cpp
     src/ops.cpp
     src/parallel.cpp
 )

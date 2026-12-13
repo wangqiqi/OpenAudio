@@ -4,6 +4,8 @@
 #include "ort_backend.hpp"
 #endif
 
+#include <oa/core/log.hpp>
+
 #include <cstdint>
 
 namespace oa {
@@ -67,6 +69,11 @@ std::unique_ptr<InferenceBackend> createBackend(const std::string& name) {
     return internal::createOrtBackend();
   }
 #endif
+  // Silent fallback made misconfiguration unobservable (S-3): without ORT
+  // compiled in every named backend lands here, and the failure only
+  // surfaces as a BackendError at load() — emit why.
+  log_line(LogLevel::Warning,
+           "dnn: backend '" + name + "' not available in this build — NullBackend active");
   return std::unique_ptr<InferenceBackend>(new NullBackend());
 }
 
