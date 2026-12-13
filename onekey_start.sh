@@ -25,10 +25,10 @@ profile_build_list() {
       echo "core,dsp,audiocodecs,features,analysis,capi"
       ;;
     desktop)
-      echo "core,dsp,audiocodecs,features,audioio,highgui,analysis,capi"
+      echo "core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,capi"
       ;;
     full)
-      echo "core,dsp,audiocodecs,features,audioio,highgui,analysis,dnn,asr,tts,generation,capi"
+      echo "core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,dnn,asr,tts,generation,capi"
       ;;
     *)
       echo "unknown profile: $1 (use default|speech|desktop|full)" >&2
@@ -74,7 +74,7 @@ OpenAudio onekey_start.sh — 环境 / 依赖 / 构建 / 测试 / 样例
 Profile（环境变量 OA_PROFILE 或 --profile=）:
   default   core,dsp,audiocodecs,features
   speech    +analysis
-  desktop   +audioio,highgui,analysis（默认，可跑播放样例）
+  desktop   +audioio,highgui,gui,analysis（默认，可跑播放/标注样例）
   full      含 dnn/asr/tts/generation stubs
 
 环境变量:
