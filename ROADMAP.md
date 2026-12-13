@@ -5,15 +5,18 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.8.0 released** — the API freeze is cut, and
-v1.0.1 through v1.8.0 have shipped on top of it. v1.8.0 (2026-12-13) is the
-unified release after the dev/main dual-session merge: the 2026-12 review's
-First Batch close-out (SPRINT-14) and second-batch P1 (SPRINT-15) plus the
-six P2 items picked from dev, shipping two new public APIs (the core log
-hook, extension-dispatched annotation I/O). Cut with the CMake
-`project(VERSION)` bump ahead of the tag, so the tarball is
-version-consistent — the v1.7.0 mismatch (review item S-13) is resolved
-from this release on. The v0.8 and v0.9 themes
+Status reference point: **v1.8.1 released** — the API freeze is cut, and
+v1.0.1 through v1.8.1 have shipped on top of it. v1.8.1 (2026-12-13) is a
+research/docs-only close-out on top of v1.8.0's unified release: the
+forced-alignment route A question is adjudicated (SPRINT-16) — route A3
+stands (the whisper-tiny_timestamped bundle exposes cross-attentions
+in-graph, no torch needed), but the zero-torch prototype measures
+**201.8 ms** overall word-start MAE against two CC0 goldens, inside the
+frozen 200–500 ms no-production band; route B (character spreading +
+energy-valley snapping) stays the only in-tree alignment path. No code
+changes: no public API, build option, or behaviour delta from v1.8.0.
+The CMake `project(VERSION)` bump still precedes the tag, so the tarball
+is version-consistent. The v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics), the v1.0
 pre-freeze work, and the first v1.x exploration rounds (GUI widgets, X11
 window backend, annotation model + editor, undo/redo, ASR prefill quality)
@@ -104,7 +107,7 @@ the bindings note under v1.x.
 Theme: make downstreams able to commit. All five items are in place and
 the tag is cut; the follow-up — filling the vcpkg/Homebrew checksums and
 submitting the ports upstream — is recorded as done in the 1.0.0
-CHANGELOG, and the templates track the current release archive (v1.8.0,
+CHANGELOG, and the templates track the current release archive (v1.8.1,
 refreshed 2026-12-13).
 
 - ~~Full public-API audit~~ **Done**: `docs/api-conventions.md` collects
@@ -120,7 +123,7 @@ refreshed 2026-12-13).
   `find_package` flow end to end (and flushed out the CMAKE_SOURCE_DIR
   anchoring that broke subproject consumption — fixed); vcpkg and Homebrew
   templates under `packaging/` track the current release archive (REF/
-  sha256 filled per release — v1.8.0 as of 2026-12-13); the ports were
+  sha256 filled per release — v1.8.1 as of 2026-12-13); the ports were
   submitted upstream (CHANGELOG 1.0.0).
 - ~~`capi` ABI versioning~~ **Done**: `OA_CAPI_ABI_VERSION` (currently 1),
   `OA_CAPI_ABI_AT_LEAST(n)`, `oa_abi_version()` at runtime; append-only
@@ -272,20 +275,20 @@ what remains is the deferred vocoder and one piece of housekeeping.
   timbre and polyphonic material is on record
   (`research/decisions/time-stretch.md`) — a second engine would have to
   beat that result, not repeat it.
-- **Packaging ports follow-through — templates aligned to 1.8.0; upstream
+- **Packaging ports follow-through — templates aligned to 1.8.1; upstream
   bump pending.** CHANGELOG 1.0.0's "submitted upstream" is confirmed: the
   vcpkg port is an open (unmerged) PR `microsoft/vcpkg#55684`, and the Homebrew
   formula lives at `wangqiqi/homebrew-tap/Formula/openaudio.rb`. Both upstream
   copies still pin **v1.0.0**, while `packaging/` templates now target
-  **v1.8.0** (url + freshly computed sha256/sha512, post-v1.8.0 alignment);
+  **v1.8.1** (url + freshly computed sha256/sha512, post-v1.8.1 alignment);
   the upstream alignment was again skipped at this release — bump the tap
   formula and the vcpkg PR at the next touchpoint to keep them in lockstep.
   Resolved: the tarball/CMake version inconsistency flagged at v1.7.0
   (review item S-13 — the tag froze a tree whose `project(VERSION)` was
-  still 1.5.0) is closed as of v1.8.0, where the bump precedes the tag and
-  the tarball reports 1.8.0 (`git show v1.8.0:CMakeLists.txt` self-checked
-  at release time); tarball consistency is now part of the release
-  checklist.
+  still 1.5.0) is closed as of v1.8.0 and holds at v1.8.1 — the bump
+  precedes the tag and the tarball reports 1.8.1
+  (`git show v1.8.1:CMakeLists.txt` self-checked at release time);
+  tarball consistency is part of the release checklist.
 
 ---
 
