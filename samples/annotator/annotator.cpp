@@ -514,7 +514,8 @@ int64_t steady_ms() {
 /// document keeps whatever edits the session made, so --save/--export below
 /// persist them. No display → the backend's NotImplemented propagates as a
 /// non-zero exit (the headless CLI path stays the default).
-int run_window(Document& doc, const oa::AudioBuffer& wav) {
+int run_window(Document& doc, const oa::AudioBuffer& wav,
+               const std::string& save_path) {
   if (!(doc.audio().duration_sec > 0.0)) {
     std::cerr << "  --window: document has no positive duration — cannot lay lanes\n";
     return 1;
@@ -536,6 +537,34 @@ int run_window(Document& doc, const oa::AudioBuffer& wav) {
   // so the advertised Space transport actually advances (review-2026-12
   // FB-7). The hook runs on the event-loop thread, the only sanctioned
   // posting path outside dispatch.
+  // In-session save (Ctrl+S) + unsaved-changes close guard. Destination:
+  // the --save path when given, otherwise a default next to the input WAV
+  // (same stem rule as --export). The status line shows the destination
+  // and a * while dirty; the first close with unsaved edits is deferred
+  // and the editor explains the escape hatch until saved or re-closed.
+  auto* ed_edit = static_cast<gui::AnnotationEditor*>(app.root());
+  std::string session_save = save_path;
+  if (session_save.empty()) {
+    session_save = doc.audio().path.empty()
+                       ? std::string("annotator-session.json")
+                       : doc.audio().path + ".session.json";
+  }
+  ed_edit->set_save_hint(session_save);
+  ed_edit->set_on_save([&doc, session_save] {
+    const oa::Status st = save_doc_any(session_save, doc);
+    if (!st.ok()) {
+      std::cerr << "  [window] save failed: " << st.message() << "\n";
+      return false;
+    }
+    std::cout << "  [window] saved " << session_save << "\n";
+    return true;
+  });
+  app.set_quit_guard([ed_edit] {
+    if (!ed_edit->dirty() || ed_edit->close_pending()) return false;
+    ed_edit->flag_close_requested();
+    return true;
+  });
+
   int64_t last_post_ms = 0;
   auto tick = [&] {
     const int64_t now = steady_ms();
@@ -673,7 +702,7 @@ int main(int argc, char** argv) {
 
   // ---- editor session ----------------------------------------------------------
   if (demo && run_demo(doc, wav, out_path) != 0) return 1;
-  if (window && run_window(doc, wav) != 0) return 1;
+  if (window && run_window(doc, wav, save_path) != 0) return 1;
 
   // ---- save / export -----------------------------------------------------------
   int rc = 0;

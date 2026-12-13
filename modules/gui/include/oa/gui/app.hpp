@@ -3,6 +3,7 @@
 #include "message.hpp"
 #include "widget.hpp"
 
+#include <functional>
 #include <memory>
 
 namespace oa {
@@ -46,10 +47,18 @@ class App {
   /// True once a Quit message has been dispatched.
   bool quit_requested() const { return quit_; }
 
+  /// Window backends consult this before honoring a close request
+  /// (WM_DELETE): a true return defers the quit so the UI can surface an
+  /// unsaved-changes prompt — closing again after the guard has flagged
+  /// goes through. Runs on the loop thread, same as message dispatch.
+  void set_quit_guard(std::function<bool()> guard) { quit_guard_ = std::move(guard); }
+  bool quit_blocked() const { return quit_guard_ && quit_guard_(); }
+
  private:
   std::unique_ptr<Widget> root_;
   MessageQueue queue_;
   bool quit_ = false;
+  std::function<bool()> quit_guard_;
 };
 
 }  // namespace gui

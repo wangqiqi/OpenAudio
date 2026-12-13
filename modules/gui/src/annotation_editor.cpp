@@ -89,6 +89,8 @@ void AnnotationEditor::set_document(annotation::Document* doc) {
   cursor_sec_ = -1.0;
   undo_stack_.clear();  // no cross-document stacks
   redo_stack_.clear();
+  dirty_ = false;
+  close_pending_ = false;
   rebuild();
   sync_cursor();
 }
@@ -268,6 +270,14 @@ bool AnnotationEditor::handle_key(const Message& msg) {
   }
   if (msg.key == keys::kCtrlZ) return undo();
   if (msg.key == keys::kCtrlY) return redo();
+  if (msg.key == keys::kCtrlS) {
+    if (!on_save_) return false;
+    if (on_save_()) {
+      dirty_ = false;
+      close_pending_ = false;
+    }
+    return true;  // the key was handled whether or not the save succeeded
+  }
   if (msg.key == keys::kSpace) {
     playing_ = !playing_;
     return true;
@@ -307,6 +317,14 @@ std::string AnnotationEditor::status_text() const {
   s += " | label ";
   s += active_label_.empty() ? std::string("-") : active_label_;
   if (playing_) s += " | play";
+  if (close_pending_) {
+    s += " | UNSAVED CHANGES - Ctrl+S saves";
+    if (!save_hint_.empty()) s += " to '" + save_hint_ + "'";
+    s += ", close again discards";
+  } else {
+    if (dirty_) s += " | *";
+    if (!save_hint_.empty()) s += " | save: '" + save_hint_ + "'";
+  }
   return s;
 }
 
@@ -315,6 +333,7 @@ std::string AnnotationEditor::status_text() const {
 void AnnotationEditor::push_undo(const EditRecord& rec) {
   // A new committed edit invalidates the redo tail (standard semantics).
   redo_stack_.clear();
+  dirty_ = true;
   if (undo_stack_.size() >= kMaxUndoDepth) undo_stack_.erase(undo_stack_.begin());
   undo_stack_.push_back(rec);
 }
@@ -382,6 +401,7 @@ bool AnnotationEditor::undo() {
   undo_stack_.pop_back();
   if (!apply_undo(rec)) return false;  // stale record: consumed, nothing to do
   redo_stack_.push_back(rec);
+  dirty_ = true;
   selected_index_ = kNoSelection;  // indices shift; drop the selection
   push_selection();
   if (on_changed_) on_changed_();
@@ -394,6 +414,7 @@ bool AnnotationEditor::redo() {
   redo_stack_.pop_back();
   if (!apply_redo(rec)) return false;
   undo_stack_.push_back(rec);
+  dirty_ = true;
   selected_index_ = kNoSelection;
   push_selection();
   if (on_changed_) on_changed_();

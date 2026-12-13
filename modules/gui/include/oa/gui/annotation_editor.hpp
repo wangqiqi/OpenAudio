@@ -54,6 +54,7 @@ inline constexpr int kSpace = 32;
 inline constexpr int kDelete = 127;  // ASCII DEL
 // C0 control codes: Ctrl+letter maps to letter-'A'+1 (terminal
 // convention). Window backends that see the Control mask emit these.
+inline constexpr int kCtrlS = 19;  // Ctrl+S — save (via set_on_save)
 inline constexpr int kCtrlY = 25;  // Ctrl+Y — redo
 inline constexpr int kCtrlZ = 26;  // Ctrl+Z — undo
 }  // namespace keys
@@ -104,6 +105,24 @@ class AnnotationEditor : public Container {
   /// Fired on committed model edits (create / move / resize / delete).
   void set_on_changed(std::function<void()> cb) { on_changed_ = std::move(cb); }
 
+  /// Dirty tracking + in-session save (Ctrl+S). The editor stays IO-free:
+  /// the host installs a save callback (writes the document, returns true
+  /// on success); Ctrl+S runs it and clears the dirty flag on success.
+  /// Committed edits and successful undo/redo set the flag; set_document
+  /// clears it. The save hint is shown in the status line (e.g. the
+  /// destination path for the un-saved case).
+  bool dirty() const { return dirty_; }
+  void set_on_save(std::function<bool()> cb) { on_save_ = std::move(cb); }
+  void set_save_hint(std::string hint) { save_hint_ = std::move(hint); }
+
+  /// Close-request handshake with the window backend: the first close
+  /// while dirty flags it (status line shows the unsaved hint, the app
+  /// stays open); closing again — or quitting after a successful save —
+  /// goes through.
+  bool close_pending() const { return close_pending_; }
+  void flag_close_requested() { close_pending_ = true; }
+  void clear_close_pending() { close_pending_ = false; }
+
   /// Undo/redo the committed-edit stacks (Ctrl+Z / Ctrl+Y). Each call
   /// applies the inverse of the top record and moves it to the other
   /// stack; a record whose interval can no longer be located (deleted
@@ -152,6 +171,11 @@ class AnnotationEditor : public Container {
   double cursor_sec_ = -1.0;  // hidden until set
   int wave_bottom_ = 0;       // surface y of the wave strip bottom
   std::function<void()> on_changed_;
+  /// In-session save state (see the public dirty/save API).
+  bool dirty_ = false;
+  bool close_pending_ = false;
+  std::function<bool()> on_save_;
+  std::string save_hint_;
   /// Undo/redo command stacks (capped; oldest dropped on overflow).
   static constexpr std::size_t kMaxUndoDepth = 256;
   std::vector<EditRecord> undo_stack_;

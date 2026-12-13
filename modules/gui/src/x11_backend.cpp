@@ -379,7 +379,12 @@ Status run_x11(App& app, const std::string& title, int width, int height,
         }
       } else if (event.type == ClientMessage) {
         if (static_cast<Atom>(event.xclient.data.l[0]) == s.wm_delete) {
-          app.request_quit();
+          // A quit guard (e.g. unsaved-changes in the annotator) defers the
+          // first close; it flags the UI itself, so the second close — or a
+          // quit after saving — goes through.
+          if (!app.quit_blocked()) {
+            app.request_quit();
+          }
         }
       } else if (event.type == DestroyNotify &&
                  static_cast<Window>(event.xdestroywindow.window) == w.win) {

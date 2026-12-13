@@ -114,6 +114,88 @@ bool any_pixel(const RasterSurface& s, const Rect& region, Color c) {
 }  // namespace
 
 int main() {
+  // --- dirty tracking + in-session save + close handshake (SPRINT-15) ---
+  {
+    auto docp = std::make_unique<Document>();
+    *docp = make_doc();
+    auto ed = make_editor(docp.get());
+    CHECK(!ed->dirty());
+
+    // A committed edit dirties; undo and redo dirty again (content differs
+    // from the last save either way).
+    ed->handle_message(mouse(MessageType::MouseDown, 150, 170));
+    ed->handle_message(mouse(MessageType::MouseMove, 250, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 250, 170));
+    CHECK(ed->dirty());
+    CHECK(ed->handle_message(key(keys::kCtrlZ)));
+    CHECK(ed->dirty());
+    CHECK(ed->handle_message(key(keys::kCtrlY)));
+    CHECK(ed->dirty());
+
+    // Ctrl+S runs the host save callback and clears the flag; a failed
+    // save keeps it.
+    int saves = 0;
+    ed->set_on_save([&] { ++saves; return true; });
+    CHECK(ed->handle_message(key(keys::kCtrlS)));
+    CHECK(saves == 1);
+    CHECK(!ed->dirty());
+    CHECK(!ed->close_pending());
+
+    ed->set_on_save([&] { ++saves; return false; });
+    // A real drag-commit dirties again (a bare click selects, not edits).
+    ed->handle_message(mouse(MessageType::MouseDown, 300, 170));
+    ed->handle_message(mouse(MessageType::MouseMove, 350, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 350, 170));
+    CHECK(ed->dirty());
+    CHECK(ed->handle_message(key(keys::kCtrlS)));
+    CHECK(saves == 2);
+    CHECK(ed->dirty());  // failed save keeps the flag
+
+    // Close handshake: first close while dirty is deferred and flagged;
+    // the second goes through (the status line renders the UNSAVED hint
+    // while pending — private status_text, verified by inspection). The
+    // pending flag clears on save (above) and on set_document.
+    CHECK(!ed->close_pending());
+    ed->flag_close_requested();
+    CHECK(ed->close_pending());
+    ed->clear_close_pending();
+    CHECK(!ed->close_pending());
+
+    // The App-level quit guard the window backend consults: blocked while
+    // dirty and not yet flagged, through once flagged or once saved.
+    auto docp2 = std::make_unique<Document>();
+    *docp2 = make_doc();
+    auto ed2 = make_editor(docp2.get());
+    App app(std::make_unique<AnnotationEditor>(docp2.get()));
+    auto* root_ed = static_cast<AnnotationEditor*>(app.root());
+    root_ed->set_bounds(Rect{0, 0, kW, kH});  // App does not lay out by itself
+    root_ed->set_on_save([&docp2] { docp2->remove_interval("events", 0); return true; });
+    app.set_quit_guard([&root_ed] {
+      if (!root_ed->dirty() || root_ed->close_pending()) return false;
+      root_ed->flag_close_requested();
+      return true;
+    });
+    CHECK(!app.quit_blocked());  // clean document closes freely
+
+    // Dirty it: drag-create then dirty.
+    root_ed->handle_message(mouse(MessageType::MouseDown, 150, 170));
+    root_ed->handle_message(mouse(MessageType::MouseMove, 250, 170));
+    root_ed->handle_message(mouse(MessageType::MouseUp, 250, 170));
+    CHECK(app.quit_blocked());      // first close defers...
+    CHECK(root_ed->close_pending());
+    CHECK(!app.quit_blocked());     // ...the second goes through
+    root_ed->clear_close_pending();
+    CHECK(app.quit_blocked());      // still dirty again after re-flagging
+    CHECK(root_ed->handle_message(key(keys::kCtrlS)));
+    CHECK(!app.quit_blocked());     // saved: closes freely
+
+    auto docp3 = std::make_unique<Document>();
+    *docp3 = make_doc();
+    ed2->set_document(docp3.get());
+    CHECK(!ed2->dirty());
+    CHECK(!ed2->close_pending());
+  }
+
   // --- time ↔ column mapping helpers ---
   {
     using oa::gui::col_to_time;
