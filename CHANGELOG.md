@@ -2,7 +2,15 @@
 
 All notable changes to OpenAudio are documented in this file.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-13
+
+ASR release: `asr::transcribe` is implemented end-to-end — whisper-tiny now
+transcribes through `oa::dnn` (log-mel frontend, encoder/decoder inference,
+BPE tokenization, greedy decoding), demonstrated by a `transcribe_wav` sample
+and pinned by a test on the CC0 clip. The whisper frontend's non-power-of-two
+DFT gets a cached twiddle table, cutting preprocessing ~12× and end-to-end
+transcribe ~3.5×. The public API grew additively — `dnn::Tensor` gained an
+int64 dtype for decoder token ids — and no existing signature changed.
 
 ### Added
 
