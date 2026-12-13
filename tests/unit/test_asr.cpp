@@ -126,6 +126,17 @@ int main() {
     CHECK(r_keyword);
   }
 
+  // ── Error paths: empty recognizer and missing model_path ─────────────────
+  // Pin the documented contract: a default-constructed recognizer has no model
+  // loaded and returns an error on transcribe; create() rejects an empty path.
+  {
+    oa::asr::Recognizer empty;
+    CHECK(!empty.transcribe(audio).ok());
+
+    oa::asr::Options bad;  // model_path left empty
+    CHECK(!oa::asr::Recognizer::create(bad).ok());
+  }
+
   std::cout << "test_asr OK" << std::endl;
   return 0;
 }
