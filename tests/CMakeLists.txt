@@ -51,6 +51,10 @@ if(BUILD_oa_highgui)
   oa_add_test(highgui SOURCES unit/test_highgui.cpp LIBS oa_highgui oa_features oa_dsp oa_audioio oa_core)
 endif()
 
+if(BUILD_oa_annotation)
+  oa_add_test(annotation SOURCES unit/test_annotation.cpp LIBS oa_annotation oa_core)
+endif()
+
 if(BUILD_oa_gui)
   oa_add_test(gui SOURCES unit/test_gui.cpp LIBS oa_gui oa_core)
 endif()
