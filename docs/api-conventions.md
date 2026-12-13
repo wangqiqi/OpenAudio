@@ -18,6 +18,15 @@ bugs. Versioning and packaging live in [capi.md](capi.md) and
 - Programming mistakes (null handle where the header forbids one) may
   either return `OA_ERR_INVALID_ARG` or, for const-only inputs, be
   tolerated — whichever the header documents.
+- One deliberate carve-out to the no-exceptions rule: contract violations
+  that would otherwise produce a silently broken object —
+  `AudioBuffer::resize` / `view` / `view_shared` with negative or
+  out-of-range arguments, and the `Image` constructor with an invalid
+  size/channel count — throw `std::invalid_argument`. These are bugs in
+  the caller's code, not environmental failures; library internals
+  validate before constructing and translate to `Status` (IoError /
+  InvalidArg), and the C ABI catches them in its `OA_CAPI_TRY` guards
+  (mapped to an error `oa_status` with the message preserved).
 
 ## Units and scales
 
