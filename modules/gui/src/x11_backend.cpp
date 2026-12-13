@@ -57,7 +57,11 @@ struct X11Lib {
   int (*next_event)(Display*, XEvent*) = nullptr;
   unsigned long (*lookup_keysym)(XKeyEvent*, int) = nullptr;
   int (*set_input_focus)(Display*, Window, int, unsigned long) = nullptr;
-  int (*set_error_handler)(Display*, int (*)(Display*, XErrorEvent*)) = nullptr;
+  // XSetErrorHandler takes only the handler — not a Display* (real
+  // prototype: XErrorHandler XSetErrorHandler(XErrorHandler)); the
+  // previous two-argument form passed the Display* in the handler
+  // register position under SysV ABI (fix-up alongside highgui).
+  int (*set_error_handler)(int (*)(Display*, XErrorEvent*)) = nullptr;
   void (*get_error_text)(Display*, int, char*, int) = nullptr;
   Atom (*intern_atom)(Display*, const char*, Bool) = nullptr;
   // XSetWMProtocols returns X11's `Status` (an int), not oa::Status — the
@@ -173,7 +177,7 @@ bool ensure_display(X11State& s) {
   if (s.dpy == nullptr) {
     return false;
   }
-  s.lib.set_error_handler(s.dpy, x11_error_handler);
+  s.lib.set_error_handler(x11_error_handler);
   s.screen = s.lib.default_screen(s.dpy);
   s.root = s.lib.root_window(s.dpy, s.screen);
   s.gc = s.lib.default_gc(s.dpy, s.screen);
@@ -368,6 +372,13 @@ Status run_x11(App& app, const std::string& title, int width, int height,
         if (static_cast<Atom>(event.xclient.data.l[0]) == s.wm_delete) {
           app.request_quit();
         }
+      } else if (event.type == DestroyNotify) {
+        // Window destroyed externally — some window managers close without
+        // delivering WM_DELETE (observed: _NET_CLOSE_WINDOW handled as a raw
+        // destroy). Without this the loop kept blitting the dead window: an
+        // endless BadDrawable stream under the tick hook, never quitting
+        // (exposed once the error handler was actually installed).
+        app.request_quit();
       } else if (event.type == ButtonPress || event.type == ButtonRelease) {
         const int b = x11_detail::x11_button_to_gui(static_cast<int>(event.xbutton.button));
         if (b >= 0) {  // wheel buttons (4/5) drop: no scroll consumer yet

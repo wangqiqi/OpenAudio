@@ -59,7 +59,11 @@ struct X11Lib {
   // XSetWMProtocols returns X11's `Status` (an int), not oa::Status — the
   // name collides inside namespace oa, so spell the type out.
   int (*set_wm_protocols)(Display*, Window, Atom*, int) = nullptr;
-  int (*set_error_handler)(Display*, int (*)(Display*, XErrorEvent*)) = nullptr;
+  // XSetErrorHandler takes only the handler — not a Display* (its real
+  // prototype is XErrorHandler XSetErrorHandler(XErrorHandler)); a
+  // two-argument declaration here would register the Display pointer as
+  // the handler under SysV ABI (review sprint-14 fix-up).
+  int (*set_error_handler)(int (*)(Display*, XErrorEvent*)) = nullptr;
   void (*get_error_text)(Display*, int, char*, int) = nullptr;
 };
 
@@ -166,7 +170,7 @@ bool ensure_display(X11State& s) {
   if (s.dpy == nullptr) {
     return false;
   }
-  s.lib.set_error_handler(s.dpy, x11_error_handler);
+  s.lib.set_error_handler(x11_error_handler);
   s.screen = s.lib.default_screen(s.dpy);
   s.root = s.lib.root_window(s.dpy, s.screen);
   s.gc = s.lib.default_gc(s.dpy, s.screen);
