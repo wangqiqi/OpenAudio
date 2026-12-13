@@ -93,13 +93,14 @@ gutter, with deterministic integer geometry:
 - **click** → select; **gutter click** → activate that tier;
 - keyboard: `Tab` cycles tiers, `1`–`9` pick labels, `Del`/`Backspace`
   deletes the selection, `Space` toggles the playhead transport
-  (`Timer` ticks advance it 0.1 s, looping at the end).
+  (`Timer` ticks advance it 0.1 s, looping at the end), `Ctrl+Z`/`Ctrl+Y`
+  undo/redo (SPRINT-12 command stacks — see `docs/gui.md`).
 
-No undo in v1 (ROADMAP). The widgets are message-driven and fully
+Undo/redo landed in SPRINT-12. The widgets are message-driven and fully
 headless-testable (`tests/unit/test_gui_annotation_editor.cpp` pins the
-geometry with pixel assertions); an interactive mouse session needs a window
-backend, which is the gui module's next step (SPRINT-11) — the editor needs
-no change when one lands.
+geometry with pixel assertions); the interactive mouse session runs through
+the gui module's X11 window backend (`annotator --window`, SPRINT-11) — the
+editor needed no change when it landed.
 
 ## The `annotator` sample
 
@@ -117,7 +118,9 @@ annotator [wav] [--vad] [--asr] [--model dir]
 - `--asr` — whisper-tiny (`oa::asr`) transcribes and distributes the words
   over the VAD speech time, character-count weighted (`meta["src"]="asr"`).
   `oa::asr` returns text without token timestamps, so this is a *correction
-  aid*, not an alignment; forced alignment is a separate SPIKE. Without an
+  aid*, not an alignment; forced alignment is researched in
+  `research/spikes/forced-alignment.md` (word-level alignment awaits a
+  cross-attention re-export prototype). Without an
   asr-enabled build (or a model bundle) `--asr` soft-skips with a note —
   same guard pattern as the `player` sample's `audioio`.
 - `--load` / `--save` / `--export` — format by extension

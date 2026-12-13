@@ -2,6 +2,37 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [Unreleased]
+
+Editor undo/redo sprint (SPRINT-12): the annotation editor can take things
+back, plus release housekeeping and a forced-alignment research spike. All
+additive — no existing signature changed.
+
+### Added
+
+- **gui**: annotation editor undo/redo — every committed edit (create / move /
+  resize / delete) is recorded as an `EditRecord` and stacked (capped at 256);
+  `Ctrl+Z` undo, `Ctrl+Y` redo. Inverse ops apply by value match; stale
+  records are consumed without applying; a new commit clears the redo tail;
+  `set_document` clears both stacks; selection clears after undo/redo, view
+  state is not undoable. Public: `undo()` / `redo()` / `can_undo()` /
+  `can_redo()` / `undo_depth()` / `redo_depth()`; keys
+  `oa::gui::keys::kCtrlZ` (26) / `kCtrlY` (25). See `docs/gui.md`.
+- **gui**: X11 pump Ctrl modifier — keysyms carrying `ControlMask` on a letter
+  compress to their C0 code (`Ctrl+Z` → 26, `Ctrl+Y` → 25) in the unit-tested
+  pure mapper, checked before the printable-range branch.
+- **research**: forced-alignment spike (`research/spikes/forced-alignment.md`)
+  — the shipped whisper-tiny ONNX decoder exposes only logits + KV cache, so
+  token timestamps need an offline cross-attention re-export (whisperX-style);
+  next-sprint prototype gated at 200 ms / 500 ms word-boundary error. Zero
+  production code.
+
+### Changed
+
+- **release**: CMake `project(VERSION 1.5.0)`; `packaging/` templates
+  (Homebrew formula, vcpkg portfile + `vcpkg.json`) aligned to the v1.5.0 tag
+  tarball with freshly computed sha256 / sha512.
+
 ## [1.5.0] - 2026-12-13
 
 Window-backend sprint (SPRINT-11): `oa::gui` grows a real X11 window, so the

@@ -240,21 +240,24 @@ what remains is the deferred vocoder and one piece of housekeeping.
   Studio/CVAT/stable-ts absorbed, zero code imported — see
   `research/decisions/annotation-formats.md` and `docs/annotation.md`.
   **SPRINT-11**: the gui window backend landed, so the editor is interactive
-  (`annotator --window`); remaining next steps recorded below: undo/redo and
-  char-level forced alignment (SPIKE).
+  (`annotator --window`). **SPRINT-12**: editor undo/redo landed (`Ctrl+Z` /
+  `Ctrl+Y`, command stacks — see `docs/gui.md`); the forced-alignment spike
+  closed with findings (`research/spikes/forced-alignment.md`) — word-level
+  alignment awaits a cross-attention re-export prototype.
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
   timbre and polyphonic material is on record
   (`research/decisions/time-stretch.md`) — a second engine would have to
   beat that result, not repeat it.
-- **Packaging ports follow-through — claim verified, bump pending.**
-  CHANGELOG 1.0.0's "submitted upstream" is confirmed: the vcpkg port is an
-  open (unmerged) PR `microsoft/vcpkg#55684`, and the Homebrew formula lives
-  at `wangqiqi/homebrew-tap/Formula/openaudio.rb`. Both upstream copies still
-  pin **v1.0.0**, while `packaging/` templates already target **v1.1.0**
-  (tag and release tarball resolve on origin). At the next release, bump the
-  tap formula and the vcpkg PR to the new version to keep them in lockstep.
+- **Packaging ports follow-through — templates aligned to 1.5.0; upstream
+  bump pending.** CHANGELOG 1.0.0's "submitted upstream" is confirmed: the
+  vcpkg port is an open (unmerged) PR `microsoft/vcpkg#55684`, and the Homebrew
+  formula lives at `wangqiqi/homebrew-tap/Formula/openaudio.rb`. Both upstream
+  copies still pin **v1.0.0**, while `packaging/` templates now target
+  **v1.5.0** (url + freshly computed sha256/sha512, SPRINT-12 housekeeping).
+  At the next release, bump the tap formula and the vcpkg PR to the new
+  version to keep them in lockstep.
 
 ---
 
@@ -269,8 +272,8 @@ what remains is the deferred vocoder and one piece of housekeeping.
 | Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `research/decisions/multichannel-stft.md` | — |
 | Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `research/decisions/time-stretch.md` and `research/spikes/time_stretch.py` | — |
 | dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `research/decisions/dnn-real-models.md` | — |
-| Char-level forced alignment | **Open**: whisper-tiny timestamp stability for stable-ts/MFA-style word/char alignment; the annotator's ASR prefill is character-weighted heuristics until this lands | annotation prefill quality |
-| Annotation undo/redo | **Open**: v1 editor has no undo (deliberate); command-stack undo is a gui follow-up | — |
+| Char-level forced alignment | **Spike closed (SPRINT-12)**: shipped whisper-tiny ONNX exposes only logits + KV cache — no token timestamps from the graph; word-level alignment needs an offline cross-attention re-export (whisperX-style), prototype gated at 200 ms / 500 ms word-boundary error. Character-weighted prefill stays until then — see `research/spikes/forced-alignment.md` | annotation prefill quality |
+| Annotation undo/redo | **Resolved (SPRINT-12)**: command-stack undo/redo in the annotation editor (`Ctrl+Z` / `Ctrl+Y`, 256-deep, value-match inverse) — see `docs/gui.md` | — |
 
 ## Non-goals (deliberate, not gaps)
 

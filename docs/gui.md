@@ -134,7 +134,11 @@ the public face is `include/oa/gui/x11.hpp`:
 Input mapping is small and pure: mouse press/release/motion → `MouseDown` /
 `MouseUp` / `MouseMove` (button 0/1/2), keysyms → ASCII through a unit-tested
 pure function covering the editor's key contract (`Tab`, `Space`, `Delete`,
-`Backspace`, `Enter`, `Escape`, digits, Latin-1 printables).
+`Backspace`, `Enter`, `Escape`, digits, Latin-1 printables). Ctrl+letter
+compresses to its C0 code **before** the printable-range branch (`Ctrl+Z` →
+26, `Ctrl+Y` → 25 — the terminal convention); the pump reads
+`XkbState`'s `ControlMask` and passes it into the mapper, so the backend
+never needs to know the application's key contract.
 
 **`on_tick` is the sanctioned timer channel.** `MessageQueue` is a lock-free
 FIFO owned by the loop thread, so nothing outside that thread may post. The
@@ -150,6 +154,39 @@ no display is available. Design rationale, rejected options (code sharing
 with highgui, a background timer thread) and the machine-specific X quirks
 that shaped verification are recorded in
 [`research/decisions/gui-x11-backend.md`](../research/decisions/gui-x11-backend.md).
+
+## Annotation editor — undo/redo (SPRINT-12)
+
+Since SPRINT-12 the annotation editor can take things back. Every committed
+edit — drag-create, drag-move, drag-resize, `Delete` — emits an `EditRecord`
+(`kind`, `tier_name`, the pre-edit index, the `Interval` before and after)
+through `TierLane::set_on_commit`; the editor stacks them (capped at 256) and
+undoes by applying the inverse operation:
+
+| Kind | undo | redo |
+|------|------|------|
+| `Create` | remove the `after` interval | re-add it |
+| `Remove` | re-add the `before` interval | remove it |
+| `Move` / `Resize` | remove `after`, re-add `before` at the recorded index | mirror |
+
+Keys: `Ctrl+Z` undo, `Ctrl+Y` redo (`oa::gui::keys::kCtrlZ` = 26,
+`kCtrlY` = 25; the X11 pump derives them from `ControlMask` + letter
+keysyms). Public surface: `undo()` / `redo()` / `can_undo()` / `can_redo()` /
+`undo_depth()` / `redo_depth()`.
+
+Documented v1 semantics:
+
+- **Value-match inverse.** The inverse finds the interval by start/end/label
+  rather than by id; if the same interval exists twice (duplicate labels on
+  identical bounds) the wrong twin may be consumed. Accepted for v1 — the
+  editor has no stable interval ids yet.
+- **Stale records are consumed, not applied.** If the target interval is
+  gone (deleted another way), the record pops and is dropped; it is not
+  re-pushed onto the redo stack.
+- **A new commit clears the redo tail**, matching every other editor.
+- **`set_document` clears both stacks** — undo never crosses document loads.
+- **Selection is cleared** after undo/redo; view state (active tier, label
+  filter, playhead) is deliberately **not** undoable.
 
 ## Relation to GuiLite
 
@@ -174,4 +211,5 @@ courtesy for the ideas, which are the interesting part. If that ever changes
 - Window backends beyond X11 (SDL/Windows/macOS), touch & multi-point input,
   HiDPI per-screen scaling — the X11 backend is the pattern to extend.
 - Themes / skins.
-- Richer annotation editing (region drawing, undo), multi-track annotations.
+- Richer annotation editing (region drawing, multi-track annotations);
+  undo/redo landed in SPRINT-12 (see above).
