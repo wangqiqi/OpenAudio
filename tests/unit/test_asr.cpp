@@ -37,6 +37,23 @@ std::string get_test_audio_path() {
 int main() {
   std::cout << "test_asr: starting" << std::endl;
 
+  // No-model branches (review-2026-12.md S-11): with no model installed the
+  // load must fail as a Status — never throw or abort — in every build
+  // configuration (no backend linked, ORT linked without the model files).
+  {
+    oa::AudioBuffer silence(1600, oa::AudioFormat{16000, 1});
+    oa::asr::Options no_model;
+    no_model.model_path = "/nonexistent/openaudio-asr-model";
+    auto one_shot = oa::asr::transcribe(silence, no_model);
+    CHECK(!one_shot.ok());
+    CHECK(!one_shot.status().message().empty());
+    auto create_result = oa::asr::Recognizer::create(no_model);
+    CHECK(!create_result.ok());
+    oa::asr::Recognizer uninitialized;
+    auto uninit = uninitialized.transcribe(silence);
+    CHECK(uninit.status().code() == oa::StatusCode::InvalidArg);
+  }
+
   // Check if model is available
   std::string model_path = get_model_path();
   if (model_path.empty()) {
