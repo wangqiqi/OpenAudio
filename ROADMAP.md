@@ -275,14 +275,16 @@ what remains is the deferred vocoder and one piece of housekeeping.
   timbre and polyphonic material is on record
   (`research/decisions/time-stretch.md`) — a second engine would have to
   beat that result, not repeat it.
-- **Packaging ports follow-through — templates aligned to 1.8.1; upstream
-  bump pending.** CHANGELOG 1.0.0's "submitted upstream" is confirmed: the
-  vcpkg port is an open (unmerged) PR `microsoft/vcpkg#55684`, and the Homebrew
+- **Packaging ports follow-through — closed (SPRINT-18, 2026-12-13): all
+  three copies pin v1.8.1.** CHANGELOG 1.0.0's "submitted upstream" is confirmed: the
+  vcpkg port is an open (unmerged) PR `microsoft/vcpkg#55684` (branch
+  `wangqiqi/vcpkg:add-openaudio`, head `4a8487f`), and the Homebrew
   formula lives at `wangqiqi/homebrew-tap/Formula/openaudio.rb`. Both upstream
-  copies still pin **v1.0.0**, while `packaging/` templates now target
-  **v1.8.1** (url + freshly computed sha256/sha512, post-v1.8.1 alignment);
-  the upstream alignment was again skipped at this release — bump the tap
-  formula and the vcpkg PR at the next touchpoint to keep them in lockstep.
+  copies were bumped to **v1.8.1** in lockstep with the `packaging/`
+  templates (url + sha256/sha512, end-to-end verified: remote heads ==
+  local, PR head sha == pushed commit). The PR itself stays open for
+  upstream maintainers — merging it is their call, not ours. The next
+  lockstep bump rides the next release.
   Resolved: the tarball/CMake version inconsistency flagged at v1.7.0
   (review item S-13 — the tag froze a tree whose `project(VERSION)` was
   still 1.5.0) is closed as of v1.8.0 and holds at v1.8.1 — the bump
