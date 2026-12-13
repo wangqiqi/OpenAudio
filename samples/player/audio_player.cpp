@@ -197,6 +197,13 @@ class PlayerRoot : public gui::Container {
  private:
   void play() {
     if (playing_.load()) return;
+    if (device_failed_.load()) {
+      // Feed thread is dead: playing_ would flip true with nothing
+      // advancing it — the ghost playhead the write-failure fix exists to
+      // prevent. The status line already reports the failure.
+      position_ = feed_cursor_.load();  // show the real last-decoded frame
+      return;
+    }
     if (position_ >= total_) position_ = 0;  // replay from the top
     play_start_frame_ = position_;
     play_start_ms_ = clock_();
