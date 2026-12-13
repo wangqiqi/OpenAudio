@@ -60,6 +60,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -88,6 +89,12 @@ constexpr const char* kWordsTier = "words";
 // --asr word-boundary snapping (SPRINT-13): an internal boundary may move to
 // an energy valley at most this far from its character-weighted position.
 constexpr double kSnapRadiusSec = 0.15;
+
+int64_t steady_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 
 // ---- small path helpers ----------------------------------------------------
 
@@ -523,7 +530,18 @@ int run_window(Document& doc, const oa::AudioBuffer& wav) {
   std::cout << "  [window] interactive session (" << kWidth << "x" << kHeight << "): "
             << "drag lanes to create/move/resize, Tab/1-9/Del/Space keys, "
             << "close the window to finish\n";
-  const oa::Status st = gui::run_x11(app, "OpenAudio annotator", kWidth, kHeight);
+  // Space only flips the editor's playing flag; the playhead advances because
+  // Timer messages drive the repaint, and run_x11 posts Timer only from this
+  // per-iteration hook (~30 Hz, same pattern as the player sample).
+  int64_t last_post_ms = 0;
+  auto tick = [&] {
+    const int64_t now = steady_ms();
+    if (now - last_post_ms >= 33) {
+      last_post_ms = now;
+      app.queue().post(gui::Message{gui::MessageType::Timer});
+    }
+  };
+  const oa::Status st = gui::run_x11(app, "OpenAudio annotator", kWidth, kHeight, tick);
   if (!st.ok()) {
     std::cerr << "  --window: " << st.message() << "\n";
     return 1;
