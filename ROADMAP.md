@@ -203,16 +203,19 @@ what remains is the deferred vocoder and one piece of housekeeping.
   preprocess bottleneck behind it was cut ~12× (twiddle-cached `dft_magnitude`),
   ~3.5× end-to-end (CHANGELOG Unreleased).
 - ~~**ASR inference latency — session reuse is the real lever.**~~ **Landed
-  (SPRINT-07)**: an explicit `asr::Recognizer` type (Option A) — `Recognizer::create`
-  loads the whisper encoder/decoder ONNX sessions + BPE tokenizer once (~310 ms),
-  and `transcribe(AudioBuffer)` reuses them, so repeated-call ASR amortizes the
-  one-time model load (~1.0 s → ~0.68 s per call on the test machine). The one-shot
-  `asr::transcribe` is now a thin wrapper over `Recognizer` (behaviour-identical,
-  pinned by the existing test). SPRINT-06 had benchmarked `decoder_with_past_model.onnx`
-  and found the KV-cache a net loss standalone (a second decoder session's +~427 ms
-  load outweighs the ~2.5×/step saving); it now only pays off on top of this
-  session reuse and remains deferred, along with Bluestein chirp-z and the matching
-  `complex_from_mono` fallback (`research/decisions/dnn-real-models.md`).
+  (SPRINT-07 + SPRINT-08)**: an explicit `asr::Recognizer` type (Option A) —
+  `Recognizer::create` loads the whisper encoder/decoder ONNX sessions + BPE
+  tokenizer once (~310 ms), and `transcribe(AudioBuffer)` reuses them, so
+  repeated-call ASR amortizes the one-time model load (~1.0 s → ~0.68 s per call
+  on the test machine). The one-shot `asr::transcribe` is now a thin wrapper over
+  `Recognizer` (behaviour-identical, pinned by the existing test). **SPRINT-08**:
+  the `decoder_with_past_model.onnx` KV-cache landed as opt-in
+  (`Options.kv_cache`) — SPRINT-06 had found it a net loss standalone (a second
+  decoder session's +~427 ms load outweighs the ~2.5×/step saving), so it only
+  pays off on top of this session reuse; it is now an opt-in flag that decodes one
+  token at a time with cached attention key/values (byte-identical transcript,
+  pinned by the test). Bluestein chirp-z and the matching `complex_from_mono`
+  fallback remain deferred (`research/decisions/dnn-real-models.md`).
 - **Phase-locked vocoder second engine — deferred.** WSOLA is clean to
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on

@@ -203,8 +203,9 @@ That is a design change, not a drop-in:
 
 Either unlocks repeated-call ASR at roughly **~0.45 s** (vs ~1.0 s today) and
 makes the KV-cache a net win. **Option A landed in SPRINT-07** (see "Session
-Reuse: `Recognizer` Landed" below); the ~0.45 s figure additionally needs the
-deferred KV-cache.
+Reuse: `Recognizer` Landed" below); the ~0.45 s figure additionally needed the
+KV-cache, which **landed opt-in in SPRINT-08** (see "KV-cache Decoder: Landed
+Opt-in" below).
 
 ### Won / kept / deferred
 
@@ -249,8 +250,9 @@ time: model load ~314 ms (one-time) + transcribe ~677 ms on the CC0 clip. A
 second and later `transcribe` on the same `Recognizer` skips the load, so
 repeated-call ASR runs at ~0.68 s/call instead of ~1.0 s — the session-reuse
 amortization the SPRINT-06 analysis predicted. The KV-cache
-(`decoder_with_past_model.onnx`) now only pays off on top of this reuse and
-remains deferred.
+(`decoder_with_past_model.onnx`) now only pays off on top of this reuse and was
+subsequently **landed opt-in in SPRINT-08** (see "KV-cache Decoder: Landed
+Opt-in" below).
 
 ### Won / kept / deferred
 
@@ -258,8 +260,63 @@ remains deferred.
   no public signature changed.
 - **Kept**: the single-session `transcribe` path (now the wrapper), the whisper
   preprocessing, greedy decode.
-- **Deferred**: the KV-cache decoder (now a net win with reuse, but a separate
-  change); Bluestein chirp-z; the `complex_from_mono` fallback.
+- **Deferred**: Bluestein chirp-z; the `complex_from_mono` fallback. The
+  KV-cache decoder, then a separate change, **landed opt-in in SPRINT-08** —
+  see "KV-cache Decoder: Landed Opt-in" below.
+
+---
+
+## KV-cache Decoder: Landed Opt-in (SPRINT-08)
+
+**Date**: 2026-12-13  
+**Status**: Landed — `Options.kv_cache` opt-in flag; the with-past decoder is
+loaded only when requested, so the default path is unchanged.
+
+### What landed
+
+SPRINT-07's `Recognizer` made cross-call session reuse the real lever, which
+turned the previously-rejected KV-cache into a net win on top of that reuse
+(the extra `decoder_with_past_model.onnx` load is amortized across calls).
+SPRINT-08 landed it as an **opt-in** flag rather than a default:
+
+- **`Options.kv_cache`** (additive `bool`, default `false`). When set,
+  `Recognizer::create` also loads `decoder_with_past_model.onnx` into a second
+  session (`impl->decoder_past`, `impl->decoder_past_ready`). Default `false`
+  keeps the one-shot path's behaviour and latency unchanged — no extra load is
+  paid unless the caller opts in.
+- **`greedyDecodeKV`**: prefill the full decoder over the token prefix
+  (`decoder_model.onnx` → first logits + all present K/V), then feed one token
+  at a time through `decoder_with_past_model.onnx`, reusing cached self-attention
+  key/values. The encoder K/V (derived from `encoder_hidden_states`) is fixed
+  after prefill; only the decoder K/V is updated each step. Produces a
+  **byte-identical** token sequence to `greedyDecode` (verified against a numpy
+  + ORT reference during the spike, and pinned by the test).
+- **`argmaxLastToken`** helper shared by both decode paths (behaviour-identical
+  refactor of `greedyDecode`).
+
+### Why opt-in, not default
+
+The with-past model costs a second decoder session load (~427 ms measured in
+SPRINT-06). For a single `transcribe` call that is a net loss; it only pays off
+when the `Recognizer` is reused across many calls. Making it opt-in keeps the
+one-shot `asr::transcribe` (and the default `Recognizer`) at today's latency
+while letting repeated-call users opt into the faster decode.
+
+### Result
+
+A `Recognizer` created with `kv_cache=true` transcribes the CC0 clip to the
+exact same text as the default path (pinned byte-for-byte by `test_asr`). The
+per-step decode is ~2.5× faster (one token vs the whole prefix), which compounds
+on longer clips; on the ~13-step test clip the decode itself is ~1.67× faster
+(the extra load is amortized away by session reuse).
+
+### Won / kept / deferred
+
+- **Won**: opt-in KV-cache decode — additive `Options.kv_cache`, byte-identical
+  transcript, default path untouched.
+- **Kept**: the single-session `greedyDecode` path (default), the one-shot
+  `asr::transcribe` wrapper, whisper preprocessing.
+- **Deferred**: Bluestein chirp-z; the `complex_from_mono` fallback.
 
 ---
 

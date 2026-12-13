@@ -16,6 +16,13 @@ All notable changes to OpenAudio are documented in this file.
   public default ctor so it fits `StatusOr<Recognizer>`, and a pimpl keeps
   `dnn`/ORT types out of the public header. See
   `research/decisions/dnn-real-models.md`.
+- **asr**: opt-in decoder KV-cache (`Options.kv_cache`). When set, the
+  `Recognizer` also loads `decoder_with_past_model.onnx` and decodes one token
+  at a time, reusing cached self/cross-attention key/values instead of
+  re-running the whole prefix each step. The transcript is byte-identical to the
+  default full-prefix decode (pinned by the test). Default `false` keeps the
+  one-shot path's behaviour and latency unchanged, so the extra decoder load is
+  only paid when the caller opts in.
 
 ### Performance
 
@@ -23,8 +30,9 @@ All notable changes to OpenAudio are documented in this file.
   `transcribe_wav` sample reports load time separately from transcribe time
   (load ~314 ms one-time; transcribe ~677 ms on the CC0 clip), so a second and
   later `transcribe` on the same `Recognizer` runs at decode-only cost —
-  ~1.0 s → ~0.68 s per call on the test machine. The SPRINT-06 KV-cache
-  (deferred) would take repeated calls further toward ~0.45 s.
+  ~1.0 s → ~0.68 s per call on the test machine. The opt-in KV-cache
+  (`Options.kv_cache`) takes repeated calls further toward ~0.45 s by decoding
+  one token at a time with cached attention key/values.
 
 ## [1.2.0] - 2026-12-13
 
