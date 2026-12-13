@@ -409,10 +409,49 @@ All licenses verified from primary sources (HF API, GitHub API) on 2026-12-12:
 
 ---
 
+## whisper-tiny_timestamped Bundle: Landed for Alignment (SPRINT-16)
+
+### What landed
+
+- **fp32 bundle downloaded 2026-12-13** from
+  [onnx-community/whisper-tiny_timestamped](https://huggingface.co/onnx-community/whisper-tiny_timestamped)
+  into `/data/models/whisper-tiny-timestamped/` (user-directed location; never
+  vendored, consumed via `OPENAUDIO_ASR_MODEL_DIR`): `encoder_model.onnx`
+  32,894,434 B · `decoder_model.onnx` 118,423,329 B ·
+  `decoder_with_past_model.onnx` 113,666,902 B, plus generation/preprocessor/
+  tokenizer configs. `SHA256SUMS` in the same directory pins every member.
+- `.scratch/align-proto/check_assets.py` verifies the sums, loads all three
+  ONNX files through onnxruntime `CPUExecutionProvider`, and asserts identity:
+  the bundle's `generation_config.json` carries the official whisper-tiny
+  alignment heads `[[2,2],[3,0],[3,2],[3,3],[3,4],[3,5]]` (cross-checked
+  against openai/whisper `__init__.py` and openai/whisper-tiny
+  generation_config.json). Verified PASS on 2026-12-13 (TASK-233).
+- **Output counts measured on load** (baseline bundle was 1 / 17 / 17):
+  encoder 1 · decoder_model **21** · decoder_with_past_model **13** — the
+  delta is the exposed cross-attention signal that the forced-alignment
+  prototype (TASK-234/235) consumes. Full output-name inventory lands in
+  `research/spikes/forced-alignment.md` at TASK-234.
+
+### License
+
+- **whisper-tiny base weights**: Apache-2.0 per HF tags (recorded above);
+  the openai/whisper GitHub repo is MIT. Both permissive; no conflict.
+- **onnx-community/whisper-tiny_timestamped**: **no license tag, no README
+  license statement** (HF page checked 2026-12-13) — same situation as
+  onnx-community/whisper-tiny, treated as a mechanical conversion of the
+  permissive base. Identity is pinned by `SHA256SUMS`, **not by name**:
+  same-named "_timestamped" assets exist that are NOT permissive
+  (e.g. CC-BY-NC variants) — downloading by name alone would be unsafe.
+
+---
+
 ## References
 
 - SPIKE-001 findings: `.growing/spike-001-findings.md` (not committed, gitignored)
 - TASK-001 retro: `.growing/learn/retros/TASK-001.md`
 - TASK-002 retro: `.growing/learn/retros/TASK-002.md`
-- Model files: `/data/test-jw/models/whisper-tiny-onnx/` (user-fetched, never vendored)
+- Model files: `/data/models/whisper-tiny-timestamped/` (fp32 bundle for the
+  SPRINT-16 alignment spike; user-fetched 2026-12-13, never vendored). The
+  SPRINT-04 path `/data/test-jw/models/whisper-tiny-onnx/` is machine-local
+  and no longer exists — history retained in the text above.
 - ORT release: `/data/test-jw/ort/onnxruntime-linux-x64-1.32.0/`
