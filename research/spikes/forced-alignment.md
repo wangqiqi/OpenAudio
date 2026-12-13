@@ -86,3 +86,28 @@ whisper-tiny + 现有 ORT 基建,能不能拿到?代价多大?
   torch+transformers(~350MB)的成本。
 - 结论不变:词级对齐只有路线 A 一条路;在 A 裁决之前,字符摊分 + 能量谷吸附
   是树内能做到的最好近似。
+
+## 裁决追记(2026-12-13,SPRINT-16)
+
+- **裁决:路线 A3 成立**——onnx-community/whisper-tiny_timestamped(资产
+  SHA256 见 `research/decisions/dnn-real-models.md` SPRINT-16 节)的
+  `decoder_with_past_model.onnx` 图**直接暴露 `cross_attentions.0..3`**
+  (post-softmax,shape `[batch, 6 heads, dec_len, enc_len]`),无需图手术
+  (A2)、无需 torch。触发条件即 30 分钟协议第 2 步的输出清单实查:留证
+  `.scratch/align-proto/graph_outputs.txt`,encoder 1 / decoder_model 21 /
+  decoder_with_past 13 个输出(基线包 1/17/17,delta 即 attention 信号;
+  decoder_model 的 21 = logits + 16 present + 4 attention,with_past 的
+  13 = logits + 8 decoder present + 4 attention——encoder KV 不进缓存,
+  每步现算,图更干净)。
+- 对齐信号取**第 2、3 层**(`cross_attentions.2` / `cross_attentions.3`):
+  官方 alignment heads `[[2,2],[3,0],[3,2],[3,3],[3,4],[3,5]]` 全部落在
+  这两层,asset 的 `generation_config.json` 已核对命中官方值。
+- **无待请示项**:onnx 包(≈15MB,A2 分支)与 torch(A4b 分支)均未安装、
+  无需安装——改选条件 1/2 未触发。
+- 树内接线(SPRINT-17 候选 TASK-236)的输入条件就绪:`dnn::Session` 按名
+  选输出现成(`modules/dnn/include/oa/dnn/dnn.hpp:47-50`),asr 逐步解码
+  的 output_names 追加 `cross_attentions.2` / `cross_attentions.3` 两个
+  名字即可(`modules/asr/src/asr.cpp:408-419`)。
+- 待 TASK-235:零 torch 原型(numpy + onnxruntime)对 CC0 短语音实测词
+  边界 MAE,按 200/500ms 门槛分档裁决(≤200ms 投产 / 200-500ms 不投产留
+  结论 / >500ms 放弃转 B)。
