@@ -65,6 +65,21 @@ inline Color label_color(const annotation::Tier& tier,
   return colors::gray;
 }
 
+/// Description of one committed lane edit, for editor-level undo/redo.
+/// `index` is the interval's index within the tier *before* the edit
+/// ((size_t)-1 for Create); `before`/`after` carry the interval state
+/// (Create: `before` is zero, `after` the created interval; a one-drag
+/// whole edit — one Down→Move→Up sequence is exactly one record).
+struct EditRecord {
+  // Remove is emitted by the editor (Del/Backspace), not by a lane drag.
+  enum class Kind { Create, Move, Resize, Remove };
+  Kind kind = Kind::Create;
+  std::string tier_name;
+  std::size_t index = static_cast<std::size_t>(-1);
+  annotation::Interval before;
+  annotation::Interval after;
+};
+
 class TierLane : public Widget {
  public:
   enum class DragMode { None, Create, Move, ResizeLeft, ResizeRight };
@@ -99,6 +114,11 @@ class TierLane : public Widget {
 
   /// Fired after a committed model edit (create / move / resize).
   void set_on_edit(std::function<void()> cb) { on_edit_ = std::move(cb); }
+  /// Fired with the edit record right before on_edit — the editor's undo
+  /// command stack consumes it there (single drag = single record).
+  void set_on_commit(std::function<void(const EditRecord&)> cb) {
+    on_commit_ = std::move(cb);
+  }
   /// Fired with the new selection (kNoSelection = cleared).
   void set_on_selection(std::function<void(std::size_t)> cb) {
     on_selection_ = std::move(cb);
@@ -136,6 +156,7 @@ class TierLane : public Widget {
   int drag_cur_col_ = 0;
 
   std::function<void()> on_edit_;
+  std::function<void(const EditRecord&)> on_commit_;
   std::function<void(std::size_t)> on_selection_;
   std::function<void()> on_gutter_click_;
 };

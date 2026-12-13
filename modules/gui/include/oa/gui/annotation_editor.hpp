@@ -15,7 +15,13 @@
 //
 // Keyboard: Tab cycles the active tier, 1-9 pick a label, Del/Backspace
 // deletes the selection, Space toggles playhead transport (Timer ticks
-// advance it by kPlayStepSec, looping at the end). No undo in v1.
+// advance it by kPlayStepSec, looping at the end), Ctrl+Z / Ctrl+Y
+// undo/redo the last committed edit.
+//
+// Undo is a command stack of EditRecords (one per committed drag or
+// delete): the inverse operation restores the document. View state
+// (active tier/label, playhead, selection) is not undoable; the stacks
+// clear when a new document attaches.
 //
 // The editor borrows its Document (non-owning). Model edits go through
 // the Document API and fire on_changed; programmatic setters stay
@@ -46,6 +52,10 @@ inline constexpr int kEnter = 13;
 inline constexpr int kEscape = 27;
 inline constexpr int kSpace = 32;
 inline constexpr int kDelete = 127;  // ASCII DEL
+// C0 control codes: Ctrl+letter maps to letter-'A'+1 (terminal
+// convention). Window backends that see the Control mask emit these.
+inline constexpr int kCtrlY = 25;  // Ctrl+Y — redo
+inline constexpr int kCtrlZ = 26;  // Ctrl+Z — undo
 }  // namespace keys
 
 class AnnotationEditor : public Container {
@@ -94,6 +104,19 @@ class AnnotationEditor : public Container {
   /// Fired on committed model edits (create / move / resize / delete).
   void set_on_changed(std::function<void()> cb) { on_changed_ = std::move(cb); }
 
+  /// Undo/redo the committed-edit stacks (Ctrl+Z / Ctrl+Y). Each call
+  /// applies the inverse of the top record and moves it to the other
+  /// stack; a record whose interval can no longer be located (deleted
+  /// behind the editor's back) is skipped. Clearing selection after a
+  /// successful apply is deliberate — indices shift. Returns false when
+  /// the corresponding stack is empty or the inverse cannot be applied.
+  bool undo();
+  bool redo();
+  bool can_undo() const { return !undo_stack_.empty(); }
+  bool can_redo() const { return !redo_stack_.empty(); }
+  std::size_t undo_depth() const { return undo_stack_.size(); }
+  std::size_t redo_depth() const { return redo_stack_.size(); }
+
   bool handle_message(const Message& msg) override;
   Widget* add(std::unique_ptr<Widget> w) override;
   void set_bounds(const Rect& r) override;
@@ -103,6 +126,12 @@ class AnnotationEditor : public Container {
  private:
   void rebuild();
   void relayout();
+  void push_undo(const EditRecord& rec);
+  static std::size_t find_index(const annotation::Document& doc,
+                                const std::string& tier,
+                                const annotation::Interval& iv);
+  bool apply_undo(const EditRecord& rec);
+  bool apply_redo(const EditRecord& rec);
   void sync_active_tier();
   void sync_cursor();
   void push_selection();
@@ -123,6 +152,10 @@ class AnnotationEditor : public Container {
   double cursor_sec_ = -1.0;  // hidden until set
   int wave_bottom_ = 0;       // surface y of the wave strip bottom
   std::function<void()> on_changed_;
+  /// Undo/redo command stacks (capped; oldest dropped on overflow).
+  static constexpr std::size_t kMaxUndoDepth = 256;
+  std::vector<EditRecord> undo_stack_;
+  std::vector<EditRecord> redo_stack_;
 };
 
 }  // namespace gui

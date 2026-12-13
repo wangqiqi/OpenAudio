@@ -141,7 +141,12 @@ void TierLane::commit_drag() {
     iv.end = col_to_time(hi + 1, map_w, dur);
     iv.label = active_label_;
     if (!doc_->add_interval(tier_name_, iv).ok()) return;
+    EditRecord rec;
+    rec.kind = EditRecord::Kind::Create;
+    rec.tier_name = tier_name_;
+    rec.after = iv;
     select_committed(iv);
+    if (on_commit_) on_commit_(rec);
     if (on_edit_) on_edit_();
     return;
   }
@@ -149,31 +154,38 @@ void TierLane::commit_drag() {
   if (idx == kNoSelection) return;
   const auto& ivs = doc_->intervals(tier_name_);
   if (idx >= ivs.size()) return;
-  annotation::Interval iv = ivs[idx];  // copy — mutation invalidates refs
+  annotation::Interval before = ivs[idx];  // copy — mutation invalidates refs
+  annotation::Interval after = before;
 
   if (mode == DragMode::Move) {
     const double delta = static_cast<double>(b - a) * dur / map_w;
-    const double len = iv.end - iv.start;
-    const double ns = std::clamp(iv.start + delta, 0.0, dur - len);
-    if (ns == iv.start) return;  // no-op
+    const double len = before.end - before.start;
+    const double ns = std::clamp(before.start + delta, 0.0, dur - len);
+    if (ns == before.start) return;  // no-op
     if (!doc_->move_interval(tier_name_, idx, ns).ok()) return;
-    // Keep the local copy in sync so select_committed can find the moved
-    // interval at its (possibly new) index after the re-sort.
-    iv.start = ns;
-    iv.end = ns + len;
+    after.start = ns;
+    after.end = ns + len;
   } else {
     const double tc = col_to_time(b, map_w, dur);
     if (mode == DragMode::ResizeLeft) {
-      iv.start = std::clamp(tc, 0.0, iv.end);
+      after.start = std::clamp(tc, 0.0, before.end);
     } else {
-      iv.end = std::clamp(tc, iv.start, dur);
+      after.end = std::clamp(tc, before.start, dur);
     }
     const auto& cur = doc_->intervals(tier_name_)[idx];
-    if (cur.start == iv.start && cur.end == iv.end) return;  // no-op
+    if (cur.start == after.start && cur.end == after.end) return;  // no-op
     doc_->remove_interval(tier_name_, idx);
-    doc_->add_interval(tier_name_, iv);  // times clamped valid; cannot fail
+    doc_->add_interval(tier_name_, after);  // times clamped valid; cannot fail
   }
-  select_committed(iv);
+  EditRecord rec;
+  rec.kind = mode == DragMode::Move ? EditRecord::Kind::Move
+                                    : EditRecord::Kind::Resize;
+  rec.tier_name = tier_name_;
+  rec.index = idx;
+  rec.before = before;
+  rec.after = after;
+  select_committed(after);
+  if (on_commit_) on_commit_(rec);
   if (on_edit_) on_edit_();
 }
 

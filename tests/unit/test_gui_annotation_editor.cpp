@@ -612,6 +612,130 @@ int main() {
     CHECK(s.pixel_at(Point{320, 170}) == colors::blue);
   }
 
+  // --- undo/redo command stacks (SPRINT-12) ---
+  {
+    auto docp = std::make_unique<Document>();
+    *docp = make_doc();
+    auto ed = std::make_unique<AnnotationEditor>(docp.get());
+    ed->set_bounds(Rect{0, 0, kW, kH});
+
+    CHECK(!ed->can_undo());
+    CHECK(!ed->can_redo());
+
+    // Drag-create cols 100..200 → [1.0, 2.01), active label = first of set.
+    CHECK(ed->handle_message(mouse(MessageType::MouseDown, 150, 170)));
+    ed->handle_message(mouse(MessageType::MouseMove, 250, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 250, 170));
+    CHECK(docp->intervals("events").size() == 1);
+    const Interval created = docp->intervals("events")[0];
+    CHECK(created.start == 1.0);
+    CHECK(created.end == 2.01);
+    CHECK(created.label == "speech");
+    CHECK(ed->can_undo());
+    CHECK(ed->undo_depth() == 1);
+
+    // Ctrl+Z removes it; Ctrl+Y restores the exact interval.
+    CHECK(ed->handle_message(key(keys::kCtrlZ)));
+    CHECK(docp->intervals("events").empty());
+    CHECK(ed->can_redo());
+    CHECK(ed->handle_message(key(keys::kCtrlY)));
+    CHECK(docp->intervals("events").size() == 1);
+    CHECK(docp->intervals("events")[0].start == created.start);
+    CHECK(docp->intervals("events")[0].end == created.end);
+    CHECK(!ed->can_redo());  // redo stack consumed
+    CHECK(ed->can_undo());
+
+    // A new commit clears the redo tail.
+    ed->handle_message(mouse(MessageType::MouseDown, 300, 170));
+    ed->handle_message(mouse(MessageType::MouseMove, 349, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 349, 170));
+    CHECK(!ed->can_redo());
+  }
+
+  // --- undo/redo: move / resize / delete ---
+  {
+    auto docp = std::make_unique<Document>();
+    *docp = make_doc();
+    add_iv(*docp, "events", 1.0, 2.0, "speech");
+    auto ed = std::make_unique<AnnotationEditor>(docp.get());
+    ed->set_bounds(Rect{0, 0, kW, kH});
+
+    // Move: body drag cols 130→180 = +0.5 s.
+    CHECK(ed->handle_message(mouse(MessageType::MouseDown, 180, 170)));
+    ed->handle_message(mouse(MessageType::MouseMove, 230, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 230, 170));
+    CHECK(docp->intervals("events")[0].start == 1.5);
+    CHECK(docp->intervals("events")[0].end == 2.5);
+    CHECK(ed->handle_message(key(keys::kCtrlZ)));
+    CHECK(docp->intervals("events")[0].start == 1.0);
+    CHECK(docp->intervals("events")[0].end == 2.0);
+    CHECK(!ed->can_undo());
+
+    // Resize: right edge (col 198 ∈ edge zone of c1=200) dragged to col 230.
+    CHECK(ed->handle_message(mouse(MessageType::MouseDown, 248, 170)));
+    ed->handle_message(mouse(MessageType::MouseMove, 280, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 280, 170));
+    CHECK(docp->intervals("events")[0].end == 2.3);
+    CHECK(ed->handle_message(key(keys::kCtrlZ)));
+    CHECK(docp->intervals("events")[0].end == 2.0);
+
+    // Delete: click-select, then Del; undo re-adds the same interval.
+    CHECK(ed->handle_message(mouse(MessageType::MouseDown, 180, 170)));
+    ed->handle_message(mouse(MessageType::MouseUp, 180, 170));
+    CHECK(ed->selected_index() == 0);
+    CHECK(ed->handle_message(key(127)));
+    CHECK(docp->intervals("events").empty());
+    CHECK(ed->handle_message(key(keys::kCtrlZ)));
+    CHECK(docp->intervals("events").size() == 1);
+    CHECK(docp->intervals("events")[0].start == 1.0);
+    CHECK(docp->intervals("events")[0].end == 2.0);
+    CHECK(docp->intervals("events")[0].label == "speech");
+  }
+
+  // --- undo/redo: stack lifecycle ---
+  {
+    Document other;
+    other.audio().duration_sec = 4.0;
+    other.audio().sample_rate = 16000;
+    Tier t;
+    t.name = "events";
+    t.kind = TierKind::Span;
+    t.labels.labels = {"speech"};
+    other.add_tier(std::move(t));
+
+    auto docp = std::make_unique<Document>();
+    *docp = make_doc();
+    auto ed = std::make_unique<AnnotationEditor>(docp.get());
+    ed->set_bounds(Rect{0, 0, kW, kH});
+    add_iv(*docp, "events", 1.0, 2.0, "speech");
+    ed->handle_message(mouse(MessageType::MouseDown, 180, 170));
+    ed->handle_message(mouse(MessageType::MouseMove, 230, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 230, 170));
+    CHECK(ed->can_undo());
+
+    // Attaching a new document clears both stacks.
+    ed->set_document(&other);
+    CHECK(!ed->can_undo());
+    CHECK(!ed->can_redo());
+    CHECK(!ed->undo());
+    CHECK(!ed->redo());
+
+    // Stale record: the interval it references is gone behind the editor's
+    // back — undo consumes it without applying, redo stays unable to apply.
+    ed->set_document(docp.get());
+    add_iv(*docp, "events", 0.5, 1.0, "noise");
+    // cols 150..200 — clear of the fixture's edge zones (46..54, 96..104)
+    // so this is a pure create, not an edge resize.
+    ed->handle_message(mouse(MessageType::MouseDown, 200, 170));
+    ed->handle_message(mouse(MessageType::MouseMove, 250, 170));
+    ed->handle_message(mouse(MessageType::MouseUp, 250, 170));
+    CHECK(ed->can_undo());
+    CHECK(docp->intervals("events").size() == 2);
+    docp->remove_interval("events", 1);  // yank the created [1.5,2.01) out
+    CHECK(!ed->handle_message(key(keys::kCtrlZ)));
+    CHECK(!ed->can_undo());
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;

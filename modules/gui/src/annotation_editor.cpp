@@ -10,6 +10,8 @@ namespace oa {
 namespace gui {
 namespace {
 
+constexpr std::size_t kNotFound = static_cast<std::size_t>(-1);
+
 /// Bottom strip showing the active tier's labels as color swatches;
 /// clicking a swatch (or its text cell) picks it.
 class LabelPalette : public Widget {
@@ -85,6 +87,8 @@ void AnnotationEditor::set_document(annotation::Document* doc) {
   active_label_.clear();
   playing_ = false;
   cursor_sec_ = -1.0;
+  undo_stack_.clear();  // no cross-document stacks
+  redo_stack_.clear();
   rebuild();
   sync_cursor();
 }
@@ -107,6 +111,7 @@ void AnnotationEditor::rebuild() {
     for (const auto& t : doc_->tiers()) {
       auto lane = std::make_unique<TierLane>(doc_, t.name);
       TierLane* raw = lane.get();
+      lane->set_on_commit([this](const EditRecord& rec) { push_undo(rec); });
       lane->set_on_edit([this] {
         if (on_changed_) on_changed_();
       });
@@ -249,12 +254,20 @@ bool AnnotationEditor::handle_key(const Message& msg) {
         selected_index_ >= t->intervals.size()) {
       return false;
     }
+    EditRecord rec;
+    rec.kind = EditRecord::Kind::Remove;
+    rec.tier_name = t->name;
+    rec.index = selected_index_;
+    rec.before = t->intervals[selected_index_];
     doc_->remove_interval(t->name, selected_index_);
+    push_undo(rec);
     selected_index_ = kNoSelection;
     push_selection();
     if (on_changed_) on_changed_();
     return true;
   }
+  if (msg.key == keys::kCtrlZ) return undo();
+  if (msg.key == keys::kCtrlY) return redo();
   if (msg.key == keys::kSpace) {
     playing_ = !playing_;
     return true;
@@ -295,6 +308,96 @@ std::string AnnotationEditor::status_text() const {
   s += active_label_.empty() ? std::string("-") : active_label_;
   if (playing_) s += " | play";
   return s;
+}
+
+// -- undo/redo command stacks ------------------------------------------------
+
+void AnnotationEditor::push_undo(const EditRecord& rec) {
+  // A new committed edit invalidates the redo tail (standard semantics).
+  redo_stack_.clear();
+  if (undo_stack_.size() >= kMaxUndoDepth) undo_stack_.erase(undo_stack_.begin());
+  undo_stack_.push_back(rec);
+}
+
+std::size_t AnnotationEditor::find_index(const annotation::Document& doc,
+                                         const std::string& tier,
+                                         const annotation::Interval& iv) {
+  const auto& ivs = doc.intervals(tier);
+  for (std::size_t i = 0; i < ivs.size(); ++i) {
+    if (ivs[i].start == iv.start && ivs[i].end == iv.end &&
+        ivs[i].label == iv.label) {
+      return i;
+    }
+  }
+  return static_cast<std::size_t>(-1);
+}
+
+bool AnnotationEditor::apply_undo(const EditRecord& rec) {
+  if (!doc_) return false;
+  switch (rec.kind) {
+    case EditRecord::Kind::Create: {
+      const std::size_t i = find_index(*doc_, rec.tier_name, rec.after);
+      if (i == kNotFound) return false;
+      return doc_->remove_interval(rec.tier_name, i);
+    }
+    case EditRecord::Kind::Remove:
+      return doc_->add_interval(rec.tier_name, rec.before).ok();
+    case EditRecord::Kind::Move:
+    case EditRecord::Kind::Resize: {
+      const std::size_t i = find_index(*doc_, rec.tier_name, rec.after);
+      if (i == kNotFound) return false;
+      doc_->remove_interval(rec.tier_name, i);
+      return doc_->add_interval(rec.tier_name, rec.before).ok();
+    }
+  }
+  return false;
+}
+
+bool AnnotationEditor::apply_redo(const EditRecord& rec) {
+  if (!doc_) return false;
+  switch (rec.kind) {
+    case EditRecord::Kind::Create: {
+      if (find_index(*doc_, rec.tier_name, rec.after) != kNotFound) return false;
+      return doc_->add_interval(rec.tier_name, rec.after).ok();
+    }
+    case EditRecord::Kind::Remove: {
+      const std::size_t i = find_index(*doc_, rec.tier_name, rec.before);
+      if (i == kNotFound) return false;
+      return doc_->remove_interval(rec.tier_name, i);
+    }
+    case EditRecord::Kind::Move:
+    case EditRecord::Kind::Resize: {
+      const std::size_t i = find_index(*doc_, rec.tier_name, rec.before);
+      if (i == kNotFound) return false;
+      doc_->remove_interval(rec.tier_name, i);
+      return doc_->add_interval(rec.tier_name, rec.after).ok();
+    }
+  }
+  return false;
+}
+
+bool AnnotationEditor::undo() {
+  if (undo_stack_.empty()) return false;
+  const EditRecord rec = undo_stack_.back();
+  undo_stack_.pop_back();
+  if (!apply_undo(rec)) return false;  // stale record: consumed, nothing to do
+  redo_stack_.push_back(rec);
+  selected_index_ = kNoSelection;  // indices shift; drop the selection
+  push_selection();
+  if (on_changed_) on_changed_();
+  return true;
+}
+
+bool AnnotationEditor::redo() {
+  if (redo_stack_.empty()) return false;
+  const EditRecord rec = redo_stack_.back();
+  redo_stack_.pop_back();
+  if (!apply_redo(rec)) return false;
+  undo_stack_.push_back(rec);
+  selected_index_ = kNoSelection;
+  push_selection();
+  if (on_changed_) on_changed_();
+  return true;
 }
 
 Widget* AnnotationEditor::add(std::unique_ptr<Widget> w) {
