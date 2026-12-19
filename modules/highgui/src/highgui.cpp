@@ -135,8 +135,10 @@ void draw_unit_label(Image& img, std::string_view text, int x0, int y0) {
 }
 
 Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
-  // Unit label, drawn in the empty state too (review-2026-12.md P2):
-  // the colormap's dB span (bottom kDbRange dB below the peak up to peak).
+  // Unit label for the dB-scaled renderer, drawn in the empty state too
+  // (review-2026-12.md P2): the colormap spans kDbRange dB below the peak
+  // up to peak. renderMel is linear by contract (highgui.hpp) — no dB
+  // claim, no label.
   char db_label[16];
   std::snprintf(db_label, sizeof(db_label), "-%ddB 0dB", static_cast<int>(kDbRange));
   if (size.width <= 0 || size.height <= 0 || spec.n_frames <= 0 || spec.n_bins <= 0) {
@@ -145,7 +147,9 @@ Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
     // (review-2026-12.md P2, low-cost pass).
     Image empty(std::max(1, size.width), std::max(1, size.height), 3);
     empty.fill(20, 20, 24);
-    draw_unit_label(empty, db_label, 4, 4);
+    if (db_scale) {
+      draw_unit_label(empty, db_label, 4, 4);
+    }
     return empty;
   }
   Image img(size.width, size.height, 3);
@@ -185,7 +189,9 @@ Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
       img.data()[idx + 2] = lut[level * 3 + 2];
     }
   }
-  draw_unit_label(img, db_label, 4, 4);
+  if (db_scale) {
+    draw_unit_label(img, db_label, 4, 4);
+  }
   return img;
 }
 

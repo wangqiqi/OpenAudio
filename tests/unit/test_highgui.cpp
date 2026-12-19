@@ -465,12 +465,14 @@ int main() {
     auto wave_empty = oa::highgui::renderWaveform(oa::AudioBuffer{}, oa::Size{320, 100});
     CHECK(count_color(wave_empty, 36, 255, 255, 255) >= 15);
     CHECK(count_color(wave, 36, 255, 255, 255) >= 15);
-    // Spectrogram + Mel: dB-span label on both states.
+    // Spectrogram: dB-span label on both states. renderMel is linear by
+    // contract (highgui.hpp) and carries no label — pin its absence: on
+    // this fixture the probed corner is colormap floor, never white.
     auto spec_empty = oa::highgui::renderSpectrogram(oa::Spectrogram{}, oa::Size{200, 80});
     CHECK(count_color(spec_empty, 60, 255, 255, 255) >= 40);
     CHECK(count_color(spec_empty, 60, 0, 0, 0) >= 30);
     CHECK(count_color(spec_img, 60, 255, 255, 255) >= 40);
-    CHECK(count_color(img, 60, 255, 255, 255) >= 40);
+    CHECK(count_color(img, 60, 255, 255, 255) == 0);
   }
 
   const char* path = "oa_test_mel.ppm";

@@ -24,7 +24,8 @@ All notable changes to OpenAudio are documented in this file.
 
 - **highgui**: every renderer now paints a corner unit line — `0s … Ns`
   time endpoints on `renderWaveform`, the `-80dB 0dB` dB span on
-  `renderSpectrogram`/`renderMel` — in the empty state too, drawn as a
+  `renderSpectrogram` (renderMel is linear by contract and stays
+  unlabeled) — in the empty state too, drawn as a
   white core over a +1px black shadow via a private 5x7 glyph subset
   (glyphs mirror `oa::gui`'s hand-authored table; highgui still cannot
   include oa/gui headers — module layering). Headless-pixel-tested in
