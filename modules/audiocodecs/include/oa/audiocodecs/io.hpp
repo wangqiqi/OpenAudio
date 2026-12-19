@@ -2,6 +2,8 @@
 
 #include <oa/core/core.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace oa {
@@ -12,15 +14,40 @@ struct EncodeParams {
   int bits_per_sample = 16;
 };
 
+/// Container/codec recognized by the dispatch layer. Dispatch is
+/// extension-first with a magic-byte sniffing fallback.
+enum class FileFormat {
+  kWav,
+  kMp3,
+  kOggVorbis,
+  kFlac,
+  kOpus,
+  kUnknown,
+};
+
+/// Map a filename (or a bare ".ext") to its format, case-insensitively.
+/// Returns kUnknown for unrecognized extensions.
+FileFormat format_from_extension(const std::string& path);
+
+/// Identify the format from leading magic bytes (RIFF/WAVE, OggS with an
+/// OpusHead or Vorbis first packet, fLaC, ID3 or a bare MPEG frame sync).
+/// Returns kUnknown for empty or foreign data.
+FileFormat sniff_format(const std::uint8_t* data, std::size_t size);
+
 /// Read audio file into float32 interleaved AudioBuffer.
-/// v0.1: WAV (PCM16 / float32). MP3/FLAC via miniaudio when vendored.
+/// Supported: WAV. MP3/OGG decoding and FLAC/Opus (optional `WITH_FLAC` /
+/// `WITH_OPUS`) land in later tasks; those return StatusCode::NotImplemented.
+/// Unrecognized input returns StatusCode::InvalidArg, parse failures IoError.
 StatusOr<AudioBuffer> read(const std::string& filename);
 
+/// Decode audio bytes. The container is sniffed from magic bytes first and
+/// falls back to `hint_ext`; same error contract as read().
 StatusOr<AudioBuffer> decodeMemory(const std::uint8_t* data, std::size_t size,
                                    const std::string& hint_ext = ".wav");
 
-/** Write `buffer` to a WAV file; EncodeParams picks 16/24-bit PCM or
- * 32-bit float (16-bit PCM by default). Overwrites an existing file. */
+/** Write `buffer`; the codec follows the filename extension. EncodeParams
+ * picks 16/24-bit PCM or 32-bit float (WAV only for now). Overwrites an
+ * existing file. */
 Status write(const std::string& filename, const AudioBuffer& buffer,
              const EncodeParams& params = {});
 

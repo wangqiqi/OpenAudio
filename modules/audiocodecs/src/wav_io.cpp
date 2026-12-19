@@ -1,7 +1,8 @@
+#include "codecs_internal.hpp"
+
 #include <oa/audiocodecs/io.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -142,6 +143,8 @@ Status frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFor
   n_frames = static_cast<int>(frames);
   return Status::OK();
 }
+
+}  // namespace
 
 StatusOr<AudioBuffer> decode_wav_bytes(const std::uint8_t* data, std::size_t size) {
   if (size < sizeof(RiffHeader) + sizeof(ChunkHeader) + sizeof(FmtChunk)) {
@@ -380,50 +383,6 @@ Status write_wav_file(const std::string& path, const AudioBuffer& buffer, int bi
     return Status::error(StatusCode::IoError, "write: cannot replace file");
   }
   return Status::OK();
-}
-
-std::string extension_of(const std::string& path) {
-  const auto pos = path.find_last_of('.');
-  if (pos == std::string::npos) {
-    return {};
-  }
-  std::string ext = path.substr(pos);
-  for (auto& c : ext) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  }
-  return ext;
-}
-
-}  // namespace
-
-StatusOr<AudioBuffer> decodeMemory(const std::uint8_t* data, std::size_t size,
-                                   const std::string& hint_ext) {
-  std::string ext = hint_ext;
-  for (auto& c : ext) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  }
-  if (ext == ".wav" || ext.empty()) {
-    return decode_wav_bytes(data, size);
-  }
-  return Status::error(StatusCode::NotImplemented,
-                       "decodeMemory: only WAV is implemented in-tree (ext=" + ext + ")");
-}
-
-StatusOr<AudioBuffer> read(const std::string& filename) {
-  const std::string ext = extension_of(filename);
-  if (ext == ".wav" || ext.empty()) {
-    return read_wav_streaming(filename);
-  }
-  return Status::error(StatusCode::NotImplemented,
-                       "read: only WAV is implemented in-tree (ext=" + ext + ")");
-}
-
-Status write(const std::string& filename, const AudioBuffer& buffer, const EncodeParams& params) {
-  const auto ext = extension_of(filename);
-  if (ext == ".wav" || ext.empty()) {
-    return write_wav_file(filename, buffer, params.bits_per_sample);
-  }
-  return Status::error(StatusCode::NotImplemented, "write: only WAV supported in v0.1");
 }
 
 }  // namespace audiocodecs

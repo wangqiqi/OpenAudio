@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -170,6 +171,61 @@ void test_wav_extensible_rejects() {
   CHECK(!buf2.ok());
 }
 
+void test_format_detection() {
+  using FF = oa::audiocodecs::FileFormat;
+  // Extension mapping (case-insensitive, path or bare extension).
+  CHECK(oa::audiocodecs::format_from_extension("a/b/song.MP3") == FF::kMp3);
+  CHECK(oa::audiocodecs::format_from_extension("x.WaV") == FF::kWav);
+  CHECK(oa::audiocodecs::format_from_extension("x.ogg") == FF::kOggVorbis);
+  CHECK(oa::audiocodecs::format_from_extension("x.OGA") == FF::kOggVorbis);
+  CHECK(oa::audiocodecs::format_from_extension("x.flac") == FF::kFlac);
+  CHECK(oa::audiocodecs::format_from_extension("x.opus") == FF::kOpus);
+  CHECK(oa::audiocodecs::format_from_extension("no_ext") == FF::kUnknown);
+  CHECK(oa::audiocodecs::format_from_extension("x.txt") == FF::kUnknown);
+
+  // Magic-byte sniffing.
+  const auto wav = make_wav_bytes(1, 16, 16, std::vector<std::uint8_t>(4, 0x00));
+  CHECK(oa::audiocodecs::sniff_format(wav.data(), wav.size()) == FF::kWav);
+  const std::uint8_t id3[10] = {'I', 'D', '3', 3, 0, 0, 0, 0, 0, 0};
+  CHECK(oa::audiocodecs::sniff_format(id3, sizeof(id3)) == FF::kMp3);
+  const std::uint8_t sync[4] = {0xFF, 0xFB, 0x90, 0x00};
+  CHECK(oa::audiocodecs::sniff_format(sync, sizeof(sync)) == FF::kMp3);
+  std::uint8_t ogg_vorbis[40] = {'O', 'g', 'g', 'S', 0};
+  ogg_vorbis[28] = 0x01;
+  std::memcpy(ogg_vorbis + 29, "vorbis", 6);
+  CHECK(oa::audiocodecs::sniff_format(ogg_vorbis, sizeof(ogg_vorbis)) == FF::kOggVorbis);
+  std::uint8_t ogg_opus[40] = {'O', 'g', 'g', 'S', 0};
+  std::memcpy(ogg_opus + 28, "OpusHead", 8);
+  CHECK(oa::audiocodecs::sniff_format(ogg_opus, sizeof(ogg_opus)) == FF::kOpus);
+  const std::uint8_t flac[4] = {'f', 'L', 'a', 'C'};
+  CHECK(oa::audiocodecs::sniff_format(flac, sizeof(flac)) == FF::kFlac);
+  const std::uint8_t junk[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  CHECK(oa::audiocodecs::sniff_format(junk, sizeof(junk)) == FF::kUnknown);
+  CHECK(oa::audiocodecs::sniff_format(nullptr, 0) == FF::kUnknown);
+}
+
+void test_decode_memory_dispatch() {
+  // Guardrails: empty/null input is InvalidArg, never a crash.
+  auto e0 = oa::audiocodecs::decodeMemory(nullptr, 0, ".wav");
+  CHECK(!e0.ok());
+  CHECK(e0.status().code() == oa::StatusCode::InvalidArg);
+
+  // Unrecognized bytes with no usable hint: InvalidArg.
+  const std::uint8_t junk[6] = {1, 2, 3, 4, 5, 6};
+  auto junk_buf = oa::audiocodecs::decodeMemory(junk, sizeof(junk), "");
+  CHECK(!junk_buf.ok());
+  CHECK(junk_buf.status().code() == oa::StatusCode::InvalidArg);
+
+  // Sniffing wins over a wrong hint: WAV bytes tagged ".mp3" still decode.
+  const auto wav = make_wav_bytes(1, 16, 16, std::vector<std::uint8_t>(4, 0x00));
+  auto buf = oa::audiocodecs::decodeMemory(wav.data(), wav.size(), ".mp3");
+  CHECK(buf.ok());
+  if (buf.ok()) {
+    CHECK(buf->num_frames() == 2);
+    CHECK(buf->sample_rate() == 8000);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -218,6 +274,38 @@ int main() {
   test_wav_extensible_float32();
   test_wav_extensible_rejects();
 
+  // Format dispatch skeleton: detection + error contract.
+  test_format_detection();
+  test_decode_memory_dispatch();
+
+  // File-level two-level dispatch: unknown extension falls back to sniffing.
+  {
+    const auto wav_payload = make_wav_bytes(1, 16, 16, std::vector<std::uint8_t>(8, 0x00));
+    const std::string sniff_path = "oa_test_sniff.dat";
+    {
+      std::ofstream ofs(sniff_path, std::ios::binary);
+      ofs.write(reinterpret_cast<const char*>(wav_payload.data()),
+                static_cast<std::streamsize>(wav_payload.size()));
+    }
+    auto via_sniff = oa::audiocodecs::read(sniff_path);
+    CHECK(via_sniff.ok());
+    if (via_sniff.ok()) {
+      CHECK(via_sniff->num_frames() == 4);
+      CHECK(via_sniff->sample_rate() == 8000);
+    }
+    std::remove(sniff_path.c_str());
+
+    const std::string junk_path = "oa_test_junk.xyz";
+    {
+      std::ofstream ofs(junk_path, std::ios::binary);
+      ofs << "definitely not audio";
+    }
+    auto junk = oa::audiocodecs::read(junk_path);
+    CHECK(!junk.ok());
+    CHECK(junk.status().code() == oa::StatusCode::InvalidArg);
+    std::remove(junk_path.c_str());
+  }
+
   if (OA_TESTDATA_DIR[0] != '\0') {
     const std::string tone = std::string(OA_TESTDATA_DIR) + "/synthetic/tone_440_16k_mono.wav";
     auto fixture = oa::audiocodecs::read(tone);
@@ -227,7 +315,13 @@ int main() {
 
     const std::string mp3 = std::string(OA_TESTDATA_DIR) + "/formats/sample.mp3";
     auto mp3_buf = oa::audiocodecs::read(mp3);
-    CHECK(!mp3_buf.ok());  // intentionally unsupported until we add an in-tree/small decoder
+    CHECK(!mp3_buf.ok());  // decoding lands with TASK-250 (dr_mp3)
+    CHECK(mp3_buf.status().code() == oa::StatusCode::NotImplemented);
+
+    const std::string ogg = std::string(OA_TESTDATA_DIR) + "/formats/sample.ogg";
+    auto ogg_buf = oa::audiocodecs::read(ogg);
+    CHECK(!ogg_buf.ok());  // decoding lands with TASK-251 (stb_vorbis)
+    CHECK(ogg_buf.status().code() == oa::StatusCode::NotImplemented);
   }
 
   if (g_failures) {
