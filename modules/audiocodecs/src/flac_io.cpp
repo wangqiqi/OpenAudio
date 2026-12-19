@@ -7,6 +7,7 @@
 #include "codecs_internal.hpp"
 
 #include <FLAC/stream_decoder.h>
+#include <FLAC/stream_encoder.h>
 
 #include <algorithm>
 #include <cmath>
@@ -147,6 +148,56 @@ StatusOr<AudioBuffer> read_flac_file(const std::string& filename) {
     ctx.has_error = true;
   }
   return finish_flac(ctx, decoder, "read: ");
+}
+
+// Encode: float → int32 with the same 2^(bps-1) scaling the decoder uses,
+// so a 16-bit PCM WAV → FLAC → read roundtrip is bit-exact (the symmetric
+// scale, unlike the WAV writer's asymmetric x32767, keeps k/2^(bps-1)
+// recoverable exactly).
+Status write_flac_file(const std::string& path, const AudioBuffer& buffer, int bits) {
+  if (buffer.empty()) {
+    return Status::error(StatusCode::InvalidArg, "write: empty buffer");
+  }
+  if (bits != 16 && bits != 24) {
+    return Status::error(StatusCode::InvalidArg, "write: flac: bits must be 16 or 24");
+  }
+  FLAC__StreamEncoder* encoder = FLAC__stream_encoder_new();
+  if (encoder == nullptr) {
+    return Status::error(StatusCode::OutOfMemory, "write: flac: encoder alloc failed");
+  }
+  FLAC__stream_encoder_set_channels(encoder, static_cast<unsigned>(buffer.num_channels()));
+  FLAC__stream_encoder_set_sample_rate(encoder,
+                                       static_cast<unsigned>(buffer.sample_rate()));
+  FLAC__stream_encoder_set_bits_per_sample(encoder, static_cast<unsigned>(bits));
+  if (FLAC__stream_encoder_init_file(encoder, path.c_str(), nullptr, nullptr) !=
+      FLAC__STREAM_ENCODER_INIT_STATUS_OK) {
+    FLAC__stream_encoder_delete(encoder);
+    return Status::error(StatusCode::IoError, "write: flac: init failed (bad path?)");
+  }
+
+  const float scale = ldexpf(1.0f, bits - 1);
+  const float max_v = scale - 1.0f;
+  std::vector<FLAC__int32> pcm(buffer.num_samples());
+  for (std::size_t i = 0; i < buffer.num_samples(); ++i) {
+    float v = std::max(-1.0f, std::min(1.0f, buffer.data()[i]));
+    float s = std::lrintf(v * scale);
+    if (s > max_v) {
+      s = max_v;
+    }
+    if (s < -scale) {
+      s = -scale;
+    }
+    pcm[i] = static_cast<FLAC__int32>(s);
+  }
+
+  bool ok = FLAC__stream_encoder_process_interleaved(
+      encoder, pcm.data(), static_cast<unsigned>(buffer.num_frames()));
+  ok = FLAC__stream_encoder_finish(encoder) && ok;
+  FLAC__stream_encoder_delete(encoder);
+  if (!ok) {
+    return Status::error(StatusCode::IoError, "write: flac: encode failed");
+  }
+  return Status::OK();
 }
 
 }  // namespace audiocodecs

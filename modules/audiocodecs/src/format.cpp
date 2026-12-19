@@ -202,9 +202,16 @@ Status write(const std::string& filename, const AudioBuffer& buffer, const Encod
   switch (format_from_extension(filename)) {
     case FileFormat::kWav:
       return write_wav_file(filename, buffer, params.bits_per_sample);
+    case FileFormat::kFlac:
+#ifdef OA_HAVE_FLAC
+      return write_flac_file(filename, buffer, params.bits_per_sample);
+#else
+      return Status::error(StatusCode::NotImplemented,
+                           "write: FLAC encoding is not implemented in this build "
+                           "(rebuild with WITH_FLAC)");
+#endif
     case FileFormat::kMp3:
     case FileFormat::kOggVorbis:
-    case FileFormat::kFlac:
     case FileFormat::kOpus:
       return Status::error(StatusCode::NotImplemented,
                            std::string("write: ") + format_name(format_from_extension(filename)) +

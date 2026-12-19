@@ -460,6 +460,43 @@ int main() {
       CHECK(!bad_buf.ok());
       CHECK(!bad_buf.status().message().empty());
     }
+
+    // TASK-254: FLAC encode roundtrip must be bit-exact for 16-bit PCM
+    // (same symmetric 2^(bps-1) scaling on both sides).
+    {
+      const std::string src =
+          std::string(OA_TESTDATA_DIR) + "/synthetic/tone_440_16k_mono.wav";
+      auto src_buf = oa::audiocodecs::read(src);
+      CHECK(src_buf.ok());
+      if (src_buf.ok()) {
+        const std::string out = "oa_test_roundtrip.flac";
+        auto st = oa::audiocodecs::write(out, *src_buf);
+        CHECK(st.ok());
+        auto back = oa::audiocodecs::read(out);
+        CHECK(back.ok());
+        if (back.ok()) {
+          CHECK(back->sample_rate() == src_buf->sample_rate());
+          CHECK(back->num_channels() == src_buf->num_channels());
+          CHECK(back->num_frames() == src_buf->num_frames());
+          const int n = back->num_frames() * back->num_channels();
+          bool same = true;
+          for (int i = 0; i < n; ++i) {
+            if (back->data()[i] != src_buf->data()[i]) {
+              same = false;
+              break;
+            }
+          }
+          CHECK(same);
+        }
+        std::remove(out.c_str());
+
+        // Invalid FLAC bit depth: clean Status, message set.
+        auto bad_bits =
+            oa::audiocodecs::write("oa_test_bad.flac", *src_buf, oa::audiocodecs::EncodeParams{8});
+        CHECK(!bad_bits.ok());
+        CHECK(!bad_bits.message().empty());
+      }
+    }
 #endif  // OA_HAVE_FLAC
 
 #ifdef OA_HAVE_OPUS
