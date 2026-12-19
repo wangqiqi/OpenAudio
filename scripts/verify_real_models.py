@@ -5,11 +5,14 @@ Usage:
     python3 scripts/verify_real_models.py --suite whisper
 
 Suites:
-    whisper  Build the ORT stack (pinned 1.26.0, same flags as the ci.yml
-             "onnxruntime" job) in build-ort/ and run oa_test_asr against a
-             real whisper bundle. Model root comes from OPENAUDIO_ASR_MODEL_DIR
-             (default /data/models); the bundle must contain
-             whisper-tiny-timestamped/encoder_model.onnx.
+    whisper     Build the ORT stack (pinned 1.26.0, same flags as the ci.yml
+                "onnxruntime" job) in build-ort/ and run oa_test_asr against a
+                real whisper bundle.
+    silero-vad  Same ORT stack, run oa_test_analysis against a real
+                silero-vad ONNX bundle.
+
+Model root comes from OPENAUDIO_ASR_MODEL_DIR / OPENAUDIO_VAD_MODEL_DIR
+(default /data/models); the bundle directory itself also works.
 
 ORT source, in order:
     1. OPENAUDIO_ORT_ROOT env override (an extracted ORT release with lib/);
@@ -35,6 +38,21 @@ ORT_URL = (
 )
 BUILD_DIR = "build-ort"
 BUILD_LIST = "core,dnn,asr,analysis,audiocodecs"  # ci.yml onnxruntime job parity
+
+SUITES = {
+    "whisper": {
+        "test": "oa_test_asr",
+        "env": "OPENAUDIO_ASR_MODEL_DIR",
+        "bundle": "whisper-tiny-timestamped",
+        "marker": "encoder_model.onnx",
+    },
+    "silero-vad": {
+        "test": "oa_test_analysis",
+        "env": "OPENAUDIO_VAD_MODEL_DIR",
+        "bundle": "silero-vad",
+        "marker": "silero_vad.onnx",
+    },
+}
 
 
 def fail(msg, code=3):
@@ -80,30 +98,30 @@ def ensure_ort():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", required=True, choices=["whisper"])
+    parser.add_argument("--suite", required=True, choices=sorted(SUITES))
     args = parser.parse_args()
+    spec = SUITES[args.suite]
 
     ort_root = ensure_ort()
 
-    model_root = os.environ.get("OPENAUDIO_ASR_MODEL_DIR", "/data/models")
+    model_root = os.environ.get(spec["env"], "/data/models")
     bundle = (
         model_root
-        if os.path.isfile(os.path.join(model_root, "encoder_model.onnx"))
-        else os.path.join(model_root, "whisper-tiny-timestamped")
+        if os.path.isfile(os.path.join(model_root, spec["marker"]))
+        else os.path.join(model_root, spec["bundle"])
     )
-    if not os.path.isfile(os.path.join(bundle, "encoder_model.onnx")):
+    if not os.path.isfile(os.path.join(bundle, spec["marker"])):
         fail(
-            f"whisper bundle not found under {bundle}.\n"
-            "Point OPENAUDIO_ASR_MODEL_DIR at either the bundle directory itself "
-            "(whisper-tiny-timestamped/ with encoder_model.onnx + decoder_model.onnx "
-            "+ vocab.json) or its parent models root."
+            f"{args.suite} bundle not found under {bundle} (missing {spec['marker']}).\n"
+            f"Point {spec['env']} at either the bundle directory itself or its "
+            "parent models root."
         )
 
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = os.path.join(ort_root, "lib") + (
         ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else ""
     )
-    env["OPENAUDIO_ASR_MODEL_DIR"] = bundle
+    env[spec["env"]] = bundle
 
     rc = run(
         [
@@ -116,11 +134,11 @@ def main():
     )
     if rc != 0:
         fail(f"configure FAILED (exit {rc})", rc)
-    rc = run(["cmake", "--build", BUILD_DIR, "--target", "oa_test_asr", "-j"])
+    rc = run(["cmake", "--build", BUILD_DIR, "--target", spec["test"], "-j"])
     if rc != 0:
         fail(f"build FAILED (exit {rc})", rc)
     rc = run(
-        ["ctest", "--test-dir", BUILD_DIR, "-R", "oa_test_asr", "--output-on-failure"],
+        ["ctest", "--test-dir", BUILD_DIR, "-R", spec["test"], "--output-on-failure"],
         env=env,
     )
     if rc != 0:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <oa/core/core.hpp>
+#include <oa/dnn/dnn.hpp>
 
 #include <utility>
 #include <vector>
@@ -99,6 +100,77 @@ StatusOr<SpectralVadResult> vadSpectral(const AudioBuffer& input,
 /// speechSegments() for vadSpectral() results (same merging rules).
 std::vector<TimeSegment> speechSegments(const SpectralVadResult& vad, int min_speech_frames = 3,
                                         int pad_frames = 1);
+
+// --- Neural VAD (silero-vad ONNX via oa::dnn; MIT model in an external bundle) ---
+
+struct NeuralVadOptions {
+  /// Bundle directory: silero_vad.onnx + MANIFEST (license-checked on create).
+  std::string model_path;
+  /// Backend name for dnn::createBackend ("onnxruntime" in production; tests
+  /// inject a fake backend through NeuralVad::adopt instead).
+  std::string backend = "onnxruntime";
+  int sample_rate = 16000;        /// 8000 or 16000 (silero supports both)
+  int chunk_samples = 512;        /// 512 @16 kHz, 256 @8 kHz
+  float speech_threshold = 0.5f;  /// per-chunk probability gate
+  int min_speech_chunks = 3;      /// segment merging (same rules as speechSegments)
+  int pad_chunks = 1;
+};
+
+struct NeuralVadResult {
+  std::vector<float> speech_prob;     /// one probability per chunk, [0, 1]
+  std::vector<TimeSegment> segments;  /// merged speech spans (seconds)
+  int chunk_samples = 0;
+  int sample_rate = 0;
+};
+
+/// Streaming neural VAD: feed fixed-size mono chunks, read a speech
+/// probability per chunk; the recurrent state AND the trailing 64-sample
+/// (16 kHz) / 32-sample (8 kHz) context live in the handle — the v5 ONNX
+/// export expects the caller to prepend that context, matching the official
+/// Python wrapper. Chunk boundaries must line up with feed() (512 samples
+/// @16 kHz / 256 @8 kHz). Not thread-safe. The model file is external
+/// (bundle, license-checked); nothing ships in-tree. Default-constructed
+/// handles are empty; feed() returns an error on them.
+class NeuralVad {
+ public:
+  NeuralVad() = default;
+
+  /// Load <model_path>/silero_vad.onnx through the named backend after
+  /// checking the bundle MANIFEST against the default license policy.
+  /// Missing MANIFEST / rejected license / unloadable model return errors.
+  static StatusOr<NeuralVad> create(const NeuralVadOptions& opt = {});
+
+  /// Test/driver entry: adopt an already-loaded session (fake backend),
+  /// skipping bundle checks; `opt.model_path` is unused on this path.
+  static StatusOr<NeuralVad> adopt(dnn::Session session, const NeuralVadOptions& opt = {});
+
+  /// Feed exactly chunk_samples mono samples at the configured rate; returns
+  /// the speech probability [0, 1] for this chunk and advances state + the
+  /// trailing sample context.
+  StatusOr<float> feed(const AudioBuffer& chunk);
+
+  int chunks() const { return chunks_; }
+
+ private:
+  dnn::Session session_;
+  NeuralVadOptions opt_;
+  dnn::Tensor state_;
+  dnn::Tensor sr_;
+  std::vector<float> context_;  /// trailing samples prepended to the next chunk
+  int chunks_ = 0;
+};
+
+/// Threshold chunk probabilities and merge runs into time segments (the
+/// speechSegments merging rules, one "frame" = one chunk). Chunk i spans
+/// [i*chunk, (i+1)*chunk) seconds at `sample_rate`.
+std::vector<TimeSegment> neuralSegments(const std::vector<float>& speech_prob,
+                                        int chunk_samples, int sample_rate, float threshold,
+                                        int min_speech_chunks = 3, int pad_chunks = 1);
+
+/// Whole-clip neural VAD: mix to mono, resample to the option rate, split
+/// into chunks (last one zero-padded), run the streaming model and merge.
+StatusOr<NeuralVadResult> vadNeural(const AudioBuffer& input,
+                                    const NeuralVadOptions& opt = {});
 
 // --- Level statistics and silence segmentation ---
 

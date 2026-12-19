@@ -1,9 +1,14 @@
 #include <oa/analysis/analysis.hpp>
+#include <oa/audiocodecs/io.hpp>
+#include <oa/dnn/dnn.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <random>
+#include <string>
 #include <vector>
 
 static int g_failures = 0;
@@ -473,6 +478,135 @@ int main() {
     // Degenerate ranges: zero length and fully out of the buffer.
     CHECK(oa::analysis::energyValleys(vad.value(), oa::analysis::TimeSegment{0.5, 0.5}).empty());
     CHECK(oa::analysis::energyValleys(vad.value(), oa::analysis::TimeSegment{10.0, 11.0}).empty());
+  }
+
+  // ── Neural VAD (silero-vad) through a fake backend — zero real model ─────
+  {
+    // v5-signature fake: [chunk, state, sr] -> [prob, stateN]; the prob
+    // sequence drives the merge assertions below.
+    class FakeSilero : public oa::dnn::InferenceBackend {
+     public:
+      std::string name() const override { return "fake-silero"; }
+      oa::Status load(const std::string&, const oa::dnn::SessionOptions&) override {
+        loaded = true;
+        return oa::Status::OK();
+      }
+      oa::StatusOr<std::vector<oa::dnn::Tensor>> run(
+          const std::vector<oa::dnn::Tensor>& inputs,
+          const std::vector<std::string>&,
+          const std::vector<std::string>&) override {
+        if (inputs.size() != 3) {
+          return oa::Status::error(oa::StatusCode::InvalidArg, "fake: expected 3 inputs");
+        }
+        oa::dnn::Tensor prob;
+        prob.type = oa::dnn::DataType::Float32;
+        prob.shape = {1, 1};
+        const float p = calls < static_cast<int>(probs.size())
+                            ? probs[static_cast<std::size_t>(calls)]
+                            : probs.back();
+        prob.data = {p};
+        ++calls;
+        return std::vector<oa::dnn::Tensor>{prob, inputs[1]};
+      }
+      void unload() override {}
+      bool loaded = false;
+      int calls = 0;
+      std::vector<float> probs{0.1f, 0.2f, 0.9f, 0.95f, 0.85f, 0.1f, 0.05f};
+    };
+
+    auto backend = std::make_unique<FakeSilero>();
+    auto* fake = backend.get();
+    oa::dnn::Session session(std::move(backend));
+    oa::analysis::NeuralVadOptions opt;
+    opt.sample_rate = sr;
+    opt.chunk_samples = 512;
+    auto vad = oa::analysis::NeuralVad::adopt(std::move(session), opt);
+    CHECK(vad.ok());
+    if (vad.ok()) {
+      oa::AudioBuffer chunk(512, oa::AudioFormat{sr, 1});
+      for (int i = 0; i < 512; ++i) {
+        chunk.data()[i] = 0.1f * std::sin(2.f * kPi * 440.f * i / sr);
+      }
+      for (std::size_t i = 0; i < fake->probs.size(); ++i) {
+        auto p = vad->feed(chunk);
+        CHECK(p.ok());
+        if (p.ok()) {
+          CHECK(std::fabs(p.value() - fake->probs[i]) < 1e-6f);
+        }
+      }
+      CHECK(vad->chunks() == static_cast<int>(fake->probs.size()));
+
+      // Contract errors: wrong size / stereo / wrong rate / unmanageable opts.
+      oa::AudioBuffer short_chunk(511, oa::AudioFormat{sr, 1});
+      CHECK(!vad->feed(short_chunk).ok());
+      oa::AudioBuffer stereo(512, oa::AudioFormat{sr, 2});
+      CHECK(!vad->feed(stereo).ok());
+      oa::AudioBuffer wrong_rate(512, oa::AudioFormat{48000, 1});
+      CHECK(!vad->feed(wrong_rate).ok());
+
+      // Segment merging on synthetic probabilities: speech run in the middle.
+      auto segs = oa::analysis::neuralSegments(fake->probs, 512, sr, /*threshold=*/0.5f,
+                                               /*min_speech_chunks=*/2, /*pad_chunks=*/1);
+      CHECK(segs.size() == 1);
+      if (segs.size() == 1) {
+        // Speech chunks are 2..4; pad 1 each side -> [1, 6) chunks; the end
+        // uses segments_from_mask's frame-right-edge convention (+1 frame).
+        CHECK(std::fabs(segs[0].start_sec - 1.0 * 512.0 / sr) < 1e-9);
+        CHECK(std::fabs(segs[0].end_sec - 7.0 * 512.0 / sr) < 1e-9);
+      }
+      // A run shorter than min_speech_chunks is dropped.
+      CHECK(oa::analysis::neuralSegments({0.0f, 0.9f, 0.0f}, 512, sr, 0.5f, 2, 0).empty());
+    }
+
+    // create() without a bundle fails before any backend work (no ORT needed).
+    oa::analysis::NeuralVadOptions bad;
+    bad.model_path = "oa_test_no_such_bundle";
+    CHECK(!oa::analysis::NeuralVad::create(bad).ok());
+  }
+
+  // ── Real silero-vad bundle (MIT, external; harness sets OPENAUDIO_VAD_MODEL_DIR)
+  // Speech fixture must produce detected speech; digital silence must stay
+  // below the gate (frozen: max prob < 0.5, no segments).
+  {
+    const char* vad_dir = std::getenv("OPENAUDIO_VAD_MODEL_DIR");
+    if (vad_dir && *vad_dir) {
+      oa::analysis::NeuralVadOptions opt;
+      opt.model_path = vad_dir;
+      auto speech = oa::audiocodecs::read(std::string(OA_TESTDATA_DIR) +
+                                          "/speech/sample-speech-short.wav");
+      CHECK(speech.ok());
+      if (speech.ok()) {
+        auto r = oa::analysis::vadNeural(speech.value(), opt);
+        CHECK(r.ok());
+        if (r.ok()) {
+          float max_prob = 0.f;
+          for (float p : r->speech_prob) {
+            max_prob = std::max(max_prob, p);
+          }
+          std::cout << "neural vad speech max_prob=" << max_prob << std::endl;
+          CHECK(max_prob > 0.5f);
+          CHECK(!r->segments.empty());
+        }
+      }
+      auto silence = oa::audiocodecs::read(std::string(OA_TESTDATA_DIR) +
+                                           "/synthetic/silence_16k_mono.wav");
+      CHECK(silence.ok());
+      if (silence.ok()) {
+        auto r = oa::analysis::vadNeural(silence.value(), opt);
+        CHECK(r.ok());
+        if (r.ok()) {
+          float max_prob = 0.f;
+          for (float p : r->speech_prob) {
+            max_prob = std::max(max_prob, p);
+          }
+          std::cout << "neural vad silence max_prob=" << max_prob << std::endl;
+          CHECK(max_prob < 0.5f);
+          CHECK(r->segments.empty());
+        }
+      }
+    } else {
+      std::cout << "test_analysis: OPENAUDIO_VAD_MODEL_DIR not set, skipping real-model block\n";
+    }
   }
 
   if (g_failures) {

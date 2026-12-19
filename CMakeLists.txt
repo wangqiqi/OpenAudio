@@ -25,6 +25,12 @@ endif()
 # --- modules (order: deps first) ---
 add_subdirectory(modules/core)
 
+# dnn precedes every task module that links it (analysis depends on dnn
+# since the neural VAD; oa_add_module links deps via if(TARGET), which
+# silently skips targets that do not exist yet).
+if(BUILD_oa_dnn)
+  add_subdirectory(modules/dnn)
+endif()
 if(BUILD_oa_dsp)
   add_subdirectory(modules/dsp)
 endif()
@@ -39,9 +45,6 @@ if(BUILD_oa_features)
 endif()
 if(BUILD_oa_analysis)
   add_subdirectory(modules/analysis)
-endif()
-if(BUILD_oa_dnn)
-  add_subdirectory(modules/dnn)
 endif()
 if(BUILD_oa_asr)
   add_subdirectory(modules/asr)

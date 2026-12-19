@@ -73,7 +73,7 @@ if(BUILD_oa_gui)
 endif()
 
 if(BUILD_oa_analysis)
-  oa_add_test(analysis SOURCES unit/test_analysis.cpp LIBS oa_analysis oa_features oa_dsp oa_core)
+  oa_add_test(analysis SOURCES unit/test_analysis.cpp LIBS oa_analysis oa_dnn oa_audiocodecs oa_features oa_dsp oa_core)
 endif()
 
 if(BUILD_oa_capi)

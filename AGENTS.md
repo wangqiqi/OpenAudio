@@ -40,7 +40,7 @@ docs/
 | `audioio` | device I/O (ALSA/WASAPI/CoreAudio) | `core` |
 | `features` | Mel, MFCC | `dsp`, `core` |
 | `highgui` | play + viz | `audioio`, `features`, … |
-| `analysis` | VAD, F0, … | `features`, … |
+| `analysis` | VAD, F0, … | `dnn`, `features`, … |
 | `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O | `core` |
 | `gui` | message-driven widgets + annotation editor + X11 window backend (`run_x11`, dlopen, headless-safe) | `annotation`, `core` |
 | `dnn` | inference compat layer | `core` |

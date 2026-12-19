@@ -87,9 +87,12 @@ class OrtBackend : public InferenceBackend {
       shapes.reserve(inputs.size());
       values.reserve(inputs.size());
       for (const Tensor& input : inputs) {
-        if (input.shape.empty()) {
+        // Rank-0 scalar tensors (silero-vad's sr flag) are valid ONNX inputs:
+        // empty shape, exactly one element. Anything else must declare shape.
+        if (input.shape.empty() && input.numel() != 1) {
           return Status::error(StatusCode::InvalidArg,
-                               "dnn::onnxruntime: empty input tensor shape");
+                               "dnn::onnxruntime: empty input tensor shape (only "
+                               "single-element scalars may omit the shape)");
         }
         shapes.emplace_back(input.shape.begin(), input.shape.end());
         if (input.type == DataType::Int64) {

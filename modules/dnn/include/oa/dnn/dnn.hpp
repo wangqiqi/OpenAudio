@@ -21,8 +21,10 @@ struct Tensor {
   std::vector<std::int64_t> shape;
 
   std::size_t numel() const {
+    // Rank-0 (scalar) tensors hold one element — numpy semantics. scalars are
+    // real ONNX inputs (silero-vad's sr flag), not degenerate shapes.
     if (shape.empty()) {
-      return 0;
+      return 1;
     }
     std::size_t n = 1;
     for (auto d : shape) {
