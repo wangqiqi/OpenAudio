@@ -51,6 +51,13 @@ option(WITH_ONNXRUNTIME "Build the onnxruntime dnn backend (needs ONNXRUNTIME_RO
 set(ONNXRUNTIME_ROOT "" CACHE PATH "Extracted onnxruntime release (include/ + lib/)")
 # audioio uses in-tree ALSA via dlopen(libasound.so.2); no vendored audio stack.
 
+# Optional audio codecs (BSD-licensed libs, owner decision 2026-12-19: BSD /
+# Apache are allowed as optional WITH_* while the default stack stays
+# PD/MIT/MIT-0 with zero external dependencies). Implementations live behind
+# private .cpp files and never surface in public headers.
+option(WITH_FLAC "Link libFLAC (BSD-3) into audiocodecs for FLAC decode/encode (needs FLAC_ROOT or system libflac-dev)" OFF)
+set(FLAC_ROOT "" CACHE PATH "libFLAC prefix (include/ + lib/); empty = probe system paths")
+
 # WITH_OPENCV implies listing opencv_bridge if the user did not already.
 if(WITH_OPENCV)
   string(FIND ",${OPENAUDIO_BUILD_LIST}," ",opencv_bridge," _oa_has_cvbridge)

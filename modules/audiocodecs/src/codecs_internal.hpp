@@ -33,5 +33,10 @@ StatusOr<AudioBuffer> decode_ogg_bytes(const std::uint8_t* data, std::size_t siz
 // Ogg Vorbis file reader (stb_vorbis reads from disk; output is float32).
 StatusOr<AudioBuffer> read_ogg_file(const std::string& filename);
 
+// FLAC decode (libFLAC); compiled only when WITH_FLAC is ON. Without it the
+// dispatch layer reports NotImplemented for .flac.
+StatusOr<AudioBuffer> decode_flac_bytes(const std::uint8_t* data, std::size_t size);
+StatusOr<AudioBuffer> read_flac_file(const std::string& filename);
+
 }  // namespace audiocodecs
 }  // namespace oa

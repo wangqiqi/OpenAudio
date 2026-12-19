@@ -57,6 +57,13 @@ StatusOr<AudioBuffer> dispatch_read(FileFormat fmt, const std::string& filename)
     case FileFormat::kOggVorbis:
       return read_ogg_file(filename);
     case FileFormat::kFlac:
+#ifdef OA_HAVE_FLAC
+      return read_flac_file(filename);
+#else
+      return Status::error(StatusCode::NotImplemented,
+                           std::string("read: ") + format_name(fmt) +
+                               " decoding is not implemented in this build (rebuild with WITH_FLAC)");
+#endif
     case FileFormat::kOpus:
       return Status::error(StatusCode::NotImplemented,
                            std::string("read: ") + format_name(fmt) +
@@ -77,6 +84,13 @@ StatusOr<AudioBuffer> dispatch_decode_memory(FileFormat fmt, const std::uint8_t*
     case FileFormat::kOggVorbis:
       return decode_ogg_bytes(data, size);
     case FileFormat::kFlac:
+#ifdef OA_HAVE_FLAC
+      return decode_flac_bytes(data, size);
+#else
+      return Status::error(StatusCode::NotImplemented,
+                           std::string("decodeMemory: ") + format_name(fmt) +
+                               " decoding is not implemented in this build (rebuild with WITH_FLAC)");
+#endif
     case FileFormat::kOpus:
       return Status::error(StatusCode::NotImplemented,
                            std::string("decodeMemory: ") + format_name(fmt) +

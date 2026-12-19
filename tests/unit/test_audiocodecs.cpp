@@ -425,6 +425,42 @@ int main() {
       CHECK(!bad_buf.ok());
       CHECK(!bad_buf.status().message().empty());
     }
+
+#ifdef OA_HAVE_FLAC
+    // FLAC is lossless: decode of the generated fixture must match the
+    // source WAV bit-exactly (same float scaling as the WAV PCM paths).
+    {
+      const std::string src =
+          std::string(OA_TESTDATA_DIR) + "/synthetic/tone_440_16k_mono.wav";
+      const std::string flac =
+          std::string(OA_TESTDATA_DIR) + "/formats/tone_440_16k_mono.flac";
+      auto wav_buf = oa::audiocodecs::read(src);
+      auto flac_buf = oa::audiocodecs::read(flac);
+      CHECK(wav_buf.ok());
+      CHECK(flac_buf.ok());
+      if (wav_buf.ok() && flac_buf.ok()) {
+        CHECK(flac_buf->sample_rate() == wav_buf->sample_rate());
+        CHECK(flac_buf->num_channels() == wav_buf->num_channels());
+        CHECK(flac_buf->num_frames() == wav_buf->num_frames());
+        const int n = flac_buf->num_frames() * flac_buf->num_channels();
+        bool same = true;
+        for (int i = 0; i < n; ++i) {
+          if (flac_buf->data()[i] != wav_buf->data()[i]) {
+            same = false;
+            break;
+          }
+        }
+        CHECK(same);
+      }
+
+      // Malformed FLAC (magic + garbage body): clean Status, message set.
+      std::vector<std::uint8_t> bad_flac = {'f', 'L', 'a', 'C'};
+      bad_flac.insert(bad_flac.end(), 200, 0x66);
+      auto bad_buf = oa::audiocodecs::decodeMemory(bad_flac.data(), bad_flac.size(), "");
+      CHECK(!bad_buf.ok());
+      CHECK(!bad_buf.status().message().empty());
+    }
+#endif  // OA_HAVE_FLAC
   }
 
   if (g_failures) {

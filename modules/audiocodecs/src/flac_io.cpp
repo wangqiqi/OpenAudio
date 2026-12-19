@@ -1,0 +1,153 @@
+// FLAC decode via libFLAC (BSD-3), enabled with WITH_FLAC. Implementation
+// unit only: libFLAC headers link privately here and never leak into public
+// headers (AGENTS.md hard rule 3). Lossless: decoded float samples use the
+// same v / 2^(bps-1) scaling as the WAV PCM paths, so FLAC roundtrips of a
+// PCM WAV compare bit-exactly.
+
+#include "codecs_internal.hpp"
+
+#include <FLAC/stream_decoder.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace oa {
+namespace audiocodecs {
+namespace {
+
+struct FlacContext {
+  int sample_rate = 0;
+  int channels = 0;
+  bool has_error = false;
+  std::vector<float> pcm;
+};
+
+FLAC__StreamDecoderWriteStatus flac_write(const FLAC__StreamDecoder*,
+                                          const FLAC__Frame* frame,
+                                          const FLAC__int32* const* input, void* client) {
+  auto* ctx = static_cast<FlacContext*>(client);
+  const int channels = static_cast<int>(frame->header.channels);
+  const int bps = static_cast<int>(frame->header.bits_per_sample);
+  if (bps <= 0 || bps > 32 || frame->header.blocksize == 0) {
+    ctx->has_error = true;
+    return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+  }
+  const float scale = ldexpf(1.0f, bps - 1);  // 2^(bps-1), same as WAV paths
+  for (int c = 0; c < channels; ++c) {
+    for (unsigned i = 0; i < frame->header.blocksize; ++i) {
+      ctx->pcm.push_back(static_cast<float>(input[c][i]) / scale);
+    }
+  }
+  return FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE;
+}
+
+void flac_metadata(const FLAC__StreamDecoder*, const FLAC__StreamMetadata* meta, void* client) {
+  if (meta->type == FLAC__METADATA_TYPE_STREAMINFO) {
+    auto* ctx = static_cast<FlacContext*>(client);
+    ctx->sample_rate = static_cast<int>(meta->data.stream_info.sample_rate);
+    ctx->channels = static_cast<int>(meta->data.stream_info.channels);
+  }
+}
+
+void flac_error(const FLAC__StreamDecoder*, FLAC__StreamDecoderErrorStatus, void* client) {
+  static_cast<FlacContext*>(client)->has_error = true;
+}
+
+// Memory source for FLAC__stream_decoder_init_stream (the decoder has no
+// init_mem: sequential read callback over a byte buffer, no seek/tell).
+struct FlacMemSource {
+  const std::uint8_t* data;
+  std::size_t size;
+  std::size_t pos = 0;
+};
+
+FLAC__StreamDecoderReadStatus flac_read(const FLAC__StreamDecoder*, FLAC__byte buffer[],
+                                        std::size_t* bytes, void* client) {
+  auto* src = static_cast<FlacMemSource*>(client);
+  if (src->pos >= src->size) {
+    *bytes = 0;
+    return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM;
+  }
+  const std::size_t take = std::min<std::size_t>(*bytes, src->size - src->pos);
+  std::memcpy(buffer, src->data + src->pos, take);
+  src->pos += take;
+  *bytes = take;
+  return FLAC__STREAM_DECODER_READ_STATUS_CONTINUE;
+}
+
+// Shared tail: validate and reshape decoded samples into an AudioBuffer.
+StatusOr<AudioBuffer> finish_flac(FlacContext ctx, FLAC__StreamDecoder* decoder,
+                                  const char* ctx_prefix) {
+  FLAC__stream_decoder_delete(decoder);
+  if (ctx.sample_rate <= 0 || ctx.channels <= 0) {
+    return Status::error(StatusCode::IoError, std::string(ctx_prefix) + "flac: missing StreamInfo");
+  }
+  if (ctx.has_error) {
+    return Status::error(StatusCode::IoError,
+                         std::string(ctx_prefix) + "flac: corrupt stream");
+  }
+  const long frames = static_cast<long>(ctx.pcm.size() / static_cast<std::size_t>(ctx.channels));
+  if (frames == 0) {
+    return Status::error(StatusCode::IoError, std::string(ctx_prefix) + "flac: no audio frames");
+  }
+  if (frames > static_cast<long>(std::numeric_limits<int>::max())) {
+    // Same int-frame ceiling as the WAV/MP3/OGG paths (review-2026-12 FB-6).
+    return Status::error(StatusCode::IoError, std::string(ctx_prefix) + "flac: stream too large");
+  }
+  AudioFormat af;
+  af.sample_rate = ctx.sample_rate;
+  af.num_channels = ctx.channels;
+  AudioBuffer buf(static_cast<int>(frames), af);
+  std::copy(ctx.pcm.begin(), ctx.pcm.end(), buf.data());
+  return buf;
+}
+
+}  // namespace
+
+StatusOr<AudioBuffer> decode_flac_bytes(const std::uint8_t* data, std::size_t size) {
+  FLAC__StreamDecoder* decoder = FLAC__stream_decoder_new();
+  if (decoder == nullptr) {
+    return Status::error(StatusCode::OutOfMemory, "decodeMemory: flac: decoder alloc failed");
+  }
+  FlacContext ctx;
+  FlacMemSource source{data, size, 0};
+  const FLAC__StreamDecoderInitStatus st =
+      FLAC__stream_decoder_init_stream(decoder, flac_read, nullptr, nullptr, nullptr, nullptr,
+                                       flac_write, flac_metadata, flac_error, &source);
+  if (st != FLAC__STREAM_DECODER_INIT_STATUS_OK) {
+    FLAC__stream_decoder_delete(decoder);
+    return Status::error(StatusCode::IoError,
+                         "decodeMemory: flac: init failed (status " + std::to_string(st) + ")");
+  }
+  if (!FLAC__stream_decoder_process_until_end_of_stream(decoder)) {
+    ctx.has_error = true;
+  }
+  return finish_flac(ctx, decoder, "decodeMemory: ");
+}
+
+StatusOr<AudioBuffer> read_flac_file(const std::string& filename) {
+  FLAC__StreamDecoder* decoder = FLAC__stream_decoder_new();
+  if (decoder == nullptr) {
+    return Status::error(StatusCode::OutOfMemory, "read: flac: decoder alloc failed");
+  }
+  FlacContext ctx;
+  const FLAC__StreamDecoderInitStatus st =
+      FLAC__stream_decoder_init_file(decoder, filename.c_str(), flac_write, flac_metadata,
+                                     flac_error, &ctx);
+  if (st != FLAC__STREAM_DECODER_INIT_STATUS_OK) {
+    FLAC__stream_decoder_delete(decoder);
+    return Status::error(StatusCode::IoError, "read: cannot open or invalid flac: " + filename);
+  }
+  if (!FLAC__stream_decoder_process_until_end_of_stream(decoder)) {
+    ctx.has_error = true;
+  }
+  return finish_flac(ctx, decoder, "read: ");
+}
+
+}  // namespace audiocodecs
+}  // namespace oa
