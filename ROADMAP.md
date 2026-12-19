@@ -75,7 +75,14 @@ The post-v0.7 optimization wave; releasing it documents the new baseline.
   (`split_channels` / `merge_channels` / `convert_channels` /
   `swap_stereo`).
 - **audiocodecs**: 24-bit PCM + `WAVE_FORMAT_EXTENSIBLE` read, streaming
-  `read()`, 24-bit write.
+  `read()`, 24-bit write; multi-format dispatch (extension first, magic
+  sniffing fallback) with MP3 (vendored dr_mp3, public domain) and
+  OGG Vorbis (vendored stb_vorbis, PD/MIT) decode in the default build;
+  FLAC decode/encode behind `WITH_FLAC` (libFLAC, BSD-3) and Opus
+  decode/encode behind `WITH_OPUS` (libopus, BSD-3, in-tree minimal Ogg
+  mux/demux); `EncodeParams` gains `opus_bitrate_kbps`;
+  `scripts/verify_optional_codec.py` fail-closed checks for the
+  optional stacks.
 - **highgui**: PNG writer for `imwrite` (in-tree, stored-deflate — no
   third-party code), color LUT, PPM retained.
 - **audioio**: `AudioCapture` ALSA capture verified on a real device
