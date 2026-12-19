@@ -6,6 +6,25 @@ All notable changes to OpenAudio are documented in this file.
 
 ### Added
 
+- **audiocodecs**: multi-format dispatching reader/writer — MP3 (vendored
+  dr_mp3, public domain) and OGG Vorbis (vendored stb_vorbis, PD/MIT) decode
+  in the default build; FLAC and Opus decode/encode behind `WITH_FLAC` /
+  `WITH_OPUS` (BSD-3 libFLAC 1.5.0 / libopus 1.5.2); `FileFormat` enum with
+  extension + magic-sniffing dispatch and an explicit error contract;
+  `EncodeParams.opus_bitrate_kbps`; new CC0/PD fixtures under
+  `samples/testdata/formats/`.
+- **analysis**: `NeuralVad` / `vadNeural` — silero-vad v5 ONNX through
+  `oa::dnn` (external MIT bundle, MANIFEST license-checked), streaming chunk
+  feed with context ring + segment merging; `analysis` now depends on `dnn`.
+- **dnn**: external model-bundle MANIFEST + license admission
+  (`BundleManifest` / `BundleLicensePolicy`, default-reject allowlist) and
+  rank-0 scalar tensor support.
+- **asr**: `Transcript` now carries word/segment timestamps (whisper
+  timestamp tokens + character proportioning); `Recognizer::create` enforces
+  the bundle MANIFEST when present; `scripts/verify_real_models.py` runs the
+  real-model suites against a pinned ONNX Runtime.
+- **scripts**: `verify_optional_codec.py` — fail-closed `WITH_FLAC` /
+  `WITH_OPUS` stack checks in dedicated build trees.
 - **ci**: a MemorySanitizer job joins the workflow — clang, Debug, with
   `-fsanitize=memory -fsanitize-memory-track-origins`, building an
   MSan-instrumented libc++/libc++abi in-job (the runner's prebuilt
@@ -22,6 +41,10 @@ All notable changes to OpenAudio are documented in this file.
 
 ### Changed
 
+- **docs**: README / architecture / modules / building / api-conventions /
+  samples guides aligned with the multi-format codecs, neural VAD, bundle
+  MANIFEST and timestamp APIs; fail-closed verification scripts documented;
+  `OA_DEPS_asr` drops the unused `features` dependency.
 - **highgui**: every renderer now paints a corner unit line — `0s … Ns`
   time endpoints on `renderWaveform`, the `-80dB 0dB` dB span on
   `renderSpectrogram` (renderMel is linear by contract and stays
@@ -61,7 +84,8 @@ All notable changes to OpenAudio are documented in this file.
 - **research/**: the internal decision/spike/comparison records
   (`research/decisions/`, `research/spikes/`, `research/comparisons/`,
   14 tracked files) exit the repository and become a local-only,
-  gitignored directory. Public-facing docs (`README.md`,
+  gitignored directory — now housed at `.growing/research/` alongside
+  the ecosystem surveys. Public-facing docs (`README.md`,
   `docs/README.md`) no longer link into it; the shipped behavior those
   records describe stays documented in `docs/` and in the CHANGELOG
   entries below (older references to `research/` paths point at the

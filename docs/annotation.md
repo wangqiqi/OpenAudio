@@ -120,7 +120,8 @@ annotator [wav] [--vad] [--asr] [--model dir]
   boundary is snapped to the nearest energy valley (`oa::analysis::energyValleys`)
   within 0.15 s (`meta["src"]="asr"`). `oa::asr` returns text without token
   timestamps, so this is a *correction aid*, not an alignment; word-level
-  forced alignment is researched in `research/spikes/forced-alignment.md`
+  forced alignment is researched in the maintainer-local
+  `.growing/research/spikes/forced-alignment.md`
   (route A awaits an offline cross-attention re-export prototype, deferred by
   decision). Without an asr-enabled build (or a model bundle) `--asr`
   soft-skips with a note — same guard pattern as the `player` sample's
