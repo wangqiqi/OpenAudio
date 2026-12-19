@@ -396,6 +396,23 @@ int main() {
     CHECK(gray >= 300);
   }
 
+  // Waveform palette: the envelope color matches oa::gui WaveformView's
+  // default (colors::blue = RGB(60,110,210)) — one palette across the two
+  // renderers (review-2026-12.md P2, contract comment on highgui.hpp).
+  // With a 0.4-peak signal every column's envelope spans the midline row,
+  // so all 320 mid-row pixels are the wave color.
+  {
+    int wave_col = 0;
+    for (int x = 0; x < 320; ++x) {
+      const std::size_t o = static_cast<std::size_t>(50 * 320 + x) * 3;
+      if (wave.data()[o + 0] == 60 && wave.data()[o + 1] == 110 &&
+          wave.data()[o + 2] == 210) {
+        ++wave_col;
+      }
+    }
+    CHECK(wave_col == 320);
+  }
+
   oa::features::MelOptions mel_opt;
   mel_opt.n_fft = 256;
   mel_opt.hop_length = 128;

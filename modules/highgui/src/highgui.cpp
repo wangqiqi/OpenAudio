@@ -113,6 +113,18 @@ Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
 
 Status play(const AudioBuffer& buffer, bool block) { return audioio::play(buffer, block); }
 
+namespace {
+
+// Waveform palette — pinned to oa::gui's WaveformView default
+// (colors::blue = RGB(60,110,210)) so both waveform renderers read as one
+// application (review-2026-12.md P2). highgui keeps its own constant:
+// including oa/gui headers here would invert the module layering. The
+// envelope algorithms themselves stay per-renderer by contract — see the
+// renderWaveform declaration in include/oa/highgui/highgui.hpp.
+constexpr std::uint8_t kWaveformColor[3] = {60, 110, 210};
+
+}  // namespace
+
 Image renderWaveform(const AudioBuffer& buffer, Size size) {
   if (size.width <= 0 || size.height <= 0) {
     size = Size{640, 200};
@@ -164,9 +176,9 @@ Image renderWaveform(const AudioBuffer& buffer, Size size) {
         continue;
       }
       const std::size_t idx = static_cast<std::size_t>(y * size.width + x) * 3;
-      img.data()[idx + 0] = 80;
-      img.data()[idx + 1] = 200;
-      img.data()[idx + 2] = 255;
+      img.data()[idx + 0] = kWaveformColor[0];
+      img.data()[idx + 1] = kWaveformColor[1];
+      img.data()[idx + 2] = kWaveformColor[2];
     }
   }
   return img;

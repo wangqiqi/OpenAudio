@@ -17,6 +17,15 @@ namespace gui {
 /// The buffer is borrowed (non-owning) and may be null — a null or empty
 /// buffer paints nothing. Fully deterministic: integer column mapping,
 /// peak scaling = round(peak * max_amp).
+///
+/// Waveform rendering contract, shared with oa::highgui's renderWaveform
+/// (review-2026-12.md P2): the palette is aligned — the default wave color
+/// (colors::blue = RGB(60,110,210)) matches highgui's envelope color. The
+/// envelope algorithms stay deliberately different per rendering context:
+/// WaveformView draws per-column peaks scaled to height/2−1 with no
+/// reference lines; highgui mixes to mono, scales to ±0.45×height and adds
+/// ±full-scale reference lines. One palette, two documented envelope
+/// conventions — see modules/highgui/include/oa/highgui/highgui.hpp.
 class WaveformView : public Widget {
  public:
   explicit WaveformView(const oa::AudioBuffer* waveform = nullptr);

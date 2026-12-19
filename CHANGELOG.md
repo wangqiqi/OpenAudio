@@ -13,6 +13,15 @@ All notable changes to OpenAudio are documented in this file.
   of a one-shot stdout line (review-2026-12.md P2). Headless pixel-tested in
   `oa_test_gui`.
 
+### Changed
+
+- **highgui**: `renderWaveform`'s envelope color changed from
+  RGB(80,200,255) to RGB(60,110,210), matching `oa::gui` WaveformView's
+  default (`colors::blue`) — one waveform palette across the two renderers
+  (review-2026-12.md P2). The envelope algorithms stay per-renderer by
+  contract, now documented on `highgui.hpp` and `waveform_view.hpp`; both
+  test suites pin the aligned color.
+
 ### Fixed
 
 - **gui**: the X11 backend now resolves KeyPress keysyms shift-aware.

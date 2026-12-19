@@ -567,6 +567,10 @@ int main() {
     // Silence: every column shows a 1px dot on the midline (mid = 10).
     WaveformView wv(&buf);
     wv.set_bounds(Rect{0, 0, 100, 20});
+    // Palette contract: the default wave color is pinned to RGB(60,110,210)
+    // — the same value highgui's renderWaveform envelopes with
+    // (review-2026-12.md P2).
+    CHECK(wv.waveform_color() == Color{60, 110, 210});
     RasterSurface s1(100, 20);
     wv.paint_tree(s1);
     for (int x = 0; x < 100; x += 7) {
