@@ -6,7 +6,8 @@
 | Dependency | When | Module | Notes |
 |------------|------|--------|-------|
 | *(none)* | default | `audioio` | **Linux ALSA** / **Windows WASAPI** / **macOS CoreAudio** — all in-tree |
-| *(none)* | default | `audiocodecs` | In-tree WAV |
+| dr_mp3 | default (vendored) | `audiocodecs` | MP3 decode; public domain / MIT-0. Vendored in-tree PD **≠** external dependency; pinned `dr_libs` master@`dfbebc36e7a1` (v0.7.5, 2026-11-26); compiled in `modules/audiocodecs/src/mp3_io.cpp`, never in public headers |
+| *(remaining: in-tree)* | default | `audiocodecs` | WAV read/write in-tree; OGG/FLAC/Opus land in later tasks (`WITH_FLAC` / `WITH_OPUS`) |
 | OpenCV | optional `WITH_OPENCV` | `opencv_bridge` | `cv::Mat` convert only; not on default path |
 | ONNX Runtime | optional | `dnn` | Inference runtime |
 | muFFT / r8brain | optional | `dsp` | Faster FFT / HQ resample if needed |

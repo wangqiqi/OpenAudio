@@ -53,6 +53,7 @@ StatusOr<AudioBuffer> dispatch_read(FileFormat fmt, const std::string& filename)
     case FileFormat::kWav:
       return read_wav_streaming(filename);
     case FileFormat::kMp3:
+      return read_mp3_file(filename);
     case FileFormat::kOggVorbis:
     case FileFormat::kFlac:
     case FileFormat::kOpus:
@@ -71,6 +72,7 @@ StatusOr<AudioBuffer> dispatch_decode_memory(FileFormat fmt, const std::uint8_t*
     case FileFormat::kWav:
       return decode_wav_bytes(data, size);
     case FileFormat::kMp3:
+      return decode_mp3_bytes(data, size);
     case FileFormat::kOggVorbis:
     case FileFormat::kFlac:
     case FileFormat::kOpus:

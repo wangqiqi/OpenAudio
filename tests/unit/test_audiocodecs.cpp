@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -313,10 +314,69 @@ int main() {
     CHECK(fixture->sample_rate() == 16000);
     CHECK(fixture->num_frames() > 0);
 
+    // sample.mp3 is a near-silent demux smoke fixture (ffmpeg volumedetect:
+    // max -91 dB, 2026-12-19) — assert container facts, not audio content.
+    // Content-level assertions live on the generated tone fixture below.
     const std::string mp3 = std::string(OA_TESTDATA_DIR) + "/formats/sample.mp3";
     auto mp3_buf = oa::audiocodecs::read(mp3);
-    CHECK(!mp3_buf.ok());  // decoding lands with TASK-250 (dr_mp3)
-    CHECK(mp3_buf.status().code() == oa::StatusCode::NotImplemented);
+    CHECK(mp3_buf.ok());  // TASK-250: dr_mp3 decode live
+    if (mp3_buf.ok()) {
+      CHECK(mp3_buf->sample_rate() == 44100);
+      CHECK(mp3_buf->num_channels() == 1);
+      // Raw MPEG frames as counted by the pinned dr_mp3 (2026-12-19 probe).
+      CHECK(mp3_buf->num_frames() == 44100);
+    }
+
+    // Generated audible tone (PD, ffmpeg sine lavfi @ 96 kbps): content-level
+    // decode assertions, frozen against the pinned fixture (SHA256SUMS).
+    {
+      const std::string tone =
+          std::string(OA_TESTDATA_DIR) + "/formats/tone_440_44100_mono.mp3";
+      auto tone_buf = oa::audiocodecs::read(tone);
+      CHECK(tone_buf.ok());
+      if (tone_buf.ok()) {
+        CHECK(tone_buf->sample_rate() == 44100);
+        CHECK(tone_buf->num_channels() == 1);
+        CHECK(tone_buf->num_frames() == 44100);
+        float peak = 0.f;
+        bool all_zero = true;
+        for (int i = 0; i < tone_buf->num_frames(); ++i) {
+          const float v = tone_buf->data()[i];
+          if (std::fabs(v) > peak) {
+            peak = std::fabs(v);
+          }
+          if (v != 0.f) {
+            all_zero = false;
+          }
+        }
+        CHECK(!all_zero);
+        CHECK(peak > 0.05f);
+        CHECK(peak < 1.5f);
+      }
+    }
+
+    // In-memory path on the same fixture: sniff -> mp3 decoder end to end.
+    {
+      std::ifstream mp3_file(mp3, std::ios::binary);
+      std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(mp3_file)),
+                                      std::istreambuf_iterator<char>());
+      CHECK(!bytes.empty());
+      auto mem_buf = oa::audiocodecs::decodeMemory(bytes.data(), bytes.size(), ".mp3");
+      CHECK(mem_buf.ok());
+      if (mem_buf.ok()) {
+        CHECK(mem_buf->sample_rate() == 44100);
+        CHECK(mem_buf->num_channels() == 1);
+      }
+    }
+
+    // Malformed MP3 (ID3 header + garbage body): clean Status, message set.
+    {
+      std::vector<std::uint8_t> bad = {'I', 'D', '3', 3, 0, 0, 0, 0, 0, 0};
+      bad.insert(bad.end(), 200, 0xAB);
+      auto bad_buf = oa::audiocodecs::decodeMemory(bad.data(), bad.size(), ".mp3");
+      CHECK(!bad_buf.ok());
+      CHECK(!bad_buf.status().message().empty());
+    }
 
     const std::string ogg = std::string(OA_TESTDATA_DIR) + "/formats/sample.ogg";
     auto ogg_buf = oa::audiocodecs::read(ogg);

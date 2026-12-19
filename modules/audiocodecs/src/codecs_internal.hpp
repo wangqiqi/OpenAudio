@@ -21,5 +21,11 @@ StatusOr<AudioBuffer> read_wav_streaming(const std::string& filename);
 // WAV writer (16/24-bit PCM or 32-bit float).
 Status write_wav_file(const std::string& path, const AudioBuffer& buffer, int bits);
 
+// Full-buffer MP3 decode (MPEG-1/2/2.5 Layer III, via vendored dr_mp3).
+StatusOr<AudioBuffer> decode_mp3_bytes(const std::uint8_t* data, std::size_t size);
+
+// Streaming MP3 file reader (dr_mp3 reads from disk; output is float32).
+StatusOr<AudioBuffer> read_mp3_file(const std::string& filename);
+
 }  // namespace audiocodecs
 }  // namespace oa
