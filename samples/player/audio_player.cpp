@@ -93,6 +93,13 @@ int64_t steady_ms() {
       .count();
 }
 
+/// Bottom-bar key help for the interactive window (draw_help_overlay),
+/// toggled by '?' — the window surface now carries what the stdout line
+/// only printed once at startup (review-2026-12 P2).
+constexpr gui::HelpEntry kHelpEntries[] = {
+    {"Space", "play/pause"}, {"drag", "seek"}, {"?", "toggle this help"},
+};
+
 std::string fmt_time(int64_t frames, int rate) {
   const int sec = rate > 0 ? static_cast<int>(frames / rate) : 0;
   char out[32];
@@ -124,6 +131,15 @@ class PlayerRoot : public gui::Container {
   // would leave ghost lines from previous frames on the persistent buffer.
   void paint(gui::Surface& s) override {
     s.fill_rect(bounds_, gui::colors::white);
+  }
+
+  // Help overlay paints last so it sits on top of every child; '?' toggles.
+  void paint_children(gui::Surface& s) override {
+    gui::Container::paint_children(s);
+    if (show_help_) {
+      gui::draw_help_overlay(s, kHelpEntries,
+                             sizeof(kHelpEntries) / sizeof(kHelpEntries[0]));
+    }
   }
 
   bool is_playing() const { return playing_.load(); }
@@ -193,6 +209,10 @@ class PlayerRoot : public gui::Container {
         play();
       }
       refresh();
+      return true;
+    }
+    if (msg.type == MessageType::KeyDown && msg.key == gui::keys::kQuestion) {
+      show_help_ = !show_help_;
       return true;
     }
     return gui::Container::handle_message(msg);
@@ -270,6 +290,7 @@ class PlayerRoot : public gui::Container {
   std::atomic<bool> device_failed_{false};
   std::atomic<int64_t> feed_cursor_{0};  ///< next frame the device feed writes
   std::function<int64_t()> clock_;       ///< injectable for deterministic demos
+  bool show_help_ = false;               ///< '?'-toggled key-help overlay
 };
 
 #ifdef OA_SAMPLE_HAVE_AUDIOIO
@@ -490,7 +511,7 @@ int main(int argc, char** argv) {
     };
     std::cout << "  [window] interactive window (" << kWidth << "x" << kHeight
               << "): Space = play/pause, mouse for buttons/seek/annotate, "
-                 "close the window to finish\n";
+                 "? toggles the key-help overlay, close the window to finish\n";
     const auto wst = gui::run_x11(app, "OpenAudio player", kWidth, kHeight, tick);
     if (!wst.ok()) {
       std::cerr << "player: --window: " << wst.message() << "\n";

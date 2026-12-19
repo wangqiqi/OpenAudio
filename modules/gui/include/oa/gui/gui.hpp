@@ -13,6 +13,7 @@
 #include <oa/gui/app.hpp>
 #include <oa/gui/button.hpp>
 #include <oa/gui/font.hpp>
+#include <oa/gui/help_overlay.hpp>
 #include <oa/gui/label.hpp>
 #include <oa/gui/message.hpp>
 #include <oa/gui/sample_map.hpp>

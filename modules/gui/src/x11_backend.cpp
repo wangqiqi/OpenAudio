@@ -411,7 +411,16 @@ Status run_x11(App& app, const std::string& title, int width, int height,
         m.pos = Point{event.xmotion.x, event.xmotion.y};
         app.queue().post(m);
       } else if (event.type == KeyPress) {
-        const unsigned long keysym = s.lib.lookup_keysym(&event.xkey, 0);
+        // Shift-aware keysym pick: column 0 is the unshifted glyph, column
+        // 1 the shifted one ('?' lives there on US layouts). XLookupKeysym
+        // ignores the event's state, so without this Shift+/ reached apps
+        // as '/'. The gap never showed before TASK-244: every key the
+        // editor binds (Tab/1-9/Del/Space/Ctrl+letters) is unshifted.
+        unsigned long keysym = s.lib.lookup_keysym(&event.xkey, 0);
+        if (event.xkey.state & ShiftMask) {
+          const unsigned long shifted = s.lib.lookup_keysym(&event.xkey, 1);
+          if (shifted != NoSymbol) keysym = shifted;
+        }
         const bool ctrl = (event.xkey.state & ControlMask) != 0;
         const int ascii = x11_detail::keysym_to_ascii(keysym, ctrl);
         if (ascii != 0) {

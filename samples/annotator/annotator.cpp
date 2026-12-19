@@ -463,6 +463,46 @@ int64_t steady_ms() {
       .count();
 }
 
+/// Bottom-bar key help for the interactive window (draw_help_overlay),
+/// toggled by '?' — the window surface now carries what the stdout line
+/// only printed once at startup (review-2026-12 P2).
+constexpr gui::HelpEntry kHelpEntries[] = {
+    {"drag", "create/move/resize"}, {"Tab", "cycle tier"}, {"1-9", "pick label"},
+    {"Del", "delete"},              {"Space", "play/pause"}, {"Ctrl+S", "save"},
+    {"Ctrl+Z/Y", "undo/redo"},      {"?", "toggle this help"},
+};
+
+/// Window-session editor with a '?'-toggled key-help overlay. Unknown keys
+/// fall through AnnotationEditor::handle_key unconsumed, so the toggle picks
+/// '?' up after the editor had its pick. Demo frames stay unchanged — the
+/// overlay starts hidden.
+class HelpEditor : public gui::AnnotationEditor {
+ public:
+  using gui::AnnotationEditor::AnnotationEditor;
+
+  // Overlay last: paint_children runs after paint() and every sibling.
+  void paint_children(gui::Surface& s) override {
+    gui::AnnotationEditor::paint_children(s);
+    if (show_help_) {
+      gui::draw_help_overlay(s, kHelpEntries,
+                             sizeof(kHelpEntries) / sizeof(kHelpEntries[0]));
+    }
+  }
+
+  bool handle_message(const gui::Message& msg) override {
+    if (gui::AnnotationEditor::handle_message(msg)) return true;
+    if (msg.type == gui::MessageType::KeyDown &&
+        msg.key == gui::keys::kQuestion) {
+      show_help_ = !show_help_;
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  bool show_help_ = false;
+};
+
 /// Interactive editor run through the X11 window backend: the real mouse and
 /// keyboard drive the same widgets the --demo script injects into. run_x11
 /// owns the event loop and returns when the window closes (WM_DELETE) — the
@@ -479,13 +519,13 @@ int run_window(Document& doc, const oa::AudioBuffer& wav,
 
   constexpr int kWidth = 960;
   constexpr int kHeight = 600;
-  auto editor = std::make_unique<gui::AnnotationEditor>(&doc);
+  auto editor = std::make_unique<HelpEditor>(&doc);
   editor->set_waveform(&wav);
   gui::App app(std::move(editor));
 
   std::cout << "  [window] interactive session (" << kWidth << "x" << kHeight << "): "
             << "drag lanes to create/move/resize, Tab/1-9/Del/Space keys, "
-            << "close the window to finish\n";
+            << "? toggles the key-help overlay, close the window to finish\n";
   // Space toggles the editor's playing_ flag, but the playhead only moves
   // when Timer messages arrive — the backend posts none unless run_x11 gets
   // a tick hook. Same ~30 Hz throttle as the player sample (audio_player.cpp)

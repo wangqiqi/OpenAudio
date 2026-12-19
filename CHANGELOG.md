@@ -4,7 +4,24 @@ All notable changes to OpenAudio are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **gui/samples**: `oa::gui::draw_help_overlay` — a deterministic bottom
+  key-help strip (dark backdrop, "key action" pairs drawn with the built-in
+  5x7 font), plus a `?` key toggle in the `player` and `annotator`
+  interactive windows: the key help now lives on the window surface instead
+  of a one-shot stdout line (review-2026-12.md P2). Headless pixel-tested in
+  `oa_test_gui`.
+
 ### Fixed
+
+- **gui**: the X11 backend now resolves KeyPress keysyms shift-aware.
+  `XLookupKeysym` with column 0 ignores the event's Shift modifier, so a
+  shifted glyph (`?` — Shift+/ on US layouts, uppercase letters, ...) reached
+  widgets as its unshifted base keysym (`/`, lowercase, ...). Every key the
+  editor binds was unshifted, so the gap stayed latent until the `?`
+  key-help toggle (this release's Added entry) became the first shifted
+  binding; the backend now consults column 1 when Shift is held and mapped.
 
 - **annotation**: the TextGrid parser no longer hangs on any byte outside
   its token alphabet (e.g. `{` or `,`): the tokenizer's word branch

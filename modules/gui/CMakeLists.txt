@@ -6,6 +6,7 @@ oa_add_module(gui
     src/app.cpp
     src/button.cpp
     src/font.cpp
+    src/help_overlay.cpp
     src/slider.cpp
     src/stack.cpp
     src/surface.cpp

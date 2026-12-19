@@ -40,6 +40,9 @@ using oa::gui::App;
 using oa::gui::Button;
 using oa::gui::Color;
 using oa::gui::Container;
+using oa::gui::HelpEntry;
+using oa::gui::kHelpOverlayHeight;
+using oa::gui::draw_help_overlay;
 using oa::gui::Label;
 using oa::gui::Message;
 using oa::gui::MessageType;
@@ -505,6 +508,41 @@ int main() {
     vstack.set_orientation(Orientation::Horizontal);  // now 2 across width 10
     CHECK(v0->bounds() == (Rect{5, 5, 5, 30}));
     CHECK(v1->bounds() == (Rect{10, 5, 5, 30}));
+  }
+
+  // --- help overlay: bottom key-help strip (SPRINT-19 TASK-244) ---
+  {
+    // Strip geometry: exactly kHelpOverlayHeight tall, dark backdrop, key
+    // text white, action text light gray, nothing painted above the strip.
+    RasterSurface s(120, 48);
+    s.fill(colors::white);
+    const HelpEntry entries[] = {{"Sp", "play"}, {"?", "help"}};
+    draw_help_overlay(s, entries, 2);
+    CHECK(s.pixel_at(Point{1, 47}) == colors::dark_gray);
+    CHECK(s.pixel_at(Point{1, 48 - kHelpOverlayHeight - 1}) == colors::white);
+    bool key_text = false, action_text = false;
+    for (int y = 48 - kHelpOverlayHeight; y < 48; ++y) {
+      for (int x = 0; x < 120; ++x) {
+        const Color c = s.pixel_at(Point{x, y});
+        key_text = key_text || c == colors::white;
+        action_text = action_text || c == colors::light_gray;
+      }
+    }
+    CHECK(key_text);
+    CHECK(action_text);
+
+    // Empty entry list: bare strip still paints.
+    RasterSurface bare(40, 24);
+    bare.fill(colors::white);
+    draw_help_overlay(bare, entries, 0);
+    CHECK(bare.pixel_at(Point{1, 23}) == colors::dark_gray);
+    CHECK(bare.pixel_at(Point{4, 15}) == colors::dark_gray);  // no glyphs
+
+    // Surface shorter than the strip: no-op, nothing painted.
+    RasterSurface tiny(40, 10);
+    tiny.fill(colors::white);
+    draw_help_overlay(tiny, entries, 2);
+    CHECK(tiny.pixel_at(Point{1, 9}) == colors::white);
   }
 
   // --- TASK-003: WaveformView + AnnotationLayer ---

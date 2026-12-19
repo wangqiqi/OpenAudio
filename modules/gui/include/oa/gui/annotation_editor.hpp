@@ -51,6 +51,7 @@ inline constexpr int kTab = 9;
 inline constexpr int kEnter = 13;
 inline constexpr int kEscape = 27;
 inline constexpr int kSpace = 32;
+inline constexpr int kQuestion = 0x3F;  // '?' — key-help overlay toggle (samples)
 inline constexpr int kDelete = 127;  // ASCII DEL
 // C0 control codes: Ctrl+letter maps to letter-'A'+1 (terminal
 // convention). Window backends that see the Control mask emit these.
