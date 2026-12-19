@@ -104,6 +104,10 @@ bugs. Versioning and packaging live in [capi.md](capi.md) and
 
 ## Header index
 
+> Coverage note: this table covers the 1.x-frozen surfaces; newer headers
+> (`oa/core/log.hpp`, `oa/annotation/*`, `oa/gui/*`, `oa/tts`, `oa/generation`)
+> are documented in their module docs (see [modules.md](modules.md)).
+
 | Header | Contents |
 |--------|----------|
 | `oa/core/core.hpp` | umbrella for core: types, status, ops, parallel |
@@ -121,11 +125,12 @@ bugs. Versioning and packaging live in [capi.md](capi.md) and
 | `oa/features/mel.hpp` | mel spectrogram, sparse filterbank |
 | `oa/features/mfcc.hpp` | MFCC |
 | `oa/features/spectral.hpp` | descriptors, delta, fbank, dB, CMVN |
-| `oa/analysis/analysis.hpp` | VAD (energy + spectral), segments, SNR, onsets, pitch |
-| `oa/audiocodecs/io.hpp` | WAV read/write (16/24-bit PCM, 32-bit float) |
+| `oa/analysis/analysis.hpp` | VAD (energy + spectral + neural), segments, SNR, onsets, pitch |
+| `oa/audiocodecs/io.hpp` | multi-format read/write: WAV (16/24-bit PCM, 32-bit float), MP3, OGG Vorbis; FLAC/Opus via `WITH_*` |
 | `oa/audioio/audioio.hpp` | device playback / capture |
 | `oa/highgui/highgui.hpp` | render + `imwrite` (PPM/PNG), play |
 | `oa/capi/*.h` | the stable C ABI (see capi.md) |
 | `oa/dnn/dnn.hpp` | inference compat layer (Session/Tensor/backends) |
+| `oa/dnn/bundle.hpp` | bundle MANIFEST + license admission policy |
 | `oa/asr/asr.hpp` | ASR: `transcribe` + `Recognizer` (whisper-tiny via `oa::dnn`) |
 | `oa/opencv_bridge/opencv_bridge.hpp` | optional `cv::Mat` interop |

@@ -5,24 +5,24 @@ OpenAudio mirrors OpenCV’s **modules + BUILD_LIST** idea for speech.
 ## Layers
 
 ```text
-audiocodecs / audioio          file & device I/O
-        │
-      core                     AudioBuffer, Image, Status
-        │
-       dsp                     resample, STFT
-        │
-    features                   Mel, MFCC
-        │
-    analysis                   VAD, F0, segments
-        │
-    highgui                    play + feature images
-        │
-      dnn                      inference compat layer (optional ORT)
-        │
- asr / tts / generation        task facades (asr: whisper pipeline; tts/generation: stubs)
-        │
-      capi                     C ABI (opaque handles) → bindings/
+core                     AudioBuffer, Image, Status
+  ├─ audiocodecs         file I/O (WAV/MP3/OGG; FLAC/Opus via WITH_*)
+  ├─ audioio             device I/O (ALSA via dlopen, WASAPI, CoreAudio)
+  ├─ dsp                 resample, STFT, filters, time-stretch
+  ├─ dnn                 inference compat layer (optional ORT backend)
+  │    ├─ analysis       VAD (energy/spectral/neural), F0, segments, onsets
+  │    ├─ features       Mel, MFCC, descriptors
+  │    ├─ asr            whisper pipeline + word/segment timestamps
+  │    └─ tts/generation task facades (stubs)
+  ├─ highgui             play + waveform/Mel images
+  ├─ annotation          annotation model + JSON/TextGrid/RTTM/CTM
+  ├─ gui                 message-driven widgets + App runtime
+  └─ capi                C ABI (opaque handles) → bindings/
 ```
+
+(Each line reads "module — depends on `core` plus the parents shown"; the
+authoritative per-module list lives in `AGENTS.md` and
+`cmake/OpenAudioOptions.cmake`.)
 
 ## Data model
 
@@ -37,7 +37,7 @@ audiocodecs / audioio          file & device I/O
 3. **DNN runtimes** (ONNX Runtime, …) are the main justified third-party class; hide behind `oa::dnn`.
 4. Public headers never expose third-party types.
 
-Details: maintainer-local `research/comparisons/` (not part of this repository).
+Details: maintainer-local `.growing/research/comparisons/` (not part of this repository).
 
 ## Repository layout
 
@@ -48,7 +48,8 @@ tests/integration/  Cross-module pipelines
 docs/               User & design docs
 samples/<module>/   On-demand examples (OPENAUDIO_SAMPLES_LIST)
 samples/testdata/   Shared media fixtures (samples + tests)
-3rdparty/           Only when unavoidable (currently empty of code)
+3rdparty/           Optional vendors: vendored single-file PD/MIT-0 codecs
+                    (dr_mp3/stb_vorbis) + WITH_* externals; see 3rdparty/README.md
 cmake/              Module macros & options
 bindings/           Language bindings (consume capi only)
 ```
@@ -58,8 +59,10 @@ bindings/           Language bindings (consume capi only)
 Thin `extern "C"` facade in `modules/capi/`:
 
 - Headers: `#include <oa/capi/oa.h>`
-- Types: `oa_audio`, `oa_status`, `oa_mel` (no C++ in public `.h`)
-- Skeleton covers: version, buffer create, WAV read/write, Mel
+- Headers: `oa.h`, `oa_status.h`, `oa_audio.h`, `oa_codecs.h`, `oa_dsp.h`,
+  `oa_features.h`, `oa_analysis.h`, `oa_ops.h` (no C++ in public `.h`)
+- Covers: version, buffer ops, WAV read/write, resample, mel/MFCC, analysis
+  (VAD/F0/SNR), buffer op family
 
 ## OpenCV bridge (optional)
 

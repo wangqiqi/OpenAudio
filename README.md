@@ -10,7 +10,8 @@ MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, anal
 | Windows | WASAPI (shared mode) |
 | macOS | CoreAudio `AudioQueue` |
 
-File codecs: in-tree **WAV** only for now.
+File codecs: WAV/MP3/OGG Vorbis in the default build; FLAC/Opus behind
+`WITH_FLAC`/`WITH_OPUS`.
 
 **Status**: v1.8.1 (2026-12) — the 1.x API freeze is cut; see the
 [changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
@@ -87,7 +88,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 |--------|------|
 | `core` | `AudioBuffer`, `Image`, `Status` |
 | `dsp` | resample, STFT |
-| `audiocodecs` | WAV read/write |
+| `audiocodecs` | multi-format read (WAV/MP3/OGG; FLAC/Opus via `WITH_FLAC`/`WITH_OPUS`) + WAV write |
 | `audioio` | cross-platform capture/playback |
 | `features` | Mel, MFCC |
 | `analysis` | energy + neural VAD (silero-vad), speech segments, F0 (ACF) |

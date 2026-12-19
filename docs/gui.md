@@ -73,6 +73,10 @@ Widget callbacks (`set_on_click`, `set_on_change`, …) are the bridge from
 widget-land to app-land: the idiomatic wiring is *callback posts a `User`
 message*, and the root widget interprets it (see the player sample).
 
+Free functions: `draw_help_overlay` (in `oa/gui/help_overlay.hpp`) paints a
+deterministic bottom key-help strip over any surface; the `player` and
+`annotator` windows toggle it with the `?` key.
+
 ## Annotation file format — `oa-gui-annotations v1`
 
 `save_annotations(path, layer)` / `load_annotations(path, layer)` (free
@@ -153,7 +157,8 @@ live waveform cursor. Both fail gracefully (clear error + non-zero exit) when
 no display is available. Design rationale, rejected options (code sharing
 with highgui, a background timer thread) and the machine-specific X quirks
 that shaped verification are recorded in the maintainer-local
-`research/decisions/gui-x11-backend.md` (not part of this repository).
+`.growing/research/decisions/gui-x11-backend.md` (not part of this
+repository).
 
 ## Annotation editor — undo/redo (SPRINT-12)
 

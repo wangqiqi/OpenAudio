@@ -18,8 +18,8 @@ samples/
   dnn/
   asr/              # whisper-tiny transcription demo (group `asr`)
   capi/             # C API consumers: hello_c, hello_dsp
-  player/         # oa::gui demo (group `gui`): waveform + annotations + transport
-  annotator/      # oa::annotation demo (group `gui`): VAD/ASR pre-label → editor → export
+  player/           # oa::gui demo (group `gui`): waveform + annotations + transport
+  annotator/        # oa::annotation demo (group `gui`): VAD/ASR pre-label → editor → export
 ```
 
 ## Select what to build

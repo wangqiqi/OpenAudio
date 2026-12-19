@@ -20,7 +20,7 @@ Binaries land in `build/samples/<group>/` (or flat under `build/samples/` depend
 |-------|---------|
 | `core` | `buffer_basics`, `buffer_ops` (arithmetic, channels, ROI, parallel) |
 | `dsp` | `resample_stft`, `filters_demo` (biquad/FIR/FFT conv, ACF), `stream_roundtrip` (stft_complex→istft, streaming, per-channel stereo), `griffin_lim_demo` (rebuild audio from magnitudes), `time_stretch_demo` (WSOLA tempo / pitch shift) |
-| `audiocodecs` | `wav_roundtrip`, `wav_formats` (16/24/32-bit roundtrip) |
+| `audiocodecs` | `wav_roundtrip` (16/24/32-bit roundtrip), `wav_formats` (decode any supported file: wav/mp3/ogg[/flac/opus] → PCM summary) |
 | `features` | `read_mel`, `mfcc_print`, `spectral_features` (descriptors, fbank/dB/CMVN) |
 | `analysis` | `analyze_speech` |
 | `audioio` | `play_tone`, `capture_playback` (record → playback; soft-skip headless) |

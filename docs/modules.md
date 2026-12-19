@@ -6,14 +6,15 @@ Headers live under `modules/<name>/include/oa/<name>/`.
 |--------|-----------|------------|
 | `core` | `oa` | `AudioBuffer` (Mat-style copies + `view_shared` ROI), buffer ops, `parallel_for` / `setNumThreads`, `Status`/`StatusOr` |
 | `dsp` | `oa::dsp` | FFT-based `stft` / `stft_complex` / `istft`, per-channel `stft_channels` / `stft_complex_channels` / `istft_channels`, `griffin_lim` (rebuild audio from magnitudes), `time_stretch` / `pitch_shift` (WSOLA), `StftStream` / `IstftStream`, anti-aliased `resample`, `real_autocorrelation`, filter family (biquads/FIR/FFT convolve) |
-| `audiocodecs` | `oa::audiocodecs` | `read` / `write` (WAV: 8/16/24/32-bit float, EXTENSIBLE, streaming) |
+| `audiocodecs` | `oa::audiocodecs` | two-level dispatching reader (`FileFormat`, extension + magic sniffing): WAV (8/16/24-bit PCM + float32, EXTENSIBLE, streaming) + MP3 (vendored dr_mp3) + OGG Vorbis (vendored stb_vorbis) in the default build; FLAC (`WITH_FLAC`) and Opus (`WITH_OPUS`, in-tree Ogg mux/demux) behind optional switches; `EncodeParams` incl. `opus_bitrate_kbps` |
 | `audioio` | `oa::audioio` | `AudioPlayer`, `AudioCapture`, `play` (ALSA via dlopen) |
 | `features` | `oa::features` | `melSpectrogram`, `mfcc`, spectral descriptors, linear fbank, dB/CMVN helpers, `MelFilterbank` |
-| `analysis` | `oa::analysis` | `vadEnergy`, `vadSpectral` (level + periodicity), `speechSegments`, `energyValleys` (energy-valley boundary candidates, `ValleyOptions`), `pitchF0` (FFT-ACF), `estimateSnr`, `nonsilentSegments`, `detectOnsets` |
+| `analysis` | `oa::analysis` | `vadEnergy`, `vadSpectral` (level + periodicity), `NeuralVad` / `vadNeural` (silero-vad v5 ONNX via `oa::dnn`, external MIT bundle, MANIFEST-checked), `speechSegments`, `energyValleys` (energy-valley boundary candidates, `ValleyOptions`), `pitchF0` (FFT-ACF), `estimateSnr`, `nonsilentSegments`, `detectOnsets` |
 | `highgui` | `oa::highgui` | `play`, `renderWaveform` / Mel, `imwrite` (PNG/PPM) |
-| `gui` | `oa::gui` | message-driven widgets (`Button` / `Slider` / `WaveformView` / `AnnotationLayer`), `App` runtime, headless `RasterSurface`, annotation persistence (v1 format) — see [gui.md](gui.md) |
-| `dnn` | `oa::dnn` | `Session`, `InferenceBackend`; ONNX Runtime backend behind `WITH_ONNXRUNTIME`, null backend otherwise |
-| `asr` | `oa::asr` | `transcribe` — whisper-tiny end-to-end via `oa::dnn` (real ONNX model, `WITH_ONNXRUNTIME`); `Recognizer` loads the model once for repeated `transcribe` |
+| `gui` | `oa::gui` | message-driven widgets (`Button` / `Slider` / `WaveformView` / `AnnotationLayer`), `App` runtime, headless `RasterSurface`, `draw_help_overlay` key-help strip, annotation persistence (v1 format) — see [gui.md](gui.md) |
+| `annotation` | `oa::annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O, `annotator` persistence |
+| `dnn` | `oa::dnn` | `Session`, `InferenceBackend`, rank-0 scalar tensors; ONNX Runtime backend behind `WITH_ONNXRUNTIME`, null backend otherwise; `bundle.hpp`: `BundleManifest` + `BundleLicensePolicy` (external model-bundle MANIFEST, default-reject license admission) |
+| `asr` | `oa::asr` | `transcribe` — whisper-tiny end-to-end via `oa::dnn` (real ONNX model, `WITH_ONNXRUNTIME`); `Recognizer` loads the model once for repeated `transcribe`; `Transcript` carries word/segment timestamps (whisper timestamp tokens + character proportioning) |
 | `tts` / `generation` | `oa::tts` / `oa::generation` | Task stubs (`NotImplemented`) |
 | `capi` | `oa` (C ABI) | Opaque-handle C facade over core/audiocodecs/dsp/features/analysis (`oa/capi/*.h`); shared or static via `OPENAUDIO_CAPI_SHARED` |
 | `opencv_bridge` | `oa::opencv_bridge` | Optional `Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat` (`-DWITH_OPENCV=ON`) |

@@ -46,7 +46,20 @@ cmake -S . -B build \
 | `BUILD_OA_BENCH` | `OFF` | Build `bench/oa_bench_dsp` performance harness |
 | `WITH_OPENCV` | `OFF` | Build `opencv_bridge` (`Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat`) |
 | `WITH_ONNXRUNTIME` | `OFF` | Build the `dnn` ONNX Runtime backend; set `ONNXRUNTIME_ROOT` to an extracted ORT release (`include/` + `lib/`) |
+| `WITH_FLAC` | `OFF` | FLAC decode/encode in `audiocodecs` (BSD-3 libFLAC); set `FLAC_ROOT` or install `libflac-dev` |
+| `WITH_OPUS` | `OFF` | Opus decode/encode in `audiocodecs` (BSD-3 libopus); set `OPUS_ROOT` or install `libopus-dev` |
 | `OPENAUDIO_CAPI_SHARED` | `ON` | Build `liboa_capi` as shared (ctypes / bindings) |
+
+### Fail-closed verification scripts
+
+- `scripts/verify_optional_codec.py {flac|opus}` — configures a dedicated
+  `build-flac/` / `build-opus/` tree with the matching `WITH_*` option and runs
+  the audiocodecs tests; exits non-zero with install guidance when the dev
+  package is missing.
+- `python3 scripts/verify_real_models.py --suite whisper|silero-vad` — builds
+  the ORT stack (pinned 1.26.0, cached under `~/.cache/openaudio`) and runs the
+  real-model suites against bundles under `OPENAUDIO_ASR_MODEL_DIR` /
+  `OPENAUDIO_VAD_MODEL_DIR` (default `/data/models`).
 
 On Linux, building `highgui` needs the X11 development headers (`libx11-dev`) for the `imshow` backend; the library still loads `libX11.so.6` with `dlopen` at runtime.
 
