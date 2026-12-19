@@ -13,7 +13,9 @@
 #include <opus/opus.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -28,6 +30,28 @@ constexpr std::size_t kOggHeaderSize = 27;
 constexpr int kOpusNativeRate = 48000;
 constexpr int kMaxPacketSamples = 5760;  // 120 ms at 48 kHz (opus_decode max)
 constexpr std::size_t kOpusHeadSize = 19;
+constexpr int kOpusPreSkip = 312;        // libopus encoder lookahead @ 48 kHz
+constexpr int kEncodeFrameSamples = 960; // 20 ms @ 48 kHz
+
+std::uint32_t ogg_crc32(const std::uint8_t* data, std::size_t n) {
+  // Ogg CRC-32: poly 0x04c11db7, MSB-first, init 0, no final XOR.
+  static const std::uint32_t* table = [] {
+    static std::uint32_t t[256];
+    for (std::uint32_t i = 0; i < 256; ++i) {
+      std::uint32_t r = i << 24;
+      for (int b = 0; b < 8; ++b) {
+        r = (r & 0x80000000u) != 0 ? ((r << 1) ^ 0x04c11db7u) : (r << 1);
+      }
+      t[i] = r;
+    }
+    return t;
+  }();
+  std::uint32_t crc = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    crc = (crc << 8) ^ table[((crc >> 24) & 0xFFu) ^ data[i]];
+  }
+  return crc;
+}
 
 uint16_t read_le16(const std::uint8_t* p) {
   return static_cast<uint16_t>(static_cast<uint16_t>(p[0]) |
@@ -254,6 +278,179 @@ StatusOr<AudioBuffer> read_opus_file(const std::string& filename) {
                                                    : stream.error));
   }
   return finish_opus(stream, "read: ");
+}
+
+// --- encode side ---
+
+void append_le16(std::vector<std::uint8_t>& v, std::uint16_t x) {
+  v.push_back(static_cast<std::uint8_t>(x));
+  v.push_back(static_cast<std::uint8_t>(x >> 8));
+}
+
+void append_le32(std::vector<std::uint8_t>& v, std::uint32_t x) {
+  for (int i = 0; i < 4; ++i) {
+    v.push_back(static_cast<std::uint8_t>((x >> (8 * i)) & 0xFF));
+  }
+}
+
+// One packet per page (legal Ogg; keeps the muxer minimal — a packing loop
+// that fills pages to lacing limits would be a size follow-up). A packet
+// must fit one page's lacing (65025 bytes); opus packets stay far below.
+void append_ogg_page(std::vector<std::uint8_t>& out, std::uint8_t header_type,
+                     std::uint64_t granule, std::uint32_t serial, std::uint32_t seq,
+                     const std::uint8_t* packet, std::size_t size) {
+  const std::size_t page_start = out.size();
+  const std::size_t seg_count = size / 255 + 1;
+  out.insert(out.end(), {'O', 'g', 'g', 'S', 0});
+  out.push_back(header_type);
+  for (int i = 0; i < 8; ++i) {
+    out.push_back(static_cast<std::uint8_t>((granule >> (8 * i)) & 0xFF));
+  }
+  append_le32(out, serial);
+  append_le32(out, seq);
+  append_le32(out, 0);  // CRC placeholder, filled below
+  out.push_back(static_cast<std::uint8_t>(seg_count));
+  for (std::size_t i = 0; i < seg_count; ++i) {
+    const std::size_t rem = size - i * 255;
+    out.push_back(static_cast<std::uint8_t>(rem >= 255 ? 255 : rem));
+  }
+  out.insert(out.end(), packet, packet + size);
+  const std::uint32_t crc = ogg_crc32(out.data() + page_start, out.size() - page_start);
+  std::copy(reinterpret_cast<const std::uint8_t*>(&crc),
+            reinterpret_cast<const std::uint8_t*>(&crc) + 4, out.data() + page_start + 22);
+}
+
+// Linear interpolation to the 48 kHz Opus native rate (channel-interleaved).
+std::vector<float> resample_to_48k(const AudioBuffer& buffer) {
+  const int ch = buffer.num_channels();
+  const std::size_t in_frames = static_cast<std::size_t>(buffer.num_frames());
+  if (buffer.sample_rate() == kOpusNativeRate) {
+    return std::vector<float>(buffer.data(), buffer.data() + buffer.num_samples());
+  }
+  const std::size_t out_frames =
+      static_cast<std::size_t>(std::lround(static_cast<double>(in_frames) * kOpusNativeRate /
+                                           static_cast<double>(buffer.sample_rate())));
+  const double step = static_cast<double>(buffer.sample_rate()) / kOpusNativeRate;
+  std::vector<float> out(out_frames * static_cast<std::size_t>(ch), 0.0f);
+  for (std::size_t j = 0; j < out_frames; ++j) {
+    const double pos = static_cast<double>(j) * step;
+    const std::size_t i0 = static_cast<std::size_t>(pos);
+    const std::size_t i1 = std::min(i0 + 1, in_frames - 1);
+    const float frac = static_cast<float>(pos - static_cast<double>(i0));
+    for (int c = 0; c < ch; ++c) {
+      out[j * ch + c] = buffer.data()[i0 * ch + c] * (1.0f - frac) +
+                        buffer.data()[i1 * ch + c] * frac;
+    }
+  }
+  return out;
+}
+
+Status write_opus_file(const std::string& path, const AudioBuffer& buffer, int bitrate_kbps) {
+  if (buffer.empty()) {
+    return Status::error(StatusCode::InvalidArg, "write: empty buffer");
+  }
+  const int ch = buffer.num_channels();
+  if (ch < 1 || ch > 2) {
+    return Status::error(StatusCode::InvalidArg, "write: opus: only mono/stereo supported");
+  }
+  if (buffer.sample_rate() <= 0) {
+    return Status::error(StatusCode::InvalidArg, "write: opus: bad sample rate");
+  }
+  if (bitrate_kbps < 6 || bitrate_kbps > 512) {
+    return Status::error(StatusCode::InvalidArg, "write: opus: bitrate kbps must be 6..512");
+  }
+
+  int err = OPUS_OK;
+  OpusEncoder* encoder = opus_encoder_create(kOpusNativeRate, ch, OPUS_APPLICATION_AUDIO, &err);
+  if (encoder == nullptr || err != OPUS_OK) {
+    return Status::error(StatusCode::IoError, "write: opus: encoder create failed");
+  }
+  opus_encoder_ctl(encoder, OPUS_SET_BITRATE(bitrate_kbps * 1000));
+
+  const std::vector<float> pcm = resample_to_48k(buffer);
+  const std::size_t out_frames = pcm.size() / static_cast<std::size_t>(ch);
+
+  // Header packets: OpusHead (pre-skip 312) + minimal OpusTags. Built purely
+  // by appending (a pre-sized vector + append mix would push the fields past
+  // the OpusHead field offsets).
+  std::vector<std::uint8_t> opus_head;
+  opus_head.reserve(kOpusHeadSize);
+  opus_head.insert(opus_head.end(), {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd'});
+  opus_head.push_back(1);  // version
+  opus_head.push_back(static_cast<std::uint8_t>(ch));
+  append_le16(opus_head, static_cast<std::uint16_t>(kOpusPreSkip));
+  append_le32(opus_head, static_cast<std::uint32_t>(buffer.sample_rate()));  // informational
+  append_le16(opus_head, 0);  // output gain
+  opus_head.push_back(0);     // channel mapping family 0
+  std::vector<std::uint8_t> opus_tags;
+  opus_tags.insert(opus_tags.end(), {'O', 'p', 'u', 's', 'T', 'a', 'g', 's'});
+  append_le32(opus_tags, 9);  // vendor length
+  opus_tags.insert(opus_tags.end(), {'O', 'p', 'e', 'n', 'A', 'u', 'd', 'i', 'o'});
+  append_le32(opus_tags, 0);  // user comment count
+
+  const std::uint32_t serial = 0x4F414F41u;  // "OAOA"
+  std::vector<std::uint8_t> ogg;
+  append_ogg_page(ogg, 0x02, 0, serial, 0, opus_head.data(), opus_head.size());       // BOS
+  append_ogg_page(ogg, 0x00, 0, serial, 1, opus_tags.data(), opus_tags.size());
+
+  std::vector<float> chunk(static_cast<std::size_t>(kEncodeFrameSamples) * ch, 0.0f);
+  std::vector<std::uint8_t> packet(8192);
+  // The codec delays the signal by the pre-skip, so the resampled tail only
+  // makes it into packets if the input is zero-padded by pre-skip frames
+  // (the same compensation opusenc/ffmpeg do). Granule still ends at
+  // pre-skip + real frames: the decoder trims back to exactly N aligned
+  // samples.
+  const std::size_t padded_frames =
+      out_frames + static_cast<std::size_t>(kOpusPreSkip);
+  std::uint64_t granule = static_cast<std::uint64_t>(kOpusPreSkip);
+  std::uint32_t seq = 2;
+  bool encode_ok = true;
+  for (std::size_t pos = 0; pos < padded_frames;
+       pos += static_cast<std::size_t>(kEncodeFrameSamples)) {
+    const std::size_t take =
+        std::min(static_cast<std::size_t>(kEncodeFrameSamples), padded_frames - pos);
+    std::fill(chunk.begin(), chunk.end(), 0.0f);
+    const std::size_t real = std::min(take, out_frames - std::min(pos, out_frames));
+    if (real > 0) {
+      std::copy(pcm.begin() + static_cast<std::ptrdiff_t>(pos * ch),
+                pcm.begin() + static_cast<std::ptrdiff_t>((pos + real) * ch), chunk.begin());
+    }
+    const int n = opus_encode_float(encoder, chunk.data(), kEncodeFrameSamples, packet.data(),
+                                    static_cast<opus_int32>(packet.size()));
+    if (n < 0) {
+      encode_ok = false;
+      break;
+    }
+    granule += std::min(take, out_frames - std::min(pos, out_frames));
+    const bool last = pos + take >= padded_frames;
+    append_ogg_page(ogg, last ? 0x04 : 0x00, granule, serial, seq++, packet.data(),
+                    static_cast<std::size_t>(n));
+  }
+  opus_encoder_destroy(encoder);
+  if (!encode_ok) {
+    return Status::error(StatusCode::IoError, "write: opus: encode failed");
+  }
+
+  // Atomic replace, same pattern as the WAV writer.
+  const std::string tmp = path + ".tmp";
+  {
+    std::ofstream ofs(tmp, std::ios::binary);
+    if (!ofs) {
+      return Status::error(StatusCode::IoError, "write: cannot open file");
+    }
+    ofs.write(reinterpret_cast<const char*>(ogg.data()),
+              static_cast<std::streamsize>(ogg.size()));
+    ofs.flush();
+    if (!ofs) {
+      std::remove(tmp.c_str());
+      return Status::error(StatusCode::IoError, "write: failed");
+    }
+  }
+  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+    std::remove(tmp.c_str());
+    return Status::error(StatusCode::IoError, "write: cannot replace file");
+  }
+  return Status::OK();
 }
 
 }  // namespace audiocodecs

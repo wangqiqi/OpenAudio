@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -547,6 +548,74 @@ int main() {
       auto bad_buf = oa::audiocodecs::decodeMemory(bad_opus.data(), bad_opus.size(), "");
       CHECK(!bad_buf.ok());
       CHECK(!bad_buf.status().message().empty());
+    }
+
+    // TASK-255: Opus encode roundtrip (lossy; frozen thresholds: exact
+    // 16k->48k x3 frame count, 440 Hz +/-10% via zero crossings, SNR > 20 dB
+    // against an in-test linear reference, RMS within +/-30% of reference).
+    {
+      const std::string src =
+          std::string(OA_TESTDATA_DIR) + "/synthetic/tone_440_16k_mono.wav";
+      auto src_buf = oa::audiocodecs::read(src);
+      CHECK(src_buf.ok());
+      if (src_buf.ok()) {
+        const std::string out = "oa_test_roundtrip.opus";
+        auto st = oa::audiocodecs::write(out, *src_buf);
+        CHECK(st.ok());
+        auto back = oa::audiocodecs::read(out);
+        CHECK(back.ok());
+        if (back.ok()) {
+          CHECK(back->sample_rate() == 48000);
+          CHECK(back->num_channels() == 1);
+          // 16000 -> 48000 is an exact x3: granule (312 + 3n) minus the
+          // 312-sample pre-skip leaves exactly 3n frames.
+          const int expect = src_buf->num_frames() * 3;
+          CHECK(back->num_frames() == expect);
+
+          float peak = 0.f;
+          int crossings = 0;
+          float prev = back->data()[0];
+          double sig = 0.0, noise = 0.0, dec_sq = 0.0;
+          for (int j = 0; j < back->num_frames(); ++j) {
+            const float v = back->data()[j];
+            if ((v >= 0.f) != (prev >= 0.f)) {
+              ++crossings;
+            }
+            if (std::fabs(v) > peak) {
+              peak = std::fabs(v);
+            }
+            prev = v;
+            // Linear 3x reference: sample k/3 of the source, interpolated.
+            const int si = j / 3;
+            const float frac = static_cast<float>(j % 3) / 3.0f;
+            const int i1 = std::min(si + 1, src_buf->num_frames() - 1);
+            const float ref =
+                src_buf->data()[si] * (1.0f - frac) + src_buf->data()[i1] * frac;
+            const double d = static_cast<double>(v) - static_cast<double>(ref);
+            sig += static_cast<double>(ref) * ref;
+            dec_sq += static_cast<double>(v) * v;
+            noise += d * d;
+          }
+          CHECK(peak > 0.05f);
+          CHECK(peak < 1.5f);
+          const double secs = static_cast<double>(back->num_frames()) / 48000.0;
+          const double freq = static_cast<double>(crossings) / 2.0 / secs;
+          CHECK(freq > 396.0 && freq < 484.0);
+          CHECK(noise > 0.0);
+          CHECK(10.0 * std::log10(sig / noise) > 20.0);
+          const double rms_dec = std::sqrt(dec_sq / back->num_frames());
+          const double rms_ref = std::sqrt(sig / back->num_frames());
+          CHECK(rms_dec > 0.7 * rms_ref);
+          CHECK(rms_dec < 1.3 * rms_ref);
+        }
+        std::remove(out.c_str());
+
+        // Out-of-range bitrate: clean Status, message set.
+        auto bad_br = oa::audiocodecs::write("oa_test_bad.opus", *src_buf,
+                                             oa::audiocodecs::EncodeParams{16, 0});
+        CHECK(!bad_br.ok());
+        CHECK(!bad_br.message().empty());
+      }
     }
 #endif  // OA_HAVE_OPUS
   }

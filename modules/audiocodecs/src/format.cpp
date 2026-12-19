@@ -212,10 +212,17 @@ Status write(const std::string& filename, const AudioBuffer& buffer, const Encod
 #endif
     case FileFormat::kMp3:
     case FileFormat::kOggVorbis:
-    case FileFormat::kOpus:
       return Status::error(StatusCode::NotImplemented,
                            std::string("write: ") + format_name(format_from_extension(filename)) +
                                " encoding is not implemented in this build");
+    case FileFormat::kOpus:
+#ifdef OA_HAVE_OPUS
+      return write_opus_file(filename, buffer, params.opus_bitrate_kbps);
+#else
+      return Status::error(StatusCode::NotImplemented,
+                           "write: Opus encoding is not implemented in this build "
+                           "(rebuild with WITH_OPUS)");
+#endif
     case FileFormat::kUnknown:
       break;
   }

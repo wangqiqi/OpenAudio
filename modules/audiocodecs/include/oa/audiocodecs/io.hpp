@@ -11,7 +11,10 @@ namespace audiocodecs {
 
 struct EncodeParams {
   /// For WAV: 16, 24 (PCM) or 32 (float). Default 16-bit PCM.
+  /// For FLAC: 16 or 24 (symmetric lossless scaling). Unused by Opus.
   int bits_per_sample = 16;
+  /// For Opus encode: target bitrate in kbps (6..512, default 96).
+  int opus_bitrate_kbps = 96;
 };
 
 /// Container/codec recognized by the dispatch layer. Dispatch is

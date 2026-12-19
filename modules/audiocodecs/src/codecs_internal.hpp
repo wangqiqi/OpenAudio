@@ -46,5 +46,9 @@ Status write_flac_file(const std::string& path, const AudioBuffer& buffer, int b
 StatusOr<AudioBuffer> decode_opus_bytes(const std::uint8_t* data, std::size_t size);
 StatusOr<AudioBuffer> read_opus_file(const std::string& filename);
 
+// Opus encode (libopus + in-tree Ogg mux); compiled only when WITH_OPUS is
+// ON. Input is linearly resampled to the 48 kHz Opus native rate.
+Status write_opus_file(const std::string& path, const AudioBuffer& buffer, int bitrate_kbps);
+
 }  // namespace audiocodecs
 }  // namespace oa
