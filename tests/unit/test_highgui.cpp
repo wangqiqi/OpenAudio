@@ -440,6 +440,39 @@ int main() {
           empty_img.data()[2] == 24);
   }
 
+  // Unit labels: every renderer paints a corner unit line, in the empty
+  // state too (SPRINT-19 TASK-246, review-2026-12.md P2). Frozen probe:
+  // top-left region, counting pure-white glyph pixels (plus the
+  // pure-black shadow pixels on the flat empty backdrops). On these
+  // inputs the probed corner carries no envelope / colormap-floor only,
+  // so the counts can only come from the label.
+  {
+    auto count_color = [](const oa::Image& im, int max_x, std::uint8_t r,
+                          std::uint8_t g, std::uint8_t b) {
+      int n = 0;
+      for (int y = 0; y < 12 && y < im.height(); ++y) {
+        for (int x = 0; x < max_x && x < im.width(); ++x) {
+          const std::size_t o = (static_cast<std::size_t>(y) * im.width() + x) * 3;
+          if (im.data()[o] == r && im.data()[o + 1] == g && im.data()[o + 2] == b) {
+            ++n;
+          }
+        }
+      }
+      return n;
+    };
+    // Waveform: time label "0s 0s" (the 0.25 s fixture rounds down) on
+    // both states.
+    auto wave_empty = oa::highgui::renderWaveform(oa::AudioBuffer{}, oa::Size{320, 100});
+    CHECK(count_color(wave_empty, 36, 255, 255, 255) >= 15);
+    CHECK(count_color(wave, 36, 255, 255, 255) >= 15);
+    // Spectrogram + Mel: dB-span label on both states.
+    auto spec_empty = oa::highgui::renderSpectrogram(oa::Spectrogram{}, oa::Size{200, 80});
+    CHECK(count_color(spec_empty, 60, 255, 255, 255) >= 40);
+    CHECK(count_color(spec_empty, 60, 0, 0, 0) >= 30);
+    CHECK(count_color(spec_img, 60, 255, 255, 255) >= 40);
+    CHECK(count_color(img, 60, 255, 255, 255) >= 40);
+  }
+
   const char* path = "oa_test_mel.ppm";
   auto st = oa::highgui::imwrite(path, img);
   CHECK(st.ok());

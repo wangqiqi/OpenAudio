@@ -15,6 +15,13 @@ All notable changes to OpenAudio are documented in this file.
 
 ### Changed
 
+- **highgui**: every renderer now paints a corner unit line — `0s … Ns`
+  time endpoints on `renderWaveform`, the `-80dB 0dB` dB span on
+  `renderSpectrogram`/`renderMel` — in the empty state too, drawn as a
+  white core over a +1px black shadow via a private 5x7 glyph subset
+  (glyphs mirror `oa::gui`'s hand-authored table; highgui still cannot
+  include oa/gui headers — module layering). Headless-pixel-tested in
+  `oa_test_highgui` (frozen corner regions, empty and non-empty states).
 - **highgui**: `renderWaveform`'s envelope color changed from
   RGB(80,200,255) to RGB(60,110,210), matching `oa::gui` WaveformView's
   default (`colors::blue`) — one waveform palette across the two renderers

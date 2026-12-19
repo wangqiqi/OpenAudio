@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -58,13 +59,93 @@ const std::uint8_t* turbo_lut() {
   return lut.data();
 }
 
+// Minimal 5x7 glyph subset for corner unit labels — the only text highgui
+// draws ("0s 5s", "-80dB 0dB"). Glyph data mirrors oa::gui's font for the
+// shared characters (one hand-authored table per the repo's no-third-party
+// rule); kept private here because including oa/gui headers would invert
+// the module layering (review-2026-12.md P2). One row byte per line,
+// bit 0 = leftmost column — same encoding as gui's font.cpp.
+struct LabelGlyph {
+  char c;
+  std::uint8_t rows[7];
+};
+constexpr LabelGlyph kLabelGlyphs[] = {
+    {' ', {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
+    {'-', {0x00, 0x00, 0x00, 0x0E, 0x00, 0x00, 0x00}},
+    {'0', {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}},
+    {'1', {0x04, 0x06, 0x04, 0x04, 0x04, 0x04, 0x0E}},
+    {'2', {0x0E, 0x11, 0x10, 0x08, 0x04, 0x02, 0x1F}},
+    {'3', {0x1F, 0x08, 0x04, 0x08, 0x10, 0x11, 0x0E}},
+    {'4', {0x08, 0x0C, 0x0A, 0x12, 0x1F, 0x08, 0x08}},
+    {'5', {0x1F, 0x10, 0x0F, 0x10, 0x10, 0x11, 0x0E}},
+    {'6', {0x0E, 0x11, 0x10, 0x0F, 0x11, 0x11, 0x0E}},
+    {'7', {0x1F, 0x10, 0x08, 0x04, 0x02, 0x02, 0x02}},
+    {'8', {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}},
+    {'9', {0x0E, 0x11, 0x11, 0x1E, 0x10, 0x11, 0x0E}},
+    {'B', {0x0F, 0x11, 0x11, 0x0F, 0x11, 0x11, 0x0F}},
+    {'d', {0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x1E}},
+    {'s', {0x00, 0x00, 0x0E, 0x10, 0x0E, 0x10, 0x0E}},
+};
+
+/// dB dynamic range below the peak for the amplitude-spectrogram colormap
+/// (hoisted from render_matrix so the corner label can quote it).
+static constexpr float kDbEps = 1e-10f;  // -200 dB floor for log10()
+static constexpr float kDbRange = 80.f;  // dynamic range below the peak
+
+/// Draw one line of label text: white core with a +1,+1 black shadow, so
+/// it stays legible on the dark waveform backdrop and on bright colormap
+/// areas alike. Clipped to the image; unknown characters advance without
+/// painting (same contract as gui's font::draw).
+void draw_unit_label(Image& img, std::string_view text, int x0, int y0) {
+  auto put = [&img](int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+    if (x < 0 || y < 0 || x >= img.width() || y >= img.height()) return;
+    std::uint8_t* p = img.data() + (static_cast<std::size_t>(y) * img.width() + x) * 3;
+    p[0] = r;
+    p[1] = g;
+    p[2] = b;
+  };
+  // Shadow pass first: a later glyph's shadow must not overwrite an
+  // earlier glyph's core pixels.
+  for (int pass = 0; pass < 2; ++pass) {
+    int x = x0;
+    for (const char ch : text) {
+      const LabelGlyph* g = nullptr;
+      for (const auto& cand : kLabelGlyphs) {
+        if (cand.c == ch) {
+          g = &cand;
+          break;
+        }
+      }
+      if (g != nullptr) {
+        for (int r = 0; r < 7; ++r) {
+          for (int bit = 0; bit < 5; ++bit) {
+            if (g->rows[r] & (1u << bit)) {
+              if (pass == 0) {
+                put(x + bit + 1, y0 + r + 1, 0, 0, 0);
+              } else {
+                put(x + bit, y0 + r, 255, 255, 255);
+              }
+            }
+          }
+        }
+      }
+      x += 6;
+    }
+  }
+}
+
 Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
+  // Unit label, drawn in the empty state too (review-2026-12.md P2):
+  // the colormap's dB span (bottom kDbRange dB below the peak up to peak).
+  char db_label[16];
+  std::snprintf(db_label, sizeof(db_label), "-%ddB 0dB", static_cast<int>(kDbRange));
   if (size.width <= 0 || size.height <= 0 || spec.n_frames <= 0 || spec.n_bins <= 0) {
     // Same empty state as renderWaveform — black-vs-dark-gray divergence
     // made the two renderers look like different applications
     // (review-2026-12.md P2, low-cost pass).
     Image empty(std::max(1, size.width), std::max(1, size.height), 3);
     empty.fill(20, 20, 24);
+    draw_unit_label(empty, db_label, 4, 4);
     return empty;
   }
   Image img(size.width, size.height, 3);
@@ -78,8 +159,6 @@ Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
   // Amplitude spectrograms need a dB scale: linear min-max mapping spends
   // nearly the whole colormap on the low-energy floor and hides harmonics.
   // Mel input usually arrives log-compressed already, so it stays linear.
-  static constexpr float kDbEps = 1e-10f;  // -200 dB floor for log10()
-  static constexpr float kDbRange = 80.f;  // dynamic range below the peak
   if (db_scale) {
     vmin = 20.f * std::log10(std::max(vmax, kDbEps)) - kDbRange;
     vmax = vmin + kDbRange;
@@ -106,6 +185,7 @@ Image render_matrix(const Spectrogram& spec, Size size, bool db_scale) {
       img.data()[idx + 2] = lut[level * 3 + 2];
     }
   }
+  draw_unit_label(img, db_label, 4, 4);
   return img;
 }
 
@@ -131,6 +211,14 @@ Image renderWaveform(const AudioBuffer& buffer, Size size) {
   }
   Image img(size.width, size.height, 3);
   img.fill(20, 20, 24);
+  // Unit label, drawn in the empty state too (review-2026-12.md P2):
+  // the time-axis endpoints of the view.
+  char time_label[32];
+  const int rate = buffer.sample_rate();
+  const int dur_sec =
+      rate > 0 ? static_cast<int>((buffer.num_frames() + rate / 2) / rate) : 0;
+  std::snprintf(time_label, sizeof(time_label), "0s %ds", dur_sec);
+  draw_unit_label(img, time_label, 4, 4);
   if (buffer.empty()) {
     return img;
   }
