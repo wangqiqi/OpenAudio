@@ -27,5 +27,11 @@ StatusOr<AudioBuffer> decode_mp3_bytes(const std::uint8_t* data, std::size_t siz
 // Streaming MP3 file reader (dr_mp3 reads from disk; output is float32).
 StatusOr<AudioBuffer> read_mp3_file(const std::string& filename);
 
+// Full-buffer Ogg Vorbis decode (via vendored stb_vorbis).
+StatusOr<AudioBuffer> decode_ogg_bytes(const std::uint8_t* data, std::size_t size);
+
+// Ogg Vorbis file reader (stb_vorbis reads from disk; output is float32).
+StatusOr<AudioBuffer> read_ogg_file(const std::string& filename);
+
 }  // namespace audiocodecs
 }  // namespace oa

@@ -1,0 +1,95 @@
+// Ogg Vorbis decode via the vendored stb_vorbis single-file library
+// (public domain, 3rdparty/stb/stb_vorbis.c). Implementation unit only:
+// stb_vorbis is compiled here and never leaks into public headers
+// (AGENTS.md hard rule 3).
+
+#define STB_VORBIS_IMPLEMENTATION
+#include "stb/stb_vorbis.c"
+
+#include "codecs_internal.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace oa {
+namespace audiocodecs {
+namespace {
+
+// Shared decode loop: pull float frames from an opened stb_vorbis handle.
+// `ctx` prefixes error messages ("decodeMemory: " / "read: "). Vorbis has
+// no cheap frame pre-count, so frames accumulate in a scratch vector before
+// the single AudioBuffer copy.
+StatusOr<AudioBuffer> drain_stb_vorbis(stb_vorbis* handle, const char* ctx) {
+  const stb_vorbis_info info = stb_vorbis_get_info(handle);
+  const int sample_rate = static_cast<int>(info.sample_rate);
+  const int channels = static_cast<int>(info.channels);
+  if (sample_rate <= 0 || channels <= 0) {
+    stb_vorbis_close(handle);
+    return Status::error(StatusCode::IoError, std::string(ctx) + "ogg: bad stream format");
+  }
+
+  std::vector<float> pcm;
+  int frame_channels = 0;
+  float** outputs = nullptr;
+  long frames = 0;
+  while (true) {
+    const int n = stb_vorbis_get_frame_float(handle, &frame_channels, &outputs);
+    if (n == 0) {
+      break;
+    }
+    if (frame_channels != channels) {
+      stb_vorbis_close(handle);
+      return Status::error(StatusCode::IoError,
+                           std::string(ctx) + "ogg: channel count changed mid-stream");
+    }
+    pcm.insert(pcm.end(), outputs[0],
+               outputs[0] + static_cast<std::size_t>(n) * static_cast<std::size_t>(channels));
+    frames += n;
+  }
+  stb_vorbis_close(handle);
+
+  if (frames == 0) {
+    return Status::error(StatusCode::IoError, std::string(ctx) + "ogg: no audio frames");
+  }
+  if (frames > static_cast<long>(std::numeric_limits<int>::max())) {
+    // Same int-frame ceiling as the WAV/MP3 paths (review-2026-12 FB-6).
+    return Status::error(StatusCode::IoError, std::string(ctx) + "ogg: stream too large");
+  }
+  AudioFormat af;
+  af.sample_rate = sample_rate;
+  af.num_channels = channels;
+  AudioBuffer buf(static_cast<int>(frames), af);
+  std::copy(pcm.begin(), pcm.end(), buf.data());
+  return buf;
+}
+
+}  // namespace
+
+StatusOr<AudioBuffer> decode_ogg_bytes(const std::uint8_t* data, std::size_t size) {
+  if (size > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+    return Status::error(StatusCode::InvalidArg, "decodeMemory: ogg: input too large");
+  }
+  int err = 0;
+  stb_vorbis* handle = stb_vorbis_open_memory(data, static_cast<int>(size), &err, nullptr);
+  if (handle == nullptr) {
+    return Status::error(StatusCode::IoError,
+                         "decodeMemory: ogg: invalid vorbis stream (stb_vorbis error " +
+                             std::to_string(err) + ")");
+  }
+  return drain_stb_vorbis(handle, "decodeMemory: ");
+}
+
+StatusOr<AudioBuffer> read_ogg_file(const std::string& filename) {
+  int err = 0;
+  stb_vorbis* handle = stb_vorbis_open_filename(filename.c_str(), &err, nullptr);
+  if (handle == nullptr) {
+    return Status::error(StatusCode::IoError, "read: cannot open or invalid ogg: " + filename);
+  }
+  return drain_stb_vorbis(handle, "read: ");
+}
+
+}  // namespace audiocodecs
+}  // namespace oa

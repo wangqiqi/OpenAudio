@@ -35,7 +35,7 @@ FileFormat format_from_extension(const std::string& path);
 FileFormat sniff_format(const std::uint8_t* data, std::size_t size);
 
 /// Read audio file into float32 interleaved AudioBuffer.
-/// Supported: WAV. MP3/OGG decoding and FLAC/Opus (optional `WITH_FLAC` /
+/// Supported: WAV, MP3, OGG Vorbis. FLAC/Opus (optional `WITH_FLAC` /
 /// `WITH_OPUS`) land in later tasks; those return StatusCode::NotImplemented.
 /// Unrecognized input returns StatusCode::InvalidArg, parse failures IoError.
 StatusOr<AudioBuffer> read(const std::string& filename);

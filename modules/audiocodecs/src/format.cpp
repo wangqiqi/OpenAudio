@@ -55,6 +55,7 @@ StatusOr<AudioBuffer> dispatch_read(FileFormat fmt, const std::string& filename)
     case FileFormat::kMp3:
       return read_mp3_file(filename);
     case FileFormat::kOggVorbis:
+      return read_ogg_file(filename);
     case FileFormat::kFlac:
     case FileFormat::kOpus:
       return Status::error(StatusCode::NotImplemented,
@@ -74,6 +75,7 @@ StatusOr<AudioBuffer> dispatch_decode_memory(FileFormat fmt, const std::uint8_t*
     case FileFormat::kMp3:
       return decode_mp3_bytes(data, size);
     case FileFormat::kOggVorbis:
+      return decode_ogg_bytes(data, size);
     case FileFormat::kFlac:
     case FileFormat::kOpus:
       return Status::error(StatusCode::NotImplemented,

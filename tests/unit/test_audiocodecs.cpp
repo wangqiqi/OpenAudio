@@ -378,10 +378,53 @@ int main() {
       CHECK(!bad_buf.status().message().empty());
     }
 
+    // sample.ogg is another near-silent demux smoke fixture (max -91 dB) —
+    // container facts only; content assertions on the generated tone below.
     const std::string ogg = std::string(OA_TESTDATA_DIR) + "/formats/sample.ogg";
     auto ogg_buf = oa::audiocodecs::read(ogg);
-    CHECK(!ogg_buf.ok());  // decoding lands with TASK-251 (stb_vorbis)
-    CHECK(ogg_buf.status().code() == oa::StatusCode::NotImplemented);
+    CHECK(ogg_buf.ok());  // TASK-251: stb_vorbis decode live
+    if (ogg_buf.ok()) {
+      CHECK(ogg_buf->sample_rate() == 44100);
+      CHECK(ogg_buf->num_channels() == 1);
+      CHECK(ogg_buf->num_frames() == 44100);
+    }
+
+    // Generated audible tone (PD, ffmpeg libvorbis -q:a 4), frozen values
+    // from the 2026-12-19 stb_vorbis probe.
+    {
+      const std::string tone =
+          std::string(OA_TESTDATA_DIR) + "/formats/tone_440_44100_mono.ogg";
+      auto tone_buf = oa::audiocodecs::read(tone);
+      CHECK(tone_buf.ok());
+      if (tone_buf.ok()) {
+        CHECK(tone_buf->sample_rate() == 44100);
+        CHECK(tone_buf->num_channels() == 1);
+        CHECK(tone_buf->num_frames() == 44100);
+        float peak = 0.f;
+        bool all_zero = true;
+        for (int i = 0; i < tone_buf->num_frames(); ++i) {
+          const float v = tone_buf->data()[i];
+          if (std::fabs(v) > peak) {
+            peak = std::fabs(v);
+          }
+          if (v != 0.f) {
+            all_zero = false;
+          }
+        }
+        CHECK(!all_zero);
+        CHECK(peak > 0.05f);
+        CHECK(peak < 1.5f);
+      }
+    }
+
+    // Malformed Ogg (magic + garbage body): clean Status, message set.
+    {
+      std::vector<std::uint8_t> bad_ogg = {'O', 'g', 'g', 'S', 0};
+      bad_ogg.insert(bad_ogg.end(), 200, 0x21);
+      auto bad_buf = oa::audiocodecs::decodeMemory(bad_ogg.data(), bad_ogg.size(), "");
+      CHECK(!bad_buf.ok());
+      CHECK(!bad_buf.status().message().empty());
+    }
   }
 
   if (g_failures) {
