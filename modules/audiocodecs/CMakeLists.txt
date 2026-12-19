@@ -29,3 +29,24 @@ if(WITH_FLAC)
   target_compile_definitions(oa_audiocodecs PUBLIC OA_HAVE_FLAC=1)
   message(STATUS "audiocodecs: FLAC support ON (${OA_FLAC_LIB})")
 endif()
+
+# Optional Opus support: libopus (BSD-3) links privately; the Ogg container
+# layer is in-tree (see src/opus_io.cpp). Default build stays clean.
+if(WITH_OPUS)
+  find_path(OA_OPUS_INCLUDE_DIR opus/opus.h
+    HINTS "${OPUS_ROOT}/include" "${OPUS_ROOT}")
+  find_library(OA_OPUS_LIB
+    NAMES opus
+    HINTS "${OPUS_ROOT}/lib" "${OPUS_ROOT}/lib64" "${OPUS_ROOT}")
+  if(NOT OA_OPUS_INCLUDE_DIR OR NOT OA_OPUS_LIB)
+    message(FATAL_ERROR
+      "WITH_OPUS is ON but libopus was not found.\n"
+      "  - point -DOPUS_ROOT=<prefix with include/opus/opus.h and lib/libopus>\n"
+      "  - or install the dev package: sudo apt install libopus-dev")
+  endif()
+  target_sources(oa_audiocodecs PRIVATE src/opus_io.cpp)
+  target_include_directories(oa_audiocodecs PRIVATE "${OA_OPUS_INCLUDE_DIR}")
+  target_link_libraries(oa_audiocodecs PRIVATE "${OA_OPUS_LIB}")
+  target_compile_definitions(oa_audiocodecs PUBLIC OA_HAVE_OPUS=1)
+  message(STATUS "audiocodecs: Opus support ON (${OA_OPUS_LIB})")
+endif()

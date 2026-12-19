@@ -461,6 +461,57 @@ int main() {
       CHECK(!bad_buf.status().message().empty());
     }
 #endif  // OA_HAVE_FLAC
+
+#ifdef OA_HAVE_OPUS
+    // Opus always decodes at 48 kHz (lossy). The 440 Hz tone must survive:
+    // zero-crossing frequency within ±10%, amplitude in a frozen range.
+    {
+      const std::string opus_path =
+          std::string(OA_TESTDATA_DIR) + "/formats/tone_440_44100_mono.opus";
+      auto opus_buf = oa::audiocodecs::read(opus_path);
+      CHECK(opus_buf.ok());
+      if (opus_buf.ok()) {
+        CHECK(opus_buf->sample_rate() == 48000);
+        CHECK(opus_buf->num_channels() == 1);
+        // Exact via granule trim: last-page granule 48312 - pre-skip 312
+        // (pinned fixture + encoder settings, 2026-12-19 probe).
+        CHECK(opus_buf->num_frames() == 48000);
+        float peak = 0.f;
+        bool all_zero = true;
+        int crossings = 0;
+        float prev = opus_buf->data()[0];
+        for (int i = 1; i < opus_buf->num_frames(); ++i) {
+          const float v = opus_buf->data()[i];
+          if ((v >= 0.f) != (prev >= 0.f)) {
+            ++crossings;
+          }
+          if (std::fabs(v) > peak) {
+            peak = std::fabs(v);
+          }
+          if (v != 0.f) {
+            all_zero = false;
+          }
+          prev = v;
+        }
+        CHECK(!all_zero);
+        CHECK(peak > 0.05f);
+        CHECK(peak < 1.5f);
+        const double secs = static_cast<double>(opus_buf->num_frames()) / 48000.0;
+        const double freq = static_cast<double>(crossings) / 2.0 / secs;
+        CHECK(freq > 396.0 && freq < 484.0);  // 440 Hz ±10%
+      }
+
+      // Malformed Opus (OggS header + OpusHead magic + garbage body):
+      // clean Status, message set.
+      std::vector<std::uint8_t> bad_opus = {'O', 'g', 'g', 'S', 0};
+      bad_opus.insert(bad_opus.end(), 200, 0x77);
+      const std::uint8_t head[8] = {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd'};
+      bad_opus.insert(bad_opus.end(), head, head + 8);
+      auto bad_buf = oa::audiocodecs::decodeMemory(bad_opus.data(), bad_opus.size(), "");
+      CHECK(!bad_buf.ok());
+      CHECK(!bad_buf.status().message().empty());
+    }
+#endif  // OA_HAVE_OPUS
   }
 
   if (g_failures) {

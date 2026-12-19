@@ -38,5 +38,10 @@ StatusOr<AudioBuffer> read_ogg_file(const std::string& filename);
 StatusOr<AudioBuffer> decode_flac_bytes(const std::uint8_t* data, std::size_t size);
 StatusOr<AudioBuffer> read_flac_file(const std::string& filename);
 
+// Opus decode (libopus + in-tree minimal Ogg demux); compiled only when
+// WITH_OPUS is ON. Without it the dispatch layer reports NotImplemented.
+StatusOr<AudioBuffer> decode_opus_bytes(const std::uint8_t* data, std::size_t size);
+StatusOr<AudioBuffer> read_opus_file(const std::string& filename);
+
 }  // namespace audiocodecs
 }  // namespace oa

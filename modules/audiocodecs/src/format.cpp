@@ -65,9 +65,13 @@ StatusOr<AudioBuffer> dispatch_read(FileFormat fmt, const std::string& filename)
                                " decoding is not implemented in this build (rebuild with WITH_FLAC)");
 #endif
     case FileFormat::kOpus:
+#ifdef OA_HAVE_OPUS
+      return read_opus_file(filename);
+#else
       return Status::error(StatusCode::NotImplemented,
                            std::string("read: ") + format_name(fmt) +
-                               " decoding is not implemented in this build");
+                               " decoding is not implemented in this build (rebuild with WITH_OPUS)");
+#endif
     case FileFormat::kUnknown:
       break;
   }
@@ -92,9 +96,13 @@ StatusOr<AudioBuffer> dispatch_decode_memory(FileFormat fmt, const std::uint8_t*
                                " decoding is not implemented in this build (rebuild with WITH_FLAC)");
 #endif
     case FileFormat::kOpus:
+#ifdef OA_HAVE_OPUS
+      return decode_opus_bytes(data, size);
+#else
       return Status::error(StatusCode::NotImplemented,
                            std::string("decodeMemory: ") + format_name(fmt) +
-                               " decoding is not implemented in this build");
+                               " decoding is not implemented in this build (rebuild with WITH_OPUS)");
+#endif
     case FileFormat::kUnknown:
       break;
   }

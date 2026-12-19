@@ -57,6 +57,8 @@ set(ONNXRUNTIME_ROOT "" CACHE PATH "Extracted onnxruntime release (include/ + li
 # private .cpp files and never surface in public headers.
 option(WITH_FLAC "Link libFLAC (BSD-3) into audiocodecs for FLAC decode/encode (needs FLAC_ROOT or system libflac-dev)" OFF)
 set(FLAC_ROOT "" CACHE PATH "libFLAC prefix (include/ + lib/); empty = probe system paths")
+option(WITH_OPUS "Link libopus (BSD-3) into audiocodecs for Opus decode/encode (needs OPUS_ROOT or system libopus-dev)" OFF)
+set(OPUS_ROOT "" CACHE PATH "libopus prefix (include/ + lib/); empty = probe system paths")
 
 # WITH_OPENCV implies listing opencv_bridge if the user did not already.
 if(WITH_OPENCV)
