@@ -2,6 +2,7 @@ oa_add_module(dnn
   DEPENDS core
   SOURCES
     src/dnn.cpp
+    src/bundle.cpp
 )
 
 if(WITH_ONNXRUNTIME)

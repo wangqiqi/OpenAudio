@@ -1,7 +1,10 @@
+#include <oa/dnn/bundle.hpp>
 #include <oa/dnn/dnn.hpp>
 
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -21,6 +24,15 @@ static std::string g_log_msg;
 static void capture_sink(void*, oa::LogLevel, const char* msg) {
   ++g_log_calls;
   g_log_msg = msg;
+}
+
+// Bundle fixture helper: write a MANIFEST into a fresh temp bundle dir.
+static std::string make_bundle(const std::string& name, const std::string& manifest) {
+  const std::string dir = "oa_test_bundles/" + name;
+  std::filesystem::create_directories(dir);
+  std::ofstream ofs(dir + "/MANIFEST");
+  ofs << manifest;
+  return dir;
 }
 
 int main() {
@@ -76,6 +88,90 @@ int main() {
 #else
   std::cout << "test_dnn: onnxruntime backend not built (WITH_ONNXRUNTIME=OFF)\n";
 #endif
+
+  // --- bundle MANIFEST + license admission (TASK-270, D2 policy) ---
+  {
+    const auto good = make_bundle("good",
+                                  "# OpenAudio bundle\nschema_version = 1\n"
+                                  "name = whisper-tiny\nlicense = MIT\n"
+                                  "source_url = https://example.com/x\n"
+                                  "quantization = q5_0\n");
+    auto good_m = oa::dnn::loadBundleManifest(good);
+    CHECK(good_m.ok());
+    if (good_m.ok()) {
+      CHECK(good_m->name == "whisper-tiny");
+      CHECK(good_m->license == "MIT");
+      CHECK(good_m->get("quantization") == "q5_0");  // extra key preserved
+      CHECK(oa::dnn::validateBundle(*good_m).ok());
+    }
+
+    // Missing required key -> load error.
+    const auto missing = make_bundle("missing", "schema_version = 1\nname = x\n");
+    CHECK(!oa::dnn::loadBundleManifest(missing).ok());
+
+    // Default-reject: GPL / NC / custom community licenses never admitted.
+    const auto gpl = make_bundle("gpl",
+                                 "schema_version = 1\nname = y\nlicense = GPL-3.0-only\n");
+    auto gpl_m = oa::dnn::loadBundleManifest(gpl);
+    CHECK(gpl_m.ok());
+    if (gpl_m.ok()) {
+      CHECK(!oa::dnn::validateBundle(*gpl_m).ok());
+      CHECK(!oa::dnn::validateBundle(
+          *gpl_m, oa::dnn::BundleLicensePolicy(std::vector<std::string>{"Apache-2.0"})).ok());
+    }
+    const auto custom = make_bundle("custom",
+                                    "schema_version = 1\nname = z\n"
+                                    "license = Fish Audio Community License v1.0\n");
+    auto custom_m = oa::dnn::loadBundleManifest(custom);
+    CHECK(custom_m.ok());
+    if (custom_m.ok()) {
+      CHECK(!oa::dnn::validateBundle(*custom_m).ok());
+    }
+
+    // Case-insensitive allowlist match; custom policy can narrow it.
+    const auto apache_upper = make_bundle("apache_upper",
+                                          "schema_version = 1\nname = w\n"
+                                          "license = APACHE-2.0\n");
+    auto ap = oa::dnn::loadBundleManifest(apache_upper);
+    CHECK(ap.ok());
+    if (ap.ok()) {
+      CHECK(oa::dnn::validateBundle(*ap).ok());
+      CHECK(!oa::dnn::validateBundle(*ap, oa::dnn::BundleLicensePolicy(std::vector<std::string>{"MIT"})).ok());
+    }
+
+    // CC-BY-4.0: admitted but source_url + attribution are mandatory.
+    const auto cc_bad = make_bundle("ccby_bad",
+                                    "schema_version = 1\nname = a\nlicense = CC-BY-4.0\n");
+    auto cc_bad_m = oa::dnn::loadBundleManifest(cc_bad);
+    CHECK(cc_bad_m.ok());
+    if (cc_bad_m.ok()) {
+      CHECK(!oa::dnn::validateBundle(*cc_bad_m).ok());
+    }
+    const auto cc_ok = make_bundle("ccby_good",
+                                   "schema_version = 1\nname = b\nlicense = CC-BY-4.0\n"
+                                   "source_url = https://example.org/weights\n"
+                                   "attribution = Someone\n");
+    auto cc_ok_m = oa::dnn::loadBundleManifest(cc_ok);
+    CHECK(cc_ok_m.ok());
+    if (cc_ok_m.ok()) {
+      CHECK(oa::dnn::validateBundle(*cc_ok_m).ok());
+    }
+
+    // Unknown schema version -> validate error; missing MANIFEST -> load error;
+    // malformed line (no '=') -> load error.
+    const auto bad_schema = make_bundle("bad_schema",
+                                        "schema_version = 9\nname = c\nlicense = MIT\n");
+    auto bs = oa::dnn::loadBundleManifest(bad_schema);
+    CHECK(bs.ok());
+    if (bs.ok()) {
+      CHECK(!oa::dnn::validateBundle(*bs).ok());
+    }
+    CHECK(!oa::dnn::loadBundleManifest("oa_test_bundles/nope").ok());
+    const auto malformed = make_bundle("malformed", "just some text\n");
+    CHECK(!oa::dnn::loadBundleManifest(malformed).ok());
+
+    std::filesystem::remove_all("oa_test_bundles");
+  }
 
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
