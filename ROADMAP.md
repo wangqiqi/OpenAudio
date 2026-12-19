@@ -114,9 +114,11 @@ refreshed 2026-12-13).
   the semantics (errors, units, sample-rate/channel propagation, framing,
   determinism, naming, header hygiene) with a per-header index of the
   public surface; a missing-comment sweep left one gap, now closed.
-- ~~Cross-platform CI~~ **Done — live**: eight jobs per push — Linux
-  (default build + Python smoke, `WITH_OPENCV`, ASan+UBSan, TSan,
-  WITH_ONNXRUNTIME, benchmark), macOS (CoreAudio backend compiles;
+- ~~Cross-platform CI~~ **Done — live**: nine jobs per push — Linux
+  (default build + Python smoke, `WITH_OPENCV`, ASan+UBSan, TSan, MSan
+  (with an MSan-instrumented libc++ built in-job — the runner's
+  prebuilt libstdc++ is uninstrumented), WITH_ONNXRUNTIME, benchmark),
+  macOS (CoreAudio backend compiles;
   device test soft-skips headless)
   and Windows (MSVC). The toolchain friction flagged at drafting was
   tuned through the v1.0.0 → v1.1.0 releases.

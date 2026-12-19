@@ -149,6 +149,65 @@ jobs:
       - name: Test
         run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 300
 
+  memory-sanitize:
+    name: build-test (MSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          # clang for -fsanitize=memory; libx11-dev is headers only for
+          # the gui/highgui X11 backends (runtime dlopen, see above).
+          # audioio joins the sanitizer build list, same as the TSan job:
+          # its device test soft-skips when headless (dlopen'd ALSA absent
+          # on the runner).
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build clang libx11-dev
+
+      # MSan requires every linked library — the C++ standard library
+      # included — to be instrumented. The runner's prebuilt libstdc++ is
+      # not, so a plain MSan build reports false positives wholesale.
+      # Build a minimal libc++/libc++abi with MSan (LLVM_USE_SANITIZER
+      # drives -fsanitize=memory on the runtimes build) and point the
+      # project build at it via -nostdinc++ -isystem + -L/-rpath below.
+      - name: Build MSan-instrumented libc++
+        run: |
+          git clone --depth 1 --branch llvmorg-19.1.7 \
+            https://github.com/llvm/llvm-project msan-llvm
+          cmake -S msan-llvm/runtimes -B msan-llvm/build -G Ninja \
+            -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
+            -DLLVM_USE_SANITIZER=MemoryWithOrigins \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/msan-libcxx"
+          cmake --build msan-llvm/build -j
+          cmake --install msan-llvm/build
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -nostdinc++ -isystem $PWD/msan-libcxx/include/c++/v1" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -L$PWD/msan-libcxx/lib -lc++ -lc++abi -Wl,-rpath,$PWD/msan-libcxx/lib" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=memory -L$PWD/msan-libcxx/lib -lc++ -lc++abi" \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,highgui,annotation,gui,audioio \
+            -DOPENAUDIO_CAPI_SHARED=OFF \
+            -DBUILD_OA_TESTS=ON \
+            -DBUILD_OA_SAMPLES=OFF
+
+      - name: Build
+        run: cmake --build build -j
+
+      # setarch -R: MSan's fixed shadow mapping can clash with ASLR the
+      # same way TSan's does (ADDR_NO_RANDOMIZE sidesteps it
+      # unprivileged).
+      - name: Test
+        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 300
+
   onnxruntime:
     name: build-test (WITH_ONNXRUNTIME)
     runs-on: ubuntu-latest

@@ -6,6 +6,13 @@ All notable changes to OpenAudio are documented in this file.
 
 ### Added
 
+- **ci**: a MemorySanitizer job joins the workflow — clang, Debug, with
+  `-fsanitize=memory -fsanitize-memory-track-origins`, building an
+  MSan-instrumented libc++/libc++abi in-job (the runner's prebuilt
+  libstdc++ is uninstrumented; a plain MSan build false-positives
+  wholesale). Same module list and test invocation as the TSan job;
+  structural check via `scripts/check_msan_job.py`, ROADMAP job count
+  now nine.
 - **gui/samples**: `oa::gui::draw_help_overlay` — a deterministic bottom
   key-help strip (dark backdrop, "key action" pairs drawn with the built-in
   5x7 font), plus a `?` key toggle in the `player` and `annotator`
