@@ -327,7 +327,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
 
 ## Maintenance rules
 
-- Releases follow `research/` + `docs/` conventions: bump version config,
+- Releases follow the `docs/` conventions: bump version config,
   annotated tag, CHANGELOG fold-in.
 - Performance-affecting PRs include before/after numbers from the benchmark
   harness against the same clip.

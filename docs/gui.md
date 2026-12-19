@@ -152,8 +152,8 @@ Samples opt in with a `--window` flag (mutually exclusive with `--demo`):
 live waveform cursor. Both fail gracefully (clear error + non-zero exit) when
 no display is available. Design rationale, rejected options (code sharing
 with highgui, a background timer thread) and the machine-specific X quirks
-that shaped verification are recorded in
-[`research/decisions/gui-x11-backend.md`](../research/decisions/gui-x11-backend.md).
+that shaped verification are recorded in the maintainer-local
+`research/decisions/gui-x11-backend.md` (not part of this repository).
 
 ## Annotation editor — undo/redo (SPRINT-12)
 

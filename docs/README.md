@@ -12,18 +12,10 @@
 | [gui.md](gui.md) | `oa::gui`: message-driven widgets, `App` runtime, annotation format, GuiLite credit |
 | [annotation.md](annotation.md) | `oa::annotation`: speech annotation model, JSON/TextGrid/RTTM/CTM, editor, `annotator` sample |
 
-Design notes live under [`../research/`](../research/) — the decision
-records behind shipped features:
-
-| Decision record | Feature |
-|-----------------|---------|
-| [in-tree-dsp.md](../research/decisions/in-tree-dsp.md) | owning the DSP stack in-tree (no vendored FFT/dsp) |
-| [multichannel-stft.md](../research/decisions/multichannel-stft.md) | per-channel `stft_channels` / `istft_channels` |
-| [time-stretch.md](../research/decisions/time-stretch.md) | WSOLA `time_stretch` / `pitch_shift` (the phase vocoder lost) |
-| [png-filter-selection.md](../research/decisions/png-filter-selection.md) | PNG filters chosen per image, not per row |
-| [imshow-backend.md](../research/decisions/imshow-backend.md) | X11 via `dlopen` for `imshow` / `waitKey` |
-| [annotation-formats.md](../research/decisions/annotation-formats.md) | annotation model + interchange formats; ideas absorbed, zero code imported |
-| [dnn-real-models.md](../research/decisions/dnn-real-models.md) | real-model selection for `dnn` (whisper-tiny ONNX packaging, preprocessing alignment) |
-| [gui-x11-backend.md](../research/decisions/gui-x11-backend.md) | X11 window backend via `dlopen` (`run_x11`, headless-safe) |
-
-License comparisons live under [`../research/comparisons/`](../research/comparisons/).
+Design and decision records behind shipped features (in-tree DSP
+ownership, per-channel STFT, WSOLA vs phase vocoder, PNG filter
+selection, X11 backends, annotation formats, real-model selection,
+license comparisons) live in a local `research/` directory that is
+intentionally **not part of this repository**. The behavior those
+decisions describe is documented in [modules.md](modules.md) and the
+[CHANGELOG](../CHANGELOG.md).

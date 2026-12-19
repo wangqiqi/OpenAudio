@@ -8,8 +8,8 @@ annotation editor (`TierLane` / `AnnotationEditor`) and the
 [`annotator`](../samples/annotator/annotator.cpp) sample that wires the whole
 flow: load → VAD/ASR pre-label → correction → export.
 
-Design origin and license posture: [`research/decisions/annotation-formats.md`](../research/decisions/annotation-formats.md)
-— the tier model absorbs Praat TextGrid and ELAN *ideas*, the label palette
+Design origin and license posture (internal decision record) — the tier
+model absorbs Praat TextGrid and ELAN *ideas*, the label palette
 absorbs Label Studio's taxonomy idea, the drag interactions absorb CVAT-style
 lanes; **zero third-party code**, all formats are public specs (Praat, NIST)
 or the in-tree JSON v2 schema.

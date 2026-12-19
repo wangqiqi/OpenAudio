@@ -56,6 +56,17 @@ All notable changes to OpenAudio are documented in this file.
   by the new deterministic random-feed guardrail `oa_test_fuzz_parsers`
   (JSON / TextGrid / WAV parse surfaces; review-2026-12.md P2).
 
+### Removed
+
+- **research/**: the internal decision/spike/comparison records
+  (`research/decisions/`, `research/spikes/`, `research/comparisons/`,
+  14 tracked files) exit the repository and become a local-only,
+  gitignored directory. Public-facing docs (`README.md`,
+  `docs/README.md`) no longer link into it; the shipped behavior those
+  records describe stays documented in `docs/` and in the CHANGELOG
+  entries below (older references to `research/` paths point at the
+  maintainer's local copy).
+
 ## [1.8.1] - 2026-12-13
 
 Research/docs-only close-out of the forced-alignment route A question

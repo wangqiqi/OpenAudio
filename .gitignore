@@ -38,6 +38,9 @@ plan.md
 *~
 .DS_Store
 
+# --- internal research (local-only, not published) ---
+research/
+
 # --- secrets ---
 .env
 .env.*

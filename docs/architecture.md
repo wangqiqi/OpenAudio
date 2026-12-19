@@ -37,7 +37,7 @@ audiocodecs / audioio          file & device I/O
 3. **DNN runtimes** (ONNX Runtime, …) are the main justified third-party class; hide behind `oa::dnn`.
 4. Public headers never expose third-party types.
 
-Details: [`../research/comparisons/cpp_audio_libs_mit.md`](../research/comparisons/cpp_audio_libs_mit.md).
+Details: maintainer-local `research/comparisons/` (not part of this repository).
 
 ## Repository layout
 

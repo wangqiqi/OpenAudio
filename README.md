@@ -12,6 +12,9 @@ MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, anal
 
 File codecs: in-tree **WAV** only for now.
 
+**Status**: v1.8.1 (2026-12) — the 1.x API freeze is cut; see the
+[changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
+
 ## Gallery
 
 Every image below is rendered **by OpenAudio itself** — `highgui::renderSpectrogram` /
@@ -35,6 +38,10 @@ And the sounds behind the images (CC0 fixtures, playable on GitHub):
 **[speech](samples/testdata/speech/sample-speech-short.wav)** · **[music — Goldberg aria](samples/testdata/music/goldberg_aria_10s.wav)** · **[chirp](samples/testdata/synthetic/chirp_16k_mono.wav)**
 
 ## Quick start
+
+Requires CMake ≥ 3.16 and a C++17 compiler. The default build has **no
+third-party dependencies** (optional `WITH_ONNXRUNTIME` / `WITH_OPENCV` are
+opt-in; see [3rdparty/README.md](3rdparty/README.md) for the vendor policy).
 
 ```bash
 cmake -S . -B build -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis
@@ -63,7 +70,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 
 ## Docs & tests
 
-- Roadmap: [`ROADMAP.md`](ROADMAP.md)
+- Roadmap: [`ROADMAP.md`](ROADMAP.md) · Changelog: [`CHANGELOG.md`](CHANGELOG.md)
 - Documentation: [`docs/`](docs/README.md) (incl. [samples](docs/samples.md), [C API / Python](docs/capi.md))
 - GUI design: [`docs/gui.md`](docs/gui.md) (widgets, `App` runtime, annotation format, GuiLite credit)
 - One-key local loop: [`./onekey_start.sh`](onekey_start.sh)
@@ -71,7 +78,8 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 - Media fixtures: [`samples/testdata/`](samples/testdata/README.md)
 - Tests: [`tests/`](tests/README.md) (`unit/` + `integration/`)
 - Bindings: [`bindings/`](bindings/README.md) (ctypes over `liboa_capi`)
-- Dependency policy: [`research/comparisons/cpp_audio_libs_mit.md`](research/comparisons/cpp_audio_libs_mit.md)
+- Downstream example: [`examples/consumer/`](examples/consumer/README.md) (FetchContent / `find_package`)
+- Dependency / vendor policy: [`3rdparty/README.md`](3rdparty/README.md)
 
 ## Modules
 
@@ -82,12 +90,12 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `audiocodecs` | WAV read/write |
 | `audioio` | cross-platform capture/playback |
 | `features` | Mel, MFCC |
-| `analysis` | energy VAD, speech segments, F0 (ACF) |
+| `analysis` | energy + neural VAD (silero-vad), speech segments, F0 (ACF) |
 | `highgui` | `play` + waveform/Mel render + PPM/PNG |
 | `gui` | headless-first widgets + `App` runtime (waveform, annotations, transport) |
 | `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O |
-| `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`) |
-| `asr` | whisper-tiny transcription via `oa::dnn` (real ONNX model) |
+| `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`); bundle MANIFEST + license admission |
+| `asr` | whisper-tiny transcription with word/segment timestamps via `oa::dnn` |
 | `tts` / `generation` | task API stubs (await real models) |
 | `capi` | C ABI (`#include <oa/capi/oa.h>`) for bindings |
 | `opencv_bridge` | optional `cv::Mat` convert (`-DWITH_OPENCV=ON`) |

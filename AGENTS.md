@@ -4,12 +4,13 @@ MIT-licensed, OpenCV-style **C++17** speech/audio library. Prefer small, focused
 
 ## Hard rules
 
-1. **In-tree first.** Do not vendor a third-party for algorithms we can own (`dsp`, `features`, WAV I/O, ALSA via `dlopen`). See `3rdparty/README.md` and `research/comparisons/cpp_audio_libs_mit.md`.
+1. **In-tree first.** Do not vendor a third-party for algorithms we can own (`dsp`, `features`, WAV I/O, ALSA via `dlopen`). See `3rdparty/README.md` and `research/comparisons/cpp_audio_libs_mit.md` (local-only).
 2. **License:** default stack must stay **public domain / MIT / MIT-0**. No GPL/LGPL in the default build. Test media: CC0 / public domain only (`samples/testdata/`).
 3. **Public ABI:** headers under `modules/*/include/oa/**` must **never** `#include` third-party headers or leak third-party types.
    **Exception:** optional `modules/opencv_bridge/include/oa/opencv_bridge/**` may include OpenCV (`WITH_OPENCV`); it must **not** be pulled into the generated `oa/oa.hpp` umbrella.
 4. **DNN:** never reimplement an inference engine. `modules/dnn` is a **compat layer** (`Session` / `Tensor` / backends). `asr` / `tts` / `generation` talk only to `oa::dnn`, not to ORT (or other runtime) headers.
 5. **Ignore build trees:** only use `build/` — never commit it.
+6. **`research/` stays untracked.** Decision/spike records are local-only (gitignored, never published); do not `git add` it and do not link it from public-facing docs (`README.md`, `docs/`) — cite the shipped behavior via `docs/` + CHANGELOG instead.
 
 ## Architecture
 
@@ -80,7 +81,7 @@ New module checklist:
 - Errors via `Status` / `StatusOr` — avoid naked `bool` + out-params for fallible I/O.
 - Snake_case files; types `PascalCase`; functions/methods `snake_case`.
 - Do not add heavy frameworks (GTest, etc.) unless the repo already uses them — match neighboring tests.
-- Docs for humans: `README.md` / `docs/`. Policy depth: `research/` and `3rdparty/README.md`.
+- Docs for humans: `README.md` / `docs/`. Policy depth: local-only `research/` and `3rdparty/README.md`.
 
 ## Do / Don’t
 
