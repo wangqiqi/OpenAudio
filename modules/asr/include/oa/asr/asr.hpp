@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace oa {
 namespace asr {
@@ -19,8 +20,29 @@ struct Options {
   bool kv_cache = false;
 };
 
+/// A word with its time span (seconds from clip start). Bounds come from
+/// whisper timestamp tokens distributed across the segment's words by
+/// character proportion (energy-valley snapping is a planned refinement).
+struct Word {
+  std::string text;
+  double start = 0.0;
+  double end = 0.0;
+};
+
+/// A timestamped span between two whisper timestamp tokens (or the clip
+/// bounds when the model suppresses timestamps).
+struct Segment {
+  std::string text;
+  double start = 0.0;
+  double end = 0.0;
+  std::vector<Word> words;
+};
+
 struct Transcript {
   std::string text;
+  std::vector<Segment> segments;
+  /// All words across segments, in order (mirror of segments[].words).
+  std::vector<Word> words;
 };
 
 StatusOr<Transcript> transcribe(const AudioBuffer& audio, const Options& options = {});

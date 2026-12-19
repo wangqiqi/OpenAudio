@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -57,6 +59,23 @@ int main() {
   // Check if model is available
   std::string model_path = get_model_path();
   if (model_path.empty()) {
+    // MANIFEST admission (TASK-270/271) is checked before any backend work,
+    // so the fail-closed branch is deterministic even without ORT.
+    {
+      const std::string bad_dir = "oa_test_asr_bundle_bad";
+      std::filesystem::create_directories(bad_dir);
+      {
+        std::ofstream ofs(bad_dir + "/MANIFEST");
+        ofs << "schema_version = 1\nname = sneaky\nlicense = GPL-3.0-only\n";
+      }
+      oa::asr::Options bad_license;
+      bad_license.model_path = bad_dir;
+      auto rejected = oa::asr::Recognizer::create(bad_license);
+      CHECK(!rejected.ok());
+      std::cout << "reject msg: " << rejected.status().message() << std::endl;
+      CHECK(rejected.status().message().find("allowlist") != std::string::npos);
+      std::filesystem::remove_all(bad_dir);
+    }
     std::cout << "test_asr: OPENAUDIO_ASR_MODEL_DIR not set, skipping" << std::endl;
     return 0;
   }
@@ -90,6 +109,28 @@ int main() {
 
   // Basic sanity checks
   CHECK(!transcript.text.empty());
+
+  // ── Timestamp structure (TASK-271): monotonic segments/words, sane cover ──
+  const double audio_secs = static_cast<double>(audio.num_frames()) /
+                            static_cast<double>(audio.sample_rate());
+  CHECK(!transcript.segments.empty());
+  CHECK(!transcript.words.empty());
+  for (std::size_t i = 0; i < transcript.segments.size(); ++i) {
+    const auto& s = transcript.segments[i];
+    CHECK(s.end >= s.start);
+    if (i > 0) {
+      CHECK(s.start >= transcript.segments[i - 1].start);
+    }
+  }
+  for (std::size_t i = 0; i < transcript.words.size(); ++i) {
+    CHECK(transcript.words[i].end >= transcript.words[i].start);
+    if (i > 0) {
+      CHECK(transcript.words[i].start >= transcript.words[i - 1].start);
+    }
+  }
+  CHECK(transcript.segments.front().start < 2.0);
+  CHECK(transcript.segments.back().end <= audio_secs + 1.0);
+  CHECK(transcript.segments.back().end > 0.3 * audio_secs);
   
   // The test audio says "This sample voice recording is used for testing speech
   // recognition systems." (see samples/testdata/speech/sample-speech-transcript.txt).
@@ -130,9 +171,12 @@ int main() {
     std::cout << "test_asr: recognizer transcript: " << first.value().text << std::endl;
 
     // Repeated calls on one recognizer are deterministic, and the reusable path
-    // produces exactly the one-shot transcript (same model, same clip).
+    // produces exactly the one-shot transcript (same model, same clip) —
+    // including the timestamp structure.
     CHECK(first.value().text == second.value().text);
     CHECK(first.value().text == transcript.text);
+    CHECK(first.value().segments.size() == transcript.segments.size());
+    CHECK(first.value().words.size() == transcript.words.size());
 
     std::string r_lower = first.value().text;
     std::transform(r_lower.begin(), r_lower.end(), r_lower.begin(), ::tolower);

@@ -1,4 +1,5 @@
 #include <oa/asr/asr.hpp>
+#include <oa/dnn/bundle.hpp>
 #include <oa/dnn/dnn.hpp>
 #include <oa/core/log.hpp>
 #include <oa/dsp/stft.hpp>
@@ -135,6 +136,17 @@ constexpr int kStartOfTranscript = 50258;
 constexpr int kEndOfText = 50257;
 constexpr int kTranscribe = 50359;
 constexpr int kNoTimestamps = 50363;
+/// Timestamp tokens: ids [50314, 51813], each = (id - 50314) * 0.02 s.
+constexpr int kTimestampBegin = 50314;
+constexpr int kTimestampEnd = 51813;
+
+bool is_timestamp_token(int id) {
+  return id >= kTimestampBegin && id <= kTimestampEnd && id != kNoTimestamps;
+}
+
+double timestamp_seconds(int id) {
+  return static_cast<double>(id - kTimestampBegin) * 0.02;
+}
 
 // whisper-tiny has 4 decoder layers; the with-past decoder caches one
 // self-attention key/value pair per layer (plus fixed encoder cross-attention
@@ -522,6 +534,116 @@ StatusOr<std::vector<int>> greedyDecodeKV(dnn::Session& decoder,
   return tokens;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Transcript assembly: timestamp tokens → segments, char-proportioned words
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Build a Transcript from decoded tokens. Segment bounds come from whisper
+/// timestamp tokens ((id - 50314) * 0.02 s, clamped to the clip duration);
+/// when the model suppresses timestamps the whole clip is one segment. Words
+/// inside a segment split by whitespace with time distributed by character
+/// proportion. `total_seconds` bounds every timestamp.
+Transcript build_transcript(const std::vector<int>& tokens, double total_seconds,
+                            const BPETokenizer* tokenizer) {
+  Transcript result;
+  struct RawSegment {
+    double start = 0.0;
+    double end = -1.0;  // -1 = not yet bounded
+    std::vector<int> token_ids;
+  };
+  std::vector<RawSegment> raw;
+  RawSegment current;
+  current.start = 0.0;
+
+  auto clamp = [&](double t) { return std::max(0.0, std::min(t, total_seconds)); };
+
+  for (int id : tokens) {
+    if (id == kEndOfText) {
+      break;
+    }
+    if (id == kNoTimestamps) {
+      continue;  // model suppressed timestamps: keep a single full-clip segment
+    }
+    if (is_timestamp_token(id)) {
+      // Close the current segment at this boundary and open the next.
+      current.end = clamp(timestamp_seconds(id));
+      raw.push_back(current);
+      current = RawSegment{};
+      current.start = current.end;
+      continue;
+    }
+    if (id < kEndOfText) {
+      current.token_ids.push_back(id);
+    }
+    // other special tokens (language/task) cannot appear after the prefix
+  }
+  current.end = total_seconds;
+  raw.push_back(current);
+
+  // Decode each non-empty segment's text and proportion words by characters.
+  std::string full;
+  for (const RawSegment& seg : raw) {
+    if (seg.token_ids.empty() || seg.end <= seg.start) {
+      continue;
+    }
+    Segment out;
+    out.start = seg.start;
+    out.end = seg.end;
+    if (tokenizer != nullptr) {
+      out.text = tokenizer->decode_tokens(seg.token_ids);
+      const auto is_ws = [](char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+      };
+      std::size_t b = 0, e = out.text.size();
+      while (b < e && is_ws(out.text[b])) ++b;
+      while (e > b && is_ws(out.text[e - 1])) --e;
+      out.text = out.text.substr(b, e - b);
+    }
+
+    if (!out.text.empty()) {
+      std::vector<std::string> words;
+      std::size_t i = 0;
+      while (i < out.text.size()) {
+        while (i < out.text.size() && out.text[i] == ' ') ++i;
+        std::size_t b = i;
+        while (i < out.text.size() && out.text[i] != ' ') ++i;
+        if (i > b) {
+          words.push_back(out.text.substr(b, i - b));
+        }
+      }
+      if (!words.empty()) {
+        std::size_t total_chars = 0;
+        for (const std::string& w : words) {
+          total_chars += w.size();
+        }
+        const double span = out.end - out.start;
+        double acc = 0.0;
+        for (std::size_t w = 0; w < words.size(); ++w) {
+          Word out_w;
+          out_w.text = words[w];
+          out_w.start = out.start + span * (static_cast<double>(acc) /
+                                            static_cast<double>(total_chars));
+          acc += words[w].size();
+          out_w.end = (w + 1 == words.size())
+                          ? out.end
+                          : out.start + span * (static_cast<double>(acc) /
+                                                static_cast<double>(total_chars));
+          out.words.push_back(out_w);
+          result.words.push_back(out_w);
+        }
+      }
+    }
+
+    if (!result.segments.empty()) {
+      full += ' ';
+    }
+    full += out.text;
+    result.segments.push_back(std::move(out));
+  }
+  result.text = full;
+  return result;
+}
+
 }  // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -572,7 +694,10 @@ struct Recognizer::Impl {
       prefix.push_back(kLanguageTokens.at("en"));
     }
     prefix.push_back(kTranscribe);
-    prefix.push_back(kNoTimestamps);
+    // Timestamp tokens stay enabled (no kNoTimestamps in the prefix): the
+    // decode may emit timestamp boundaries, and build_transcript turns them
+    // into segment/word times. The model can still emit kNoTimestamps, which
+    // collapses the transcript into one full-clip segment.
 
     // Opt-in KV-cache path: prefill + one-token-at-a-time with-past decode.
     // Produces the identical token sequence as the default full-prefix decode.
@@ -583,28 +708,17 @@ struct Recognizer::Impl {
     if (!tokens_result.ok()) {
       return Status::error(StatusCode::BackendError, "asr: decoding failed");
     }
-    const auto& tokens = tokens_result.value();
+    const auto& decoded_tokens = tokens_result.value();
 
-    // Drop special tokens (decoder prefix + EOS are all >= 50257); keep BPE
-    // content only, then trim the leading/trailing whitespace whisper leaves.
-    std::vector<int> content;
-    content.reserve(tokens.size());
-    for (int t : tokens) {
-      if (t < kEndOfText) content.push_back(t);
-    }
-
-    Transcript result;
-    if (tokenizer_ready) {
-      result.text = tokenizer.decode_tokens(content);
-      const auto is_ws = [](char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-      };
-      std::size_t b = 0, e = result.text.size();
-      while (b < e && is_ws(result.text[b])) ++b;
-      while (e > b && is_ws(result.text[e - 1])) --e;
-      result.text = result.text.substr(b, e - b);
-    } else {
-      result.text = "decoded " + std::to_string(tokens.size()) + " tokens";
+    const double total_seconds = static_cast<double>(audio.num_frames()) /
+                                 static_cast<double>(audio.sample_rate());
+    Transcript result = build_transcript(decoded_tokens, total_seconds,
+                                         tokenizer_ready ? &tokenizer : nullptr);
+    if (!tokenizer_ready) {
+      // Tokenizer fallback: keep the old token-count placeholder, no times.
+      result.segments.clear();
+      result.words.clear();
+      result.text = "decoded " + std::to_string(decoded_tokens.size()) + " tokens";
     }
     return result;
   }
@@ -626,6 +740,19 @@ Recognizer& Recognizer::operator=(Recognizer&& other) noexcept {
 StatusOr<Recognizer> Recognizer::create(const Options& options) {
   if (options.model_path.empty()) {
     return Status::error(StatusCode::InvalidArg, "asr: model_path is empty");
+  }
+
+  // MANIFEST admission (TASK-270/271): a present MANIFEST must pass the
+  // license policy (fail-closed); a missing MANIFEST keeps legacy bundle
+  // directories working, with the degradation visible in the log.
+  auto manifest = dnn::loadBundleManifest(options.model_path);
+  if (manifest.ok()) {
+    if (auto v = dnn::validateBundle(manifest.value()); !v.ok()) {
+      return Status::error(StatusCode::InvalidArg, "asr: " + v.message());
+    }
+  } else {
+    log_line(LogLevel::Info, "asr: no MANIFEST in " + options.model_path +
+                                 " — legacy bundle, license validation skipped");
   }
 
   auto impl = std::make_unique<Impl>();
