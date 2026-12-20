@@ -59,6 +59,19 @@ All notable changes to OpenAudio are documented in this file.
   `sid` from the graph inputs. `verify_real_models.py --suite tts`
   synthesizes "ni3 hao3" with the MIT + CC0-dataset zh_CN-chaowen-medium
   voice.
+- **asr**: word-level timestamps now snap onto frame-energy valleys
+  (route B refinement, TASK-280): after the character-proportioned
+  spreading, each segment's internal word edges move to the nearest valley
+  of the smoothed frame energy within 0.15 s (the same radius and
+  semantics the annotator's `--asr` prefill has used since SPRINT-13),
+  keeping word order, gapless spans and the segment bounds anchored.
+  Snapping is a refinement: a VAD/valley failure leaves the
+  character-weighted edges in place with a log line, never a failure.
+  This surfaced and fixed a TASK-271 segment-chaining defect — the
+  segment after a timestamp boundary started at the freshly constructed
+  RawSegment's unbounded sentinel (`end = -1`) instead of the boundary
+  just consumed, so every post-first-boundary segment began at -1 s and
+  the word times were systematically ~1 s early.
 - **tts**: `synthesize(text)` runs the full chain (decision D1 route
   (d)+(a)): the voice bundle's lexicon segment (MANIFEST `lexicon` key,
   entries → phoneme symbols generated offline with pypinyin via

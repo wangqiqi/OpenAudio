@@ -1,4 +1,5 @@
 #include <oa/asr/asr.hpp>
+#include <oa/analysis/analysis.hpp>
 #include <oa/dnn/bundle.hpp>
 #include <oa/dnn/dnn.hpp>
 #include <oa/core/log.hpp>
@@ -16,6 +17,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -541,13 +543,74 @@ StatusOr<std::vector<int>> greedyDecodeKV(dnn::Session& decoder,
 // Transcript assembly: timestamp tokens → segments, char-proportioned words
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Energy-valley snapping radius (route B refinement, TASK-280). Same value
+// and semantics as the annotator's --asr prefill (SPRINT-13): an internal
+// word edge may move to the nearest frame-energy valley within this radius,
+// keeping word order; the first/last edge of a segment stay anchored to the
+// whisper timestamp tokens.
+constexpr double kSnapRadiusSec = 0.15;
+
+/// Move a segment's internal word edges onto nearby frame-energy valleys
+/// (no ground-truth alignment: this nudges the character-proportioned
+/// estimates, it does not re-align them). Word order is preserved and the
+/// segment bounds stay untouched; word spans remain gapless (word i's end
+/// moves together with word i+1's start).
+void snap_segment_words(Segment& seg, const analysis::VadResult& vad) {
+  const std::size_t n = seg.words.size();
+  if (n < 2) {
+    return;
+  }
+  auto valleys = analysis::energyValleys(
+      vad, analysis::TimeSegment{seg.start, seg.end});
+  if (valleys.empty()) {
+    return;
+  }
+  std::sort(valleys.begin(), valleys.end());
+
+  // Edge points: b[0] = segment start (anchored), b[i] = word i's start,
+  // b[n] = segment end (anchored).
+  std::vector<double> b(n + 1);
+  b[0] = seg.start;
+  for (std::size_t i = 0; i < n; ++i) {
+    b[i + 1] = seg.words[i].end;
+  }
+
+  for (std::size_t i = 1; i < n; ++i) {
+    double best = b[i];
+    double best_d = kSnapRadiusSec;
+    for (const double v : valleys) {
+      const double d = std::fabs(v - b[i]);
+      if (d < best_d) {
+        best_d = d;
+        best = v;
+      }
+    }
+    if (best != b[i] && best > b[i - 1]) {
+      b[i] = best;
+    }
+  }
+  for (std::size_t i = 1; i <= n; ++i) {
+    if (b[i] < b[i - 1]) {
+      b[i] = b[i - 1];
+    }
+  }
+
+  for (std::size_t i = 0; i < n; ++i) {
+    seg.words[i].start = b[i];
+    seg.words[i].end = b[i + 1];
+  }
+}
+
 /// Build a Transcript from decoded tokens. Segment bounds come from whisper
 /// timestamp tokens ((id - 50314) * 0.02 s, clamped to the clip duration);
 /// when the model suppresses timestamps the whole clip is one segment. Words
 /// inside a segment split by whitespace with time distributed by character
-/// proportion. `total_seconds` bounds every timestamp.
+/// proportion, then nudged onto nearby frame-energy valleys when `vad` is
+/// provided (route B refinement, TASK-280). `total_seconds` bounds every
+/// timestamp.
 Transcript build_transcript(const std::vector<int>& tokens, double total_seconds,
-                            const BPETokenizer* tokenizer) {
+                            const BPETokenizer* tokenizer,
+                            const analysis::VadResult* vad) {
   Transcript result;
   struct RawSegment {
     double start = 0.0;
@@ -568,11 +631,16 @@ Transcript build_transcript(const std::vector<int>& tokens, double total_seconds
       continue;  // model suppressed timestamps: keep a single full-clip segment
     }
     if (is_timestamp_token(id)) {
-      // Close the current segment at this boundary and open the next.
-      current.end = clamp(timestamp_seconds(id));
+      // Close the current segment at this boundary and open the next. The
+      // next segment starts at the boundary just consumed — reading it from
+      // the freshly constructed RawSegment would pick up its `end = -1`
+      // unbounded sentinel instead (TASK-271 follow-up, surfaced by the
+      // TASK-280 snapping invariants).
+      const double boundary = clamp(timestamp_seconds(id));
+      current.end = boundary;
       raw.push_back(current);
       current = RawSegment{};
-      current.start = current.end;
+      current.start = boundary;
       continue;
     }
     if (id < kEndOfText) {
@@ -585,6 +653,7 @@ Transcript build_transcript(const std::vector<int>& tokens, double total_seconds
 
   // Decode each non-empty segment's text and proportion words by characters.
   std::string full;
+  std::size_t word_base = 0;  // result.words start index of the current segment
   for (const RawSegment& seg : raw) {
     if (seg.token_ids.empty() || seg.end <= seg.start) {
       continue;
@@ -636,6 +705,14 @@ Transcript build_transcript(const std::vector<int>& tokens, double total_seconds
         }
       }
     }
+
+    if (vad != nullptr) {
+      snap_segment_words(out, *vad);
+      for (std::size_t i = 0; i < out.words.size(); ++i) {
+        result.words[word_base + i] = out.words[i];
+      }
+    }
+    word_base += out.words.size();
 
     if (!result.segments.empty()) {
       full += ' ';
@@ -739,8 +816,42 @@ struct Recognizer::Impl {
 
     const double total_seconds = static_cast<double>(audio.num_frames()) /
                                  static_cast<double>(audio.sample_rate());
+
+    // Route B word-edge refinement (TASK-280): snap the character-weighted
+    // word edges onto nearby frame-energy valleys. A VAD/valley failure is
+    // a refinement gap, not a transcription failure — the transcript stays
+    // character-weighted and the degradation is visible in the log.
+    std::optional<analysis::VadResult> vad;
+    {
+      AudioBuffer mono_16k;
+      if (audio.sample_rate() != kSampleRate) {
+        auto rs = dsp::resample(audio, kSampleRate);
+        if (rs.ok()) {
+          mono_16k = std::move(rs.value());
+        }
+      } else {
+        mono_16k = audio.clone();
+      }
+      if (mono_16k.num_channels() > 1) {
+        const std::vector<float> mono = dsp::mix_to_mono(mono_16k);
+        mono_16k = AudioBuffer(mono.size(), AudioFormat{kSampleRate, 1});
+        std::copy(mono.begin(), mono.end(), mono_16k.data());
+      }
+      if (mono_16k.num_samples() > 0) {
+        auto energy = analysis::vadEnergy(mono_16k);
+        if (energy.ok()) {
+          vad.emplace(std::move(energy.value()));
+        } else {
+          log_line(LogLevel::Info,
+                   "asr: energy VAD failed (" + energy.status().message() +
+                       ") — word edges stay character-weighted");
+        }
+      }
+    }
+
     Transcript result = build_transcript(decoded_tokens, total_seconds,
-                                         tokenizer_ready ? &tokenizer : nullptr);
+                                         tokenizer_ready ? &tokenizer : nullptr,
+                                         vad ? &vad.value() : nullptr);
     if (!tokenizer_ready) {
       // Tokenizer fallback: keep the old token-count placeholder, no times.
       result.segments.clear();

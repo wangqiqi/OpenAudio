@@ -582,7 +582,22 @@ int main() {
   CHECK(transcript.segments.front().start < 2.0);
   CHECK(transcript.segments.back().end <= audio_secs + 1.0);
   CHECK(transcript.segments.back().end > 0.3 * audio_secs);
-  
+
+  // ── Energy-valley snapping invariants (TASK-280, route B refinement) ──────
+  // Snapping only nudges internal edges onto nearby frame-energy valleys:
+  // words stay gapless inside a segment, the outermost edges stay anchored
+  // to the segment bounds, and every edge keeps its monotone order.
+  for (const auto& s : transcript.segments) {
+    for (std::size_t i = 0; i + 1 < s.words.size(); ++i) {
+      CHECK(s.words[i].end == s.words[i + 1].start);
+    }
+    if (!s.words.empty()) {
+      CHECK(s.words.front().start == s.start);
+      CHECK(s.words.back().end == s.end);
+      CHECK(s.words.front().end <= s.end);
+    }
+  }
+
   // The test audio says "This sample voice recording is used for testing speech
   // recognition systems." (see samples/testdata/speech/sample-speech-transcript.txt).
   // With the pinned whisper-tiny bundle greedy decoding is deterministic, so a
