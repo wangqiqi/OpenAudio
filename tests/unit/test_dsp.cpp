@@ -85,6 +85,7 @@ int main() {
     }
     CHECK(max_err_up <= 2e-2);
   }
+  std::cout << "[dsp] resample OK\n";
 
   oa::dsp::StftOptions opt;
   opt.n_fft = 512;
@@ -108,6 +109,7 @@ int main() {
   }
   CHECK(std::abs(peak_bin - expect_bin) <= 2);
 
+  std::cout << "[dsp] stft OK\n";
   // Streaming STFT must match batch output bit-for-bit, including odd chunk
   // sizes and the no-center / short-window path.
   {
@@ -146,6 +148,7 @@ int main() {
     CHECK(acc2.n_frames == batch2->n_frames);
     CHECK(acc2.data == batch2->data);
   }
+  std::cout << "[dsp] stft_streaming OK\n";
 
   // Bluestein chirp-z regression: dft_magnitude() switches to the chirp-z path
   // for non-power-of-two sizes >= 128 (whisper's STFT uses n_fft=400). The
@@ -243,6 +246,7 @@ int main() {
       CHECK(worst <= 1e-3);
     }
   }
+  std::cout << "[dsp] chirp_z OK\n";
 
   // Filter family: transfer-function spot checks + application.
   {
@@ -300,6 +304,7 @@ int main() {
     }
     CHECK(d3 < 1e-3);
   }
+  std::cout << "[dsp] filters OK\n";
 
   // istft round-trip: x -> stft_complex -> istft ≈ x.
   {
@@ -355,6 +360,7 @@ int main() {
     CHECK(sdiff <= 1e-4);
     CHECK(!stream->push(sfx->re.data(), sfx->im.data(), &samples).ok());  // after flush
   }
+  std::cout << "[dsp] istft OK\n";
 
   // Per-channel transforms keep the channels apart and invert to stereo.
   {
@@ -439,6 +445,7 @@ int main() {
     CHECK(!oa::dsp::stft_channels(tiny, no_center).ok());
     CHECK(!oa::dsp::stft(tiny, no_center).ok());
   }
+  std::cout << "[dsp] multichannel OK\n";
 
   // Griffin-Lim drives the magnitude spectrum back onto the target.
   {
@@ -532,6 +539,7 @@ int main() {
     bad.iterations = -1;
     CHECK(!oa::dsp::griffin_lim(*target, opt, bad).ok());
   }
+  std::cout << "[dsp] griffin_lim OK\n";
 
   // Time stretch (WSOLA): duration changes, pitch does not; segments are
   // real input segments near their nominal position.
@@ -805,6 +813,7 @@ int main() {
     bad.hop_length = 1024;
     CHECK(!oa::dsp::time_stretch(tone, 1.5, bad).ok());
   }
+  std::cout << "[dsp] time_stretch OK\n";
 
   // Pitch shift moves F0 by the requested interval and keeps the duration.
   {
@@ -872,6 +881,7 @@ int main() {
     CHECK(!oa::dsp::pitch_shift(v, 40.0).ok());
     CHECK(!oa::dsp::pitch_shift(oa::AudioBuffer{}, 3.0).ok());
   }
+  std::cout << "[dsp] pitch_shift OK\n";
 
   // real_autocorrelation shares one zero-padded workspace per thread: a call
   // with a smaller n right after a larger one must not see the old tail
@@ -1069,6 +1079,7 @@ int main() {
     }
   }
 
+  std::cout << "[dsp] acf OK\n";
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;
