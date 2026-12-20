@@ -74,7 +74,8 @@ std::unique_ptr<oa::dnn::InferenceBackend> make_fake_tts_backend() {
 
 // Temp voice bundle: MANIFEST (piper-vits-1) + empty onnx + minimal config.
 std::string make_fake_voice_bundle(const std::string& name = "oa_test_tts_bundle",
-                                   const std::string& architecture = "piper-vits-1") {
+                                   const std::string& architecture = "piper-vits-1",
+                                   bool with_lexicon = true) {
   const std::string dir = name;
   std::filesystem::create_directories(dir);
   {
@@ -82,6 +83,9 @@ std::string make_fake_voice_bundle(const std::string& name = "oa_test_tts_bundle
     ofs << "schema_version = 1\nname = fake-voice\nlicense = MIT\n"
            "architecture = " << architecture << "\n"
            "model = voice.onnx\nvoice_config = voice.json\n";
+    if (with_lexicon) {
+      ofs << "lexicon = lexicon.txt\n";
+    }
   }
   {
     std::ofstream ofs(dir + "/voice.onnx");
@@ -91,8 +95,18 @@ std::string make_fake_voice_bundle(const std::string& name = "oa_test_tts_bundle
     std::ofstream ofs(dir + "/voice.json");
     ofs << "{\"audio\": {\"sample_rate\": 22050}, "
            "\"inference\": {\"noise_scale\": 0.5, \"length_scale\": 1.0, \"noise_w\": 0.333}, "
-           "\"num_symbols\": 6, "
-           "\"phoneme_id_map\": {\"_\": [0], \"^\": [1], \"$\": [2], \"a\": [3], \"o\": [4], \"3\": [5]}}";
+           "\"num_symbols\": 7, "
+           "\"phoneme_id_map\": {\"_\": [0], \"^\": [1], \"$\": [2], \"a\": [3], \"o\": [4], \"3\": [5], \"。\": [6]}}";
+  }
+  if (with_lexicon) {
+    // Minimal D1 lexicon: the phrase entry overrides the character default
+    // (multi-pronunciation fixture: "银行" reads differently than "行").
+    std::ofstream ofs(dir + "/lexicon.txt");
+    ofs << "\u4f60\u597d\ta o 3\n"     // 你好 → a o 3
+        << "\u94f6\u884c\ta 3\n"       // 银行 → a 3 (phrase wins)
+        << "\u94f6\to\n"                // 银 → o (character default)
+        << "\u884c\to 3\n"              // 行 → o 3 (character default)
+        << "\u3002\t\u3002\n";         // 。 → 。
   }
   return dir;
 }
@@ -100,13 +114,14 @@ std::string make_fake_voice_bundle(const std::string& name = "oa_test_tts_bundle
 }  // namespace
 
 int main() {
-  // ── Text entry: explicit G2P gap, never a placeholder ─────────────────────
+  // ── Text entry without a bundle: plain validation error ───────────────────
+  // (Since TASK-278 synthesize(text) runs the full chain; a bundle without a
+  // lexicon segment keeps the explicit-error contract — see the no-lexicon
+  // case in the fake pipeline below, and the real-voice OOV case at the end.)
   {
     auto r = oa::tts::synthesize("hello world", {});
     CHECK(!r.ok());
-    CHECK(r.status().code() == oa::StatusCode::NotImplemented);
-    CHECK(r.status().message().find("G2P") != std::string::npos);
-    CHECK(r.status().message().find("D1") != std::string::npos);
+    CHECK(r.status().message().find("model_path") != std::string::npos);
   }
 
   // ── Fake-backend pipeline (runs in every build, no real model) ────────────
@@ -150,6 +165,49 @@ int main() {
     auto slower = oa::tts::synthesizePhonemeIds({3}, opts);
     CHECK(slower.ok());
     CHECK(std::fabs(g_last_scales[1] - 1.75f) < 1e-6f);
+    opts.length_scale = 0.0f;
+
+    // ── G2P text entry (TASK-278): lexicon + longest-match + BOS/EOS ──────
+    {
+      auto hello = oa::tts::synthesize("\u4f60\u597d", opts);  // 你好
+      CHECK(hello.ok());
+      CHECK(g_last_ids.size() == 5);                       // BOS + 3 + EOS
+      CHECK(g_last_ids.front() == 1 && g_last_ids.back() == 2);
+
+      // Multi-pronunciation: the phrase entry wins over the per-character
+      // defaults ("银行" → a o 4, NOT 银→3 + 行→o 3 = 3 4 5).
+      auto bank = oa::tts::synthesize("\u94f6\u884c", opts);
+      CHECK(bank.ok());
+      CHECK((g_last_ids == std::vector<std::int64_t>({1, 3, 5, 2})));  // a=3, 3=5
+      // The character default still applies to the bare character.
+      auto xing = oa::tts::synthesize("\u884c", opts);
+      CHECK(xing.ok());
+      CHECK((g_last_ids == std::vector<std::int64_t>({1, 4, 5, 2})));
+
+      // Whitespace is skipped before matching.
+      auto spaced = oa::tts::synthesize("  \u4f60\u597d  ", opts);
+      CHECK(spaced.ok());
+
+      CHECK((g_last_ids == std::vector<std::int64_t>({1, 3, 4, 5, 2})));
+
+      // Latin/digits are an explicit error listing the OOV pieces — never
+      // a silent guess.
+      auto oov = oa::tts::synthesize("Hello \u4f60\u597d 123", opts);
+      CHECK(!oov.ok());
+      CHECK(oov.status().message().find("no lexicon entry") != std::string::npos);
+      CHECK(oov.status().message().find("'H'") != std::string::npos);
+    }
+
+    // A bundle without a lexicon segment keeps the text entry an error.
+    {
+      const std::string no_lex = make_fake_voice_bundle("oa_test_tts_no_lex", "piper-vits-1", false);
+      oa::tts::VoiceOptions bad = opts;
+      bad.model_path = no_lex;
+      auto rejected = oa::tts::synthesize("\u4f60\u597d", bad);
+      CHECK(!rejected.ok());
+      CHECK(rejected.status().message().find("lexicon") != std::string::npos);
+      std::filesystem::remove_all(no_lex);
+    }
 
     // ── Error paths: bad MANIFEST / architecture / missing files ────────────
     {
@@ -265,6 +323,35 @@ int main() {
           CHECK(rms > 0.01);  // actual sound, not silence
           std::cout << "test_tts: rms " << rms << std::endl;
         }
+
+        // ── Text entry end to end (TASK-278): 你好 through the real G2P ──
+        auto text_audio = oa::tts::synthesize("\u4f60\u597d", opts);
+        CHECK(text_audio.ok());
+        if (text_audio.ok()) {
+          const auto& buf = text_audio.value();
+          const double secs =
+              static_cast<double>(buf.num_samples()) / buf.sample_rate();
+          std::cout << "test_tts: synthesize(你好) -> " << secs << " s @ "
+                    << buf.sample_rate() << " Hz" << std::endl;
+          CHECK(buf.sample_rate() == 22050);
+          CHECK(secs > 0.3 && secs < 2.0);  // two syllables, frozen bounds
+          double energy2 = 0.0;
+          for (std::size_t i = 0; i < buf.num_samples(); ++i) {
+            const float v = buf.data()[i];
+            CHECK(!std::isnan(v));
+            energy2 += static_cast<double>(v) * v;
+          }
+          CHECK(std::sqrt(energy2 / buf.num_samples()) > 0.02);
+        }
+
+        // Multi-pronunciation phrase over the real lexicon (银行 yin2hang2).
+        auto bank_audio = oa::tts::synthesize("\u94f6\u884c", opts);
+        CHECK(bank_audio.ok());
+
+        // OOV text stays an explicit error.
+        auto oov_audio = oa::tts::synthesize("hello", opts);
+        CHECK(!oov_audio.ok());
+        CHECK(oov_audio.status().message().find("no lexicon entry") != std::string::npos);
       }
       std::cout << "test_tts: real voice suite OK" << std::endl;
       return g_failures ? 1 : 0;

@@ -56,10 +56,18 @@ All notable changes to OpenAudio are documented in this file.
   parser (sample rate, inference scales, phoneme id map with BOS/EOS);
   bare phoneme ids are wrapped in the voice's BOS/EOS and synthesized to
   mono float PCM at the voice's sample rate; multi-speaker exports get
-  `sid` from the graph inputs. `synthesize(text)` stays an explicit
-  NotImplemented naming the G2P gap (decision D1, TASK-278) — never a
-  placeholder. `verify_real_models.py --suite tts` synthesizes
-  "ni3 hao3" with the MIT + CC0-dataset zh_CN-chaowen-medium voice.
+  `sid` from the graph inputs. `verify_real_models.py --suite tts`
+  synthesizes "ni3 hao3" with the MIT + CC0-dataset zh_CN-chaowen-medium
+  voice.
+- **tts**: `synthesize(text)` runs the full chain (decision D1 route
+  (d)+(a)): the voice bundle's lexicon segment (MANIFEST `lexicon` key,
+  entries → phoneme symbols generated offline with pypinyin via
+  `scripts/build_piper_lexicon.py`, phrase readings overriding character
+  defaults for multi-pronunciation words like 银行) plus an in-tree
+  G2P-lite (longest-match tokenizer, whitespace skipping, explicit
+  out-of-vocabulary errors listing the offending characters — digits and
+  latin letters stay unsupported rather than guessed). Bundles without a
+  lexicon keep the text entry an explicit error.
 - **scripts**: `verify_optional_codec.py` — fail-closed `WITH_FLAC` /
   `WITH_OPUS` stack checks in dedicated build trees.
 - **ci**: a MemorySanitizer job joins the workflow — clang, Debug, with

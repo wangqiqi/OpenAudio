@@ -334,9 +334,12 @@ what remains is the deferred vocoder and one piece of housekeeping.
   bundles (`sherpa-zipformer-streaming`, chunked feed + partial/finish/
   reset, `--suite sherpa-stream`), backed by the new `oa::dnn`
   graph-introspection (`inputInfo`/`outputInfo`/`metadata`) and runtime
-  backend registration APIs; `oa::tts` phoneme-id synthesis over piper
-  voice bundles (`piper-vits-1`, zh_CN-chaowen-medium MIT + CC0 dataset;
-  `--suite tts`; `synthesize(text)` stays an explicit G2P gap, D1).
+  backend registration APIs; `oa::tts` synthesis over piper voice bundles
+  (`piper-vits-1`, zh_CN-chaowen-medium MIT + CC0 dataset, `--suite tts`):
+  the phoneme-id layer plus the full `synthesize(text)` chain over the
+  bundle lexicon (offline pypinyin generation, phrase-over-character
+  multi-pronunciation disambiguation) and an in-tree G2P-lite with
+  explicit out-of-vocabulary errors (decision D1 route (d)+(a)).
 - **Docs integrity sweep** — README/CHANGELOG/architecture/modules/
   building/api-conventions aligned with the shipped surface; dependency
   honesty (`OA_DEPS_asr` drops unused `features`); tts/generation

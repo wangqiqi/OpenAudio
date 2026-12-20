@@ -1,16 +1,21 @@
-// Piper voice synthesis (phoneme-id layer) for oa::tts (TASK-276). A voice
-// bundle is a piper VITS ONNX plus its .json config, wrapped in the OpenAudio
-// MANIFEST layout (architecture = piper-vits-1; model/voice_config keys).
-// The inference contract matches piper 1.5: input [1,N] int64 phoneme ids,
-// input_lengths [1] int64, scales [3] float (noise_scale, length_scale,
-// noise_w — order verified against the real voice: length_scale is the one
-// that stretches), output [1,1,1,M] float at the voice's sample rate.
-// The text → phoneme front end is decision D1 (TASK-278) and stays an
-// explicit error here.
+// Piper voice synthesis for oa::tts (TASK-276/278). A voice bundle is a
+// piper VITS ONNX plus its .json config, wrapped in the OpenAudio MANIFEST
+// layout (architecture = piper-vits-1; model/voice_config keys, and
+// `lexicon` for the text-entry G2P route). The inference contract matches
+// piper 1.5: input [1,N] int64 phoneme ids, input_lengths [1] int64,
+// scales [3] float (noise_scale, length_scale, noise_w — order verified
+// against the real voice: length_scale is the one that stretches), output
+// [1,1,1,M] float at the voice's sample rate.
+//
+// Text entry (TASK-278, decision D1 route (d)+(a)): the bundle's lexicon
+// plus the in-tree G2P-lite (g2p.cpp) turn text into phoneme ids; unknown
+// text is an explicit error, never a silent guess.
 
 #include <oa/tts/tts.hpp>
 #include <oa/dnn/bundle.hpp>
 #include <oa/dnn/dnn.hpp>
+
+#include "g2p.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -21,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oa {
@@ -177,8 +183,7 @@ class JsonParser {
           case 'r': out->push_back('\r'); break;
           case 't': out->push_back('\t'); break;
           case 'u': {
-            // \uXXXX: keep the 4 hex digits as UTF-8 (BMP only — enough for
-            // phoneme symbols; surrogates are not a voice-config concern).
+            // \uXXXX: BMP code points as UTF-8 (enough for phoneme symbols).
             if (pos_ + 4 > text_.size()) {
               return Status::error(StatusCode::InvalidArg, "tts: truncated \\u escape");
             }
@@ -250,7 +255,7 @@ class JsonParser {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Voice config (piper .json)
+// Voice config (piper .json) + bundle loading
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct VoiceConfig {
@@ -262,6 +267,7 @@ struct VoiceConfig {
   std::int64_t eos_id = -1;  // "$"
   std::int64_t num_symbols = 0;
   std::int64_t default_speaker_id = 0;
+  std::map<std::string, std::int64_t> symbol_to_id;  // the phoneme_id_map
 };
 
 const JsonValue* findValue(const JsonValue& v, const std::string& key) {
@@ -301,6 +307,7 @@ StatusOr<VoiceConfig> parse_voice_config(const std::string& text) {
                            "tts: phoneme_id_map entry without id for '" + symbol + "'");
     }
     const std::int64_t id = static_cast<std::int64_t>(ids.array.front().number_value);
+    cfg.symbol_to_id[symbol] = id;
     if (symbol == "^") cfg.bos_id = id;
     if (symbol == "$") cfg.eos_id = id;
     if (id + 1 > cfg.num_symbols) {
@@ -330,16 +337,18 @@ std::string read_file_or_empty(const std::string& path) {
   return std::string((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
 }
 
-}  // namespace
+/// A validated voice bundle: MANIFEST admitted, config parsed.
+struct VoiceBundle {
+  std::string model_file;
+  std::string config_file;
+  std::string lexicon_file;  // empty when the MANIFEST has no lexicon key
+  VoiceConfig cfg;
+};
 
-StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phoneme_ids,
-                                           const VoiceOptions& options) {
+StatusOr<VoiceBundle> loadVoiceBundle(const VoiceOptions& options) {
   if (options.model_path.empty()) {
     return Status::error(StatusCode::InvalidArg, "tts: model_path is empty");
   }
-
-  // MANIFEST admission (fail-closed like every model bundle) + the piper
-  // layout keys this path needs.
   auto manifest = dnn::loadBundleManifest(options.model_path);
   if (!manifest.ok()) {
     return Status::error(StatusCode::InvalidArg,
@@ -353,54 +362,48 @@ StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phon
                          "tts: MANIFEST architecture must be piper-vits-1, got '" +
                              manifest.value().get("architecture") + "'");
   }
-  const std::string model_file = manifest.value().get("model");
-  const std::string config_file = manifest.value().get("voice_config");
-  if (model_file.empty() || config_file.empty()) {
+  VoiceBundle bundle;
+  bundle.model_file = manifest.value().get("model");
+  bundle.config_file = manifest.value().get("voice_config");
+  bundle.lexicon_file = manifest.value().get("lexicon");
+  if (bundle.model_file.empty() || bundle.config_file.empty()) {
     return Status::error(StatusCode::InvalidArg,
                          "tts: MANIFEST must declare model and voice_config: " +
                              options.model_path);
   }
 
-  const std::string config_text = read_file_or_empty(options.model_path + "/" + config_file);
+  const std::string config_text =
+      read_file_or_empty(options.model_path + "/" + bundle.config_file);
   if (config_text.empty()) {
     return Status::error(StatusCode::BackendError,
-                         "tts: cannot read voice config: " + config_file);
+                         "tts: cannot read voice config: " + bundle.config_file);
   }
   auto cfg = parse_voice_config(config_text);
   if (!cfg.ok()) {
     return cfg.status();
   }
+  bundle.cfg = std::move(cfg.value());
+  return bundle;
+}
 
-  if (phoneme_ids.empty()) {
-    return Status::error(StatusCode::InvalidArg, "tts: empty phoneme id sequence");
-  }
-  for (std::int64_t id : phoneme_ids) {
-    if (id < 0 || id >= cfg.value().num_symbols) {
-      return Status::error(StatusCode::InvalidArg,
-                           "tts: phoneme id out of range [0, " +
-                               std::to_string(cfg.value().num_symbols) + "): " +
-                               std::to_string(id));
-    }
-  }
-
+StatusOr<dnn::Session> openVoiceSession(const VoiceOptions& options,
+                                        const VoiceBundle& bundle) {
   auto backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
   if (!backend) {
     return Status::error(StatusCode::BackendError, "tts: failed to create inference backend");
   }
   dnn::Session session(std::move(backend));
-  if (auto st = session.load(options.model_path + "/" + model_file); !st.ok()) {
+  if (auto st = session.load(options.model_path + "/" + bundle.model_file); !st.ok()) {
     return Status::error(StatusCode::BackendError,
-                         "tts: failed to load voice model: " + model_file);
+                         "tts: failed to load voice model: " + bundle.model_file);
   }
+  return session;
+}
 
-  // Bare phonemes wrapped in the voice's BOS/EOS (the piper pipeline adds
-  // them around every utterance; no padding is needed in this export).
-  std::vector<std::int64_t> full_ids;
-  full_ids.reserve(phoneme_ids.size() + 2);
-  full_ids.push_back(cfg.value().bos_id);
-  full_ids.insert(full_ids.end(), phoneme_ids.begin(), phoneme_ids.end());
-  full_ids.push_back(cfg.value().eos_id);
-
+/// Full synthesis sequence → AudioBuffer (BOS/EOS already wrapped).
+StatusOr<AudioBuffer> runVits(dnn::Session& session, const VoiceBundle& bundle,
+                              const std::vector<std::int64_t>& full_ids,
+                              float length_scale_override) {
   dnn::Tensor input;
   input.type = dnn::DataType::Int64;
   input.shape = {1, static_cast<std::int64_t>(full_ids.size())};
@@ -412,11 +415,11 @@ StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phon
   lengths.i64_data = {static_cast<std::int64_t>(full_ids.size())};
 
   const float length_scale =
-      options.length_scale > 0.0f ? options.length_scale : cfg.value().length_scale;
+      length_scale_override > 0.0f ? length_scale_override : bundle.cfg.length_scale;
   dnn::Tensor scales;
   scales.type = dnn::DataType::Float32;
   scales.shape = {3};
-  scales.data = {cfg.value().noise_scale, length_scale, cfg.value().noise_w};
+  scales.data = {bundle.cfg.noise_scale, length_scale, bundle.cfg.noise_w};
 
   std::vector<dnn::Tensor> inputs{std::move(input), std::move(lengths), std::move(scales)};
 
@@ -428,7 +431,7 @@ StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phon
         dnn::Tensor sid;
         sid.type = dnn::DataType::Int64;
         sid.shape = {1};
-        sid.i64_data = {cfg.value().default_speaker_id};
+        sid.i64_data = {bundle.cfg.default_speaker_id};
         inputs.push_back(std::move(sid));
         break;
       }
@@ -444,7 +447,7 @@ StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phon
   }
   const std::vector<float>& audio = out->at(0).data;
 
-  AudioBuffer result(audio.size(), AudioFormat{cfg.value().sample_rate, 1});
+  AudioBuffer result(audio.size(), AudioFormat{bundle.cfg.sample_rate, 1});
   for (std::size_t i = 0; i < audio.size(); ++i) {
     // The VITS output is roughly in [-1, 1]; clamp rather than assume.
     result.data()[i] = std::clamp(audio[i], -1.0f, 1.0f);
@@ -452,12 +455,75 @@ StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phon
   return result;
 }
 
-StatusOr<AudioBuffer> synthesize(std::string_view /*text*/, const VoiceOptions& /*options*/) {
-  // Honest gap, not a stub: the text → phoneme front end is decision D1 and
-  // lands with TASK-278 (SPIKE-277 recommendation pending owner sign-off).
-  return Status::error(StatusCode::NotImplemented,
-                       "tts: G2P front end not wired (decision D1, TASK-278) — "
-                       "use synthesizePhonemeIds() until then");
+}  // namespace
+
+StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phoneme_ids,
+                                           const VoiceOptions& options) {
+  auto bundle = loadVoiceBundle(options);
+  if (!bundle.ok()) {
+    return bundle.status();
+  }
+
+  if (phoneme_ids.empty()) {
+    return Status::error(StatusCode::InvalidArg, "tts: empty phoneme id sequence");
+  }
+  for (std::int64_t id : phoneme_ids) {
+    if (id < 0 || id >= bundle.value().cfg.num_symbols) {
+      return Status::error(StatusCode::InvalidArg,
+                           "tts: phoneme id out of range [0, " +
+                               std::to_string(bundle.value().cfg.num_symbols) + "): " +
+                               std::to_string(id));
+    }
+  }
+
+  auto session = openVoiceSession(options, bundle.value());
+  if (!session.ok()) {
+    return session.status();
+  }
+
+  // Bare phonemes wrapped in the voice's BOS/EOS (the piper pipeline adds
+  // them around every utterance; no padding is needed in this export).
+  std::vector<std::int64_t> full_ids;
+  full_ids.reserve(phoneme_ids.size() + 2);
+  full_ids.push_back(bundle.value().cfg.bos_id);
+  full_ids.insert(full_ids.end(), phoneme_ids.begin(), phoneme_ids.end());
+  full_ids.push_back(bundle.value().cfg.eos_id);
+
+  return runVits(session.value(), bundle.value(), full_ids, options.length_scale);
+}
+
+StatusOr<AudioBuffer> synthesize(std::string_view text, const VoiceOptions& options) {
+  // Text → ids rides the bundle lexicon + G2P-lite (decision D1 route
+  // (d)+(a)); without a lexicon segment the text entry stays an explicit
+  // error rather than a guess.
+  auto bundle = loadVoiceBundle(options);
+  if (!bundle.ok()) {
+    return bundle.status();
+  }
+  if (bundle.value().lexicon_file.empty()) {
+    return Status::error(StatusCode::InvalidArg,
+                         "tts: voice bundle has no lexicon segment — synthesize(text) "
+                         "needs a MANIFEST 'lexicon' key (D1 pre-phonemized route)");
+  }
+
+  auto session = openVoiceSession(options, bundle.value());
+  if (!session.ok()) {
+    return session.status();
+  }
+
+  Lexicon lexicon;
+  if (auto st = loadLexicon(options.model_path + "/" + bundle.value().lexicon_file,
+                            bundle.value().cfg.symbol_to_id, &lexicon);
+      !st.ok()) {
+    return st;
+  }
+  auto ids = textToPhonemeIds(std::string(text), lexicon,
+                              bundle.value().cfg.symbol_to_id,
+                              bundle.value().cfg.bos_id, bundle.value().cfg.eos_id);
+  if (!ids.ok()) {
+    return ids.status();
+  }
+  return runVits(session.value(), bundle.value(), ids.value(), options.length_scale);
 }
 
 }  // namespace tts

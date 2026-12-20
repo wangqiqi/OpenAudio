@@ -133,4 +133,5 @@ bugs. Versioning and packaging live in [capi.md](capi.md) and
 | `oa/dnn/dnn.hpp` | inference compat layer (Session/Tensor/backends) |
 | `oa/dnn/bundle.hpp` | bundle MANIFEST + license admission policy |
 | `oa/asr/asr.hpp` | ASR: `transcribe` + `Recognizer` (whisper-tiny / sherpa zipformer bundles via `oa::dnn`, MANIFEST-routed) + `StreamingRecognizer` (chunked incremental decoding) |
+| `oa/tts/tts.hpp` | TTS: `synthesizePhonemeIds` + `synthesize(text)` (piper voice bundles via `oa::dnn`; text rides the bundle lexicon + G2P-lite, OOV is an explicit error) |
 | `oa/opencv_bridge/opencv_bridge.hpp` | optional `cv::Mat` interop |
