@@ -210,8 +210,14 @@ jobs:
       # setarch -R: MSan's fixed shadow mapping can clash with ASLR the
       # same way TSan's does (ADDR_NO_RANDOMIZE sidesteps it
       # unprivileged).
+      #
+      # -E oa_test_audioio: the audioio module is still pulled in by the
+      # build list through highgui's dependency edge, and its device test
+      # dlopens the preinstalled libasound - an uninstrumented library whose
+      # writes have no MSan shadow, a standing false positive. Its sanitizer
+      # coverage lives in the TSan and ASan+UBSan jobs.
       - name: Test
-        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 300
+        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 300 -E oa_test_audioio
 
   onnxruntime:
     name: build-test (WITH_ONNXRUNTIME)
