@@ -237,7 +237,43 @@ jobs:
         # through any timeout. Under RelWithDebInfo the tests run ~30x
         # faster, the full MSan coverage is restored, and 1800s leaves a
         # >100x margin over the worst slowdown observed.
-        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 1800 -E "oa_test_audioio"
+        #
+        # The watchdog below is the SPRINT-24 lesson kept: if anything
+        # still wedges, a test alive for >900s gets its full thread
+        # stacks dumped (before ctest's own 1800s judge fires) so the
+        # failure carries its own crime-scene photo instead of a bare
+        # "Timeout" line.
+        run: |
+          # Let gdb attach to the test processes (yama restricted mode
+          # would refuse non-parent ptrace).
+          sudo sysctl -w kernel.yama.ptrace_scope=0
+          setarch x86_64 -R ctest --test-dir build --output-on-failure \
+            --timeout 1800 -E "oa_test_audioio" &
+          ctest_pid=$!
+          mkdir -p build/test-stacks
+          declare -A first_seen
+          while kill -0 "$ctest_pid" 2>/dev/null; do
+            for tpid in $(pgrep -P "$ctest_pid"); do
+              now=$(date +%s)
+              first_seen[$tpid]=${first_seen[$tpid]:-$now}
+              if [ $((now - ${first_seen[$tpid]})) -ge 900 ] && \
+                 [ ! -f "build/test-stacks/$tpid.stack" ]; then
+                echo "::notice::dumping stacks for slow test pid=$tpid $(cat /proc/$tpid/comm 2>/dev/null || true)"
+                gdb -batch -p "$tpid" -ex "thread apply all bt" \
+                  > "build/test-stacks/$tpid.stack" 2>&1 || true
+              fi
+            done
+            sleep 30
+          done
+          wait "$ctest_pid"
+
+      - name: Upload test stacks
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msan-test-stacks
+          path: build/test-stacks/
+          if-no-files-found: ignore
 
   fuzz:
     name: build-test (fuzz, ASan+UBSan+libFuzzer)
