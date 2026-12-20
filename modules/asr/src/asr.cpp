@@ -8,14 +8,13 @@
 #include <oa/dsp/mono.hpp>
 
 #include "moonshine.hpp"
+#include "transcript.hpp"
+#include "whisper.hpp"
 #include "sherpa.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
-#include <cerrno>
-#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <unordered_map>
@@ -25,138 +24,13 @@ namespace oa {
 namespace asr {
 namespace {
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Minimal BPE tokenizer for whisper
-// ─────────────────────────────────────────────────────────────────────────────
-
-struct BPETokenizer {
-  std::unordered_map<std::string, int> vocab;
-  std::unordered_map<int, std::string> inv_vocab;
-
-  bool load(const std::string& vocab_path, const std::string& merges_path) {
-    {
-      std::ifstream f(vocab_path);
-      if (!f.is_open()) return false;
-      std::string content((std::istreambuf_iterator<char>(f)),
-                           std::istreambuf_iterator<char>());
-      
-      size_t i = 0;
-      while (i < content.size()) {
-        while (i < content.size() && (content[i] == ' ' || content[i] == '\n' || 
-               content[i] == '\r' || content[i] == '\t' || content[i] == ',')) {
-          ++i;
-        }
-        if (i >= content.size()) break;
-        
-        if (content[i] == '{' || content[i] == '}') {
-          ++i;
-          continue;
-        }
-        
-        if (content[i] != '"') {
-          ++i;
-          continue;
-        }
-        size_t key_start = i + 1;
-        size_t key_end = key_start;
-        while (key_end < content.size() && content[key_end] != '"') {
-          if (content[key_end] == '\\') key_end += 2;
-          else ++key_end;
-        }
-        if (key_end >= content.size()) break;
-        
-        std::string key = content.substr(key_start, key_end - key_start);
-        i = key_end + 1;
-        
-        while (i < content.size() && content[i] != ':') ++i;
-        if (i >= content.size()) break;
-        ++i;
-        
-        while (i < content.size() && (content[i] == ' ' || content[i] == '\t')) ++i;
-        size_t val_start = i;
-        while (i < content.size() && (isdigit(content[i]) || content[i] == '-')) ++i;
-        
-        if (i > val_start) {
-          std::string val_str = content.substr(val_start, i - val_start);
-          // strtol + range check: a corrupt vocab file with an out-of-int
-          // token id made std::stoi throw out_of_range straight through the
-          // StatusOr-facing API (review-2026-12 S-2). Negative ids skip.
-          errno = 0;
-          char* endp = nullptr;
-          const long id_long = std::strtol(val_str.c_str(), &endp, 10);
-          if (endp != val_str.c_str() + val_str.size() || errno == ERANGE ||
-              id_long < 0 || id_long > std::numeric_limits<int>::max()) {
-            continue;
-          }
-          const int id = static_cast<int>(id_long);
-          vocab[key] = id;
-          inv_vocab[id] = key;
-        }
-      }
-    }
-    
-    (void)merges_path;
-    return !vocab.empty();
-  }
-
-  std::string decode_id(int id) const {
-    auto it = inv_vocab.find(id);
-    return it != inv_vocab.end() ? it->second : "";
-  }
-
-  std::string decode_tokens(const std::vector<int>& ids) const {
-    std::string result;
-    for (int id : ids) {
-      result += decode_id(id);
-    }
-    std::string clean;
-    for (size_t i = 0; i < result.size(); ++i) {
-      if (i + 1 < result.size() && 
-          static_cast<unsigned char>(result[i]) == 0xC4 && 
-          static_cast<unsigned char>(result[i+1]) == 0xA0) {
-        clean += ' ';
-        ++i;
-      } else {
-        clean += result[i];
-      }
-    }
-    return clean;
-  }
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Whisper-specific constants
-// ─────────────────────────────────────────────────────────────────────────────
-
-constexpr int kSampleRate = 16000;
-constexpr int kNfft = 400;
-constexpr int kHopLength = 160;
-constexpr int kWinLength = 400;
-constexpr int kNmel = 80;
-constexpr int kMaxTimeFrames = 3000;
-constexpr int kMaxAudioSamples = kSampleRate * 30;
-constexpr int kVocabSize = 51865;
-
-constexpr int kStartOfTranscript = 50258;
-constexpr int kEndOfText = 50257;
-constexpr int kTranscribe = 50359;
-constexpr int kNoTimestamps = 50363;
-/// Timestamp tokens: ids [50314, 51813], each = (id - 50314) * 0.02 s.
-constexpr int kTimestampBegin = 50314;
-constexpr int kTimestampEnd = 51813;
-
-bool is_timestamp_token(int id) {
-  return id >= kTimestampBegin && id <= kTimestampEnd && id != kNoTimestamps;
-}
-
-double timestamp_seconds(int id) {
-  return static_cast<double>(id - kTimestampBegin) * 0.02;
-}
-
-// whisper-tiny has 4 decoder layers; the with-past decoder caches one
-// self-attention key/value pair per layer (plus fixed encoder cross-attention
-// key/values). A different whisper size would need this adjusted.
-constexpr int kDecoderLayers = 4;
+// The whisper family (BPE tokenizer, model constants, preprocessing,
+// greedy/KV decoding) lives in whisper.hpp / whisper.cpp behind the
+// whisper_transcribe facade; the route B transcript assembly
+// (segments, character-proportioned words, energy-valley snapping)
+// lives in transcript.hpp / transcript.cpp. kLanguageTokens and
+// kBeginSuppressTokens below stay here until the whisper prefix build
+// moves into the facade.
 
 std::unordered_map<std::string, int> kLanguageTokens = {
     {"en", 50259}, {"zh", 50260}, {"de", 50261}, {"es", 50262},
@@ -539,190 +413,8 @@ StatusOr<std::vector<int>> greedyDecodeKV(dnn::Session& decoder,
   return tokens;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Transcript assembly: timestamp tokens → segments, char-proportioned words
-// ─────────────────────────────────────────────────────────────────────────────
-
-// Energy-valley snapping radius (route B refinement, TASK-280). Same value
-// and semantics as the annotator's --asr prefill (SPRINT-13): an internal
-// word edge may move to the nearest frame-energy valley within this radius,
-// keeping word order; the first/last edge of a segment stay anchored to the
-// whisper timestamp tokens.
-constexpr double kSnapRadiusSec = 0.15;
-
-/// Move a segment's internal word edges onto nearby frame-energy valleys
-/// (no ground-truth alignment: this nudges the character-proportioned
-/// estimates, it does not re-align them). Word order is preserved and the
-/// segment bounds stay untouched; word spans remain gapless (word i's end
-/// moves together with word i+1's start).
-void snap_segment_words(Segment& seg, const analysis::VadResult& vad) {
-  const std::size_t n = seg.words.size();
-  if (n < 2) {
-    return;
-  }
-  auto valleys = analysis::energyValleys(
-      vad, analysis::TimeSegment{seg.start, seg.end});
-  if (valleys.empty()) {
-    return;
-  }
-  std::sort(valleys.begin(), valleys.end());
-
-  // Edge points: b[0] = segment start (anchored), b[i] = word i's start,
-  // b[n] = segment end (anchored).
-  std::vector<double> b(n + 1);
-  b[0] = seg.start;
-  for (std::size_t i = 0; i < n; ++i) {
-    b[i + 1] = seg.words[i].end;
-  }
-
-  for (std::size_t i = 1; i < n; ++i) {
-    double best = b[i];
-    double best_d = kSnapRadiusSec;
-    for (const double v : valleys) {
-      const double d = std::fabs(v - b[i]);
-      if (d < best_d) {
-        best_d = d;
-        best = v;
-      }
-    }
-    if (best != b[i] && best > b[i - 1]) {
-      b[i] = best;
-    }
-  }
-  for (std::size_t i = 1; i <= n; ++i) {
-    if (b[i] < b[i - 1]) {
-      b[i] = b[i - 1];
-    }
-  }
-
-  for (std::size_t i = 0; i < n; ++i) {
-    seg.words[i].start = b[i];
-    seg.words[i].end = b[i + 1];
-  }
-}
-
-/// Build a Transcript from decoded tokens. Segment bounds come from whisper
-/// timestamp tokens ((id - 50314) * 0.02 s, clamped to the clip duration);
-/// when the model suppresses timestamps the whole clip is one segment. Words
-/// inside a segment split by whitespace with time distributed by character
-/// proportion, then nudged onto nearby frame-energy valleys when `vad` is
-/// provided (route B refinement, TASK-280). `total_seconds` bounds every
-/// timestamp.
-Transcript build_transcript(const std::vector<int>& tokens, double total_seconds,
-                            const BPETokenizer* tokenizer,
-                            const analysis::VadResult* vad) {
-  Transcript result;
-  struct RawSegment {
-    double start = 0.0;
-    double end = -1.0;  // -1 = not yet bounded
-    std::vector<int> token_ids;
-  };
-  std::vector<RawSegment> raw;
-  RawSegment current;
-  current.start = 0.0;
-
-  auto clamp = [&](double t) { return std::max(0.0, std::min(t, total_seconds)); };
-
-  for (int id : tokens) {
-    if (id == kEndOfText) {
-      break;
-    }
-    if (id == kNoTimestamps) {
-      continue;  // model suppressed timestamps: keep a single full-clip segment
-    }
-    if (is_timestamp_token(id)) {
-      // Close the current segment at this boundary and open the next. The
-      // next segment starts at the boundary just consumed — reading it from
-      // the freshly constructed RawSegment would pick up its `end = -1`
-      // unbounded sentinel instead (TASK-271 follow-up, surfaced by the
-      // TASK-280 snapping invariants).
-      const double boundary = clamp(timestamp_seconds(id));
-      current.end = boundary;
-      raw.push_back(current);
-      current = RawSegment{};
-      current.start = boundary;
-      continue;
-    }
-    if (id < kEndOfText) {
-      current.token_ids.push_back(id);
-    }
-    // other special tokens (language/task) cannot appear after the prefix
-  }
-  current.end = total_seconds;
-  raw.push_back(current);
-
-  // Decode each non-empty segment's text and proportion words by characters.
-  std::string full;
-  std::size_t word_base = 0;  // result.words start index of the current segment
-  for (const RawSegment& seg : raw) {
-    if (seg.token_ids.empty() || seg.end <= seg.start) {
-      continue;
-    }
-    Segment out;
-    out.start = seg.start;
-    out.end = seg.end;
-    if (tokenizer != nullptr) {
-      out.text = tokenizer->decode_tokens(seg.token_ids);
-      const auto is_ws = [](char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-      };
-      std::size_t b = 0, e = out.text.size();
-      while (b < e && is_ws(out.text[b])) ++b;
-      while (e > b && is_ws(out.text[e - 1])) --e;
-      out.text = out.text.substr(b, e - b);
-    }
-
-    if (!out.text.empty()) {
-      std::vector<std::string> words;
-      std::size_t i = 0;
-      while (i < out.text.size()) {
-        while (i < out.text.size() && out.text[i] == ' ') ++i;
-        std::size_t b = i;
-        while (i < out.text.size() && out.text[i] != ' ') ++i;
-        if (i > b) {
-          words.push_back(out.text.substr(b, i - b));
-        }
-      }
-      if (!words.empty()) {
-        std::size_t total_chars = 0;
-        for (const std::string& w : words) {
-          total_chars += w.size();
-        }
-        const double span = out.end - out.start;
-        double acc = 0.0;
-        for (std::size_t w = 0; w < words.size(); ++w) {
-          Word out_w;
-          out_w.text = words[w];
-          out_w.start = out.start + span * (static_cast<double>(acc) /
-                                            static_cast<double>(total_chars));
-          acc += words[w].size();
-          out_w.end = (w + 1 == words.size())
-                          ? out.end
-                          : out.start + span * (static_cast<double>(acc) /
-                                                static_cast<double>(total_chars));
-          out.words.push_back(out_w);
-          result.words.push_back(out_w);
-        }
-      }
-    }
-
-    if (vad != nullptr) {
-      snap_segment_words(out, *vad);
-      for (std::size_t i = 0; i < out.words.size(); ++i) {
-        result.words[word_base + i] = out.words[i];
-      }
-    }
-    word_base += out.words.size();
-
-    if (!result.segments.empty()) {
-      full += ' ';
-    }
-    full += out.text;
-    result.segments.push_back(std::move(out));
-  }
-  result.text = full;
-  return result;
-}
+// Transcript assembly (build_transcript, snap_segment_words) lives in
+// transcript.hpp / transcript.cpp.
 
 }  // namespace
 
