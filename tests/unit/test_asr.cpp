@@ -32,6 +32,12 @@ std::string get_model_path() {
   if (env && std::strlen(env) > 0) {
     return std::string(env);
   }
+  // The sherpa-offline suite likewise points at a
+  // architecture=sherpa-zipformer-transducer bundle (TASK-274).
+  env = std::getenv("OPENAUDIO_SHERPA_MODEL_DIR");
+  if (env && std::strlen(env) > 0) {
+    return std::string(env);
+  }
   return "";
 }
 
@@ -84,6 +90,100 @@ int main() {
     }
     std::cout << "test_asr: OPENAUDIO_ASR_MODEL_DIR not set, skipping" << std::endl;
     return 0;
+  }
+
+  // ── sherpa-zipformer-transducer bundle (TASK-274) ────────────────────────
+  // The MANIFEST architecture key routes Recognizer::create to the sherpa
+  // path; the assertions then follow the bundle's own test_wavs ground truth
+  // (LibriSpeech clip 1089-134686-0001, greedy decoding is deterministic).
+  {
+    const std::string manifest_path = model_path + "/MANIFEST";
+    std::ifstream mf(manifest_path);
+    std::string manifest_text((std::istreambuf_iterator<char>(mf)),
+                              std::istreambuf_iterator<char>());
+    if (manifest_text.find("sherpa-zipformer-transducer") != std::string::npos) {
+      // MANIFEST-routed but a model file missing must fail with the file name.
+      {
+        const std::string broken_dir = "oa_test_asr_sherpa_broken";
+        std::filesystem::create_directories(broken_dir);
+        {
+          std::ofstream ofs(broken_dir + "/MANIFEST");
+          ofs << "schema_version = 1\nname = broken-sherpa\nlicense = Apache-2.0\n"
+                 "architecture = sherpa-zipformer-transducer\n"
+                 "encoder = missing-encoder.onnx\ndecoder = missing-decoder.onnx\n"
+                 "joiner = missing-joiner.onnx\ntokens = missing-tokens.txt\n";
+        }
+        oa::asr::Options broken;
+        broken.model_path = broken_dir;
+        auto rejected = oa::asr::Recognizer::create(broken);
+        CHECK(!rejected.ok());
+        std::cout << "test_asr: broken sherpa bundle msg: "
+                  << rejected.status().message() << std::endl;
+        CHECK(rejected.status().message().find("sherpa") != std::string::npos);
+        std::filesystem::remove_all(broken_dir);
+      }
+
+      const std::string wav_path = model_path + "/test_wavs/0.wav";
+      auto sherpa_audio = oa::audiocodecs::read(wav_path);
+      if (!sherpa_audio.ok()) {
+        std::cerr << "test_asr: failed to read " << wav_path << ": "
+                  << sherpa_audio.status().message() << std::endl;
+        return 1;
+      }
+
+      oa::asr::Options sherpa_options;
+      sherpa_options.model_path = model_path;
+      auto sherpa_result = oa::asr::transcribe(sherpa_audio.value(), sherpa_options);
+      if (!sherpa_result.ok()) {
+        std::cerr << "test_asr: sherpa transcription failed: "
+                  << sherpa_result.status().message() << std::endl;
+        return 1;
+      }
+      const auto& sherpa = sherpa_result.value();
+      std::cout << "test_asr: sherpa transcript: " << sherpa.text << std::endl;
+
+      const std::string expected =
+          "AFTER EARLY NIGHTFALL THE YELLOW LAMPS WOULD LIGHT UP HERE AND "
+          "THERE THE SQUALID QUARTER OF THE BROTHELS";
+      std::string sherpa_upper = sherpa.text;
+      std::transform(sherpa_upper.begin(), sherpa_upper.end(),
+                     sherpa_upper.begin(), ::toupper);
+      if (sherpa_upper != expected) {
+        std::cerr << "test_asr: sherpa transcript mismatch\n  got:      "
+                  << sherpa.text << "\n  expected: " << expected << std::endl;
+        return 1;
+      }
+
+      // Structure: one full-clip segment, words non-empty and monotonic.
+      const double sherpa_secs =
+          static_cast<double>(sherpa_audio.value().num_frames()) /
+          static_cast<double>(sherpa_audio.value().sample_rate());
+      CHECK(sherpa.segments.size() == 1);
+      CHECK(!sherpa.words.empty());
+      CHECK(sherpa.segments[0].start == 0.0);
+      CHECK(sherpa.segments[0].end <= sherpa_secs + 1e-6);
+      for (std::size_t i = 0; i < sherpa.words.size(); ++i) {
+        CHECK(sherpa.words[i].end >= sherpa.words[i].start);
+        if (i > 0) {
+          CHECK(sherpa.words[i].start >= sherpa.words[i - 1].start);
+        }
+      }
+      CHECK(sherpa.words.front().start < 2.0);
+      CHECK(sherpa.words.back().end > 0.5 * sherpa_secs);
+
+      // Reusable recognizer: deterministic across calls, identical text.
+      auto sherpa_rec = oa::asr::Recognizer::create(sherpa_options);
+      CHECK(sherpa_rec.ok());
+      auto s1 = sherpa_rec.value().transcribe(sherpa_audio.value());
+      auto s2 = sherpa_rec.value().transcribe(sherpa_audio.value());
+      CHECK(s1.ok() && s2.ok());
+      CHECK(s1.value().text == sherpa.text);
+      CHECK(s2.value().text == sherpa.text);
+      CHECK(s1.value().words.size() == sherpa.words.size());
+
+      std::cout << "test_asr: sherpa suite OK" << std::endl;
+      return 0;
+    }
   }
 
   // Check if model files exist

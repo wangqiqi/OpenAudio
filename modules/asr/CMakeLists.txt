@@ -3,4 +3,5 @@ oa_add_module(asr
   SOURCES
     src/asr.cpp
     src/moonshine.cpp
+    src/sherpa.cpp
 )

@@ -325,7 +325,10 @@ what remains is the deferred vocoder and one piece of housekeeping.
   character proportioning); `oa::analysis` `NeuralVad` / `vadNeural`
   (silero-vad v5 via `oa::dnn`, external MIT bundle);
   `scripts/verify_real_models.py --suite whisper|silero-vad` real-model
-  harness (pinned ORT 1.26.0).
+  harness (pinned ORT 1.26.0); sherpa-onnx zipformer offline transducer
+  bundles (MANIFEST-routed `architecture = sherpa-zipformer-transducer`,
+  in-tree kaldi fbank + greedy decoder/joiner loop,
+  `--suite sherpa-offline` against the Apache-2.0 bundle ground truth).
 - **Docs integrity sweep** — README/CHANGELOG/architecture/modules/
   building/api-conventions aligned with the shipped surface; dependency
   honesty (`OA_DEPS_asr` drops unused `features`); tts/generation

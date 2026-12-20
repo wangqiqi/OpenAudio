@@ -7,6 +7,7 @@
 #include <oa/dsp/mono.hpp>
 
 #include "moonshine.hpp"
+#include "sherpa.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -655,8 +656,10 @@ Transcript build_transcript(const std::vector<int>& tokens, double total_seconds
 struct Recognizer::Impl {
   Options options;
   /// bundle architecture switch (MANIFEST `architecture = moonshine` routes to
-  /// the moonshine path; everything else stays on the whisper pipeline).
+  /// the moonshine path, `sherpa-zipformer-transducer` to the sherpa path;
+  /// everything else stays on the whisper pipeline).
   bool moonshine = false;
+  bool sherpa = false;
   dnn::Session encoder;
   dnn::Session decoder;
   /// Optional decoder_with_past_model.onnx session (loaded only when
@@ -671,10 +674,19 @@ struct Recognizer::Impl {
   dnn::Session ms_encoder;
   dnn::Session ms_decoder;
   MoonshineTokenizer ms_tokenizer;
+  /// sherpa-onnx transducer path sessions/tokenizer (encoder/decoder/joiner
+  /// int8 ONNX + tokens.txt; filenames come from the bundle MANIFEST).
+  dnn::Session sh_encoder;
+  dnn::Session sh_decoder;
+  dnn::Session sh_joiner;
+  SherpaTokenizer sh_tokenizer;
 
   /// Run the full pipeline (preprocess -> encode -> greedy decode -> tokenize)
   /// on one clip, reusing the already-loaded sessions and tokenizer.
   StatusOr<Transcript> run(const AudioBuffer& audio) {
+    if (sherpa) {
+      return sherpa_transcribe(sh_encoder, sh_decoder, sh_joiner, sh_tokenizer, audio);
+    }
     if (moonshine) {
       // vadNeural expects the bundle directory (silero_vad.onnx + MANIFEST);
       // the moonshine MANIFEST doubles as the VAD bundle manifest (MIT).
@@ -806,6 +818,67 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
                            "asr: failed to load moonshine decoder: " + options.model_path);
     }
     if (auto st = impl->ms_tokenizer.load(options.model_path + "/tokenizer.bin"); !st.ok()) {
+      return Status::error(StatusCode::BackendError, "asr: " + st.message());
+    }
+
+    Recognizer recognizer;
+    recognizer.impl_ = std::move(impl);
+    return recognizer;
+  }
+
+  // `architecture = sherpa-zipformer-transducer` selects the sherpa offline
+  // transducer path: encoder/decoder/joiner int8 ONNX sessions + tokens.txt,
+  // with filenames declared in the MANIFEST (a bundle must be self-describing
+  // — sherpa-onnx releases carry epoch-tagged names).
+  const bool is_sherpa = manifest.ok() &&
+                         manifest.value().get("architecture") ==
+                             "sherpa-zipformer-transducer";
+  if (is_sherpa) {
+    const auto& mf = manifest.value();
+    const std::string encoder_file = mf.get("encoder");
+    const std::string decoder_file = mf.get("decoder");
+    const std::string joiner_file = mf.get("joiner");
+    const std::string tokens_file = mf.get("tokens");
+    if (encoder_file.empty() || decoder_file.empty() || joiner_file.empty() ||
+        tokens_file.empty()) {
+      return Status::error(StatusCode::InvalidArg,
+                           "asr: sherpa bundle MANIFEST must declare encoder, "
+                           "decoder, joiner and tokens file names: " +
+                               options.model_path);
+    }
+
+    auto impl = std::make_unique<Impl>();
+    impl->options = options;
+    impl->sherpa = true;
+
+    auto load_session = [&](dnn::Session& session, const std::string& file,
+                            const char* what) -> Status {
+      auto backend = dnn::createBackend("onnxruntime");
+      if (!backend) {
+        return Status::error(StatusCode::BackendError,
+                             std::string("asr: failed to create ORT backend (sherpa ") +
+                                 what + ")");
+      }
+      session = dnn::Session(std::move(backend));
+      auto st = session.load(options.model_path + "/" + file);
+      if (!st.ok()) {
+        return Status::error(StatusCode::BackendError,
+                             std::string("asr: failed to load sherpa ") + what +
+                                 ": " + file);
+      }
+      return Status::OK();
+    };
+    if (auto st = load_session(impl->sh_encoder, encoder_file, "encoder"); !st.ok()) {
+      return st;
+    }
+    if (auto st = load_session(impl->sh_decoder, decoder_file, "decoder"); !st.ok()) {
+      return st;
+    }
+    if (auto st = load_session(impl->sh_joiner, joiner_file, "joiner"); !st.ok()) {
+      return st;
+    }
+    if (auto st = impl->sh_tokenizer.load(options.model_path + "/" + tokens_file);
+        !st.ok()) {
       return Status::error(StatusCode::BackendError, "asr: " + st.message());
     }
 

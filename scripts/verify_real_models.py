@@ -12,6 +12,9 @@ Suites:
                 silero-vad ONNX bundle.
     moonshine   Same ORT stack, run oa_test_asr against a real moonshine
                 tiny-en ORT bundle (architecture=moonshine MANIFEST).
+    sherpa-offline  Same ORT stack, run oa_test_asr against a real
+                sherpa-onnx zipformer-small int8 transducer bundle
+                (architecture=sherpa-zipformer-transducer MANIFEST).
 
 Model root comes from OPENAUDIO_ASR_MODEL_DIR / OPENAUDIO_VAD_MODEL_DIR
 (default /data/models); the bundle directory itself also works.
@@ -53,6 +56,12 @@ SUITES = {
         "env": "OPENAUDIO_VAD_MODEL_DIR",
         "bundle": "silero-vad",
         "marker": "silero_vad.onnx",
+    },
+    "sherpa-offline": {
+        "test": "oa_test_asr",
+        "env": "OPENAUDIO_SHERPA_MODEL_DIR",
+        "bundle": "sherpa-zipformer-small-en-2023-06-26",
+        "marker": "encoder-epoch-99-avg-1.int8.onnx",
     },
     # "moonshine" is BLOCKED (SPIKE-281): the quantized tiny-en .ort bundle
     # produces correct text only under moonshine-voice's bundled vcpkg ORT

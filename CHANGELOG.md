@@ -23,6 +23,16 @@ All notable changes to OpenAudio are documented in this file.
   timestamp tokens + character proportioning); `Recognizer::create` enforces
   the bundle MANIFEST when present; `scripts/verify_real_models.py` runs the
   real-model suites against a pinned ONNX Runtime.
+- **asr**: sherpa-onnx offline transducer bundles — a second ASR family
+  routed by the MANIFEST `architecture = sherpa-zipformer-transducer` key
+  (encoder/decoder/joiner int8 ONNX + `tokens.txt`, filenames declared in
+  the MANIFEST). The in-tree front end reproduces the kaldi fbank the
+  zipformer models were trained on (povey window, 0.97 pre-emphasis with
+  the `d[0] *= 1-p` variant, DC-offset removal, reflected frame edges, HTK
+  mel 20–7600 Hz, log floored at `FLT_EPSILON`) and the greedy transducer
+  loop emits tokens per frame until blank; `verify_real_models.py --suite
+  sherpa-offline` verifies against the Apache-2.0 zipformer-small bundle's
+  own ground truth.
 - **scripts**: `verify_optional_codec.py` — fail-closed `WITH_FLAC` /
   `WITH_OPUS` stack checks in dedicated build trees.
 - **ci**: a MemorySanitizer job joins the workflow — clang, Debug, with
