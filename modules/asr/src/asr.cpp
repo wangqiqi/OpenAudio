@@ -6,6 +6,8 @@
 #include <oa/dsp/resample.hpp>
 #include <oa/dsp/mono.hpp>
 
+#include "moonshine.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -652,6 +654,9 @@ Transcript build_transcript(const std::vector<int>& tokens, double total_seconds
 
 struct Recognizer::Impl {
   Options options;
+  /// bundle architecture switch (MANIFEST `architecture = moonshine` routes to
+  /// the moonshine path; everything else stays on the whisper pipeline).
+  bool moonshine = false;
   dnn::Session encoder;
   dnn::Session decoder;
   /// Optional decoder_with_past_model.onnx session (loaded only when
@@ -661,10 +666,20 @@ struct Recognizer::Impl {
   bool decoder_past_ready = false;
   BPETokenizer tokenizer;
   bool tokenizer_ready = false;
+  /// Moonshine path sessions/tokenizer (encoder_model.ort +
+  /// decoder_model_merged.ort + tokenizer.bin).
+  dnn::Session ms_encoder;
+  dnn::Session ms_decoder;
+  MoonshineTokenizer ms_tokenizer;
 
   /// Run the full pipeline (preprocess -> encode -> greedy decode -> tokenize)
   /// on one clip, reusing the already-loaded sessions and tokenizer.
   StatusOr<Transcript> run(const AudioBuffer& audio) {
+    if (moonshine) {
+      // vadNeural expects the bundle directory (silero_vad.onnx + MANIFEST);
+      // the moonshine MANIFEST doubles as the VAD bundle manifest (MIT).
+      return moonshine_transcribe(ms_encoder, ms_decoder, ms_tokenizer, audio, options.model_path);
+    }
     auto mel_result = preprocessAudio(audio);
     if (!mel_result.ok()) {
       return Status::error(StatusCode::InvalidArg, "asr: audio preprocessing failed");
@@ -753,6 +768,50 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
   } else {
     log_line(LogLevel::Info, "asr: no MANIFEST in " + options.model_path +
                                  " — legacy bundle, license validation skipped");
+  }
+
+  // Bundle architecture routing: `architecture = moonshine` selects the
+  // moonshine path (raw-waveform encoder + merged cache-branch decoder +
+  // tokenizer.bin); every other bundle stays on the whisper pipeline.
+  const bool is_moonshine =
+      manifest.ok() && manifest.value().get("architecture") == "moonshine";
+  if (is_moonshine) {
+    if (options.kv_cache) {
+      log_line(LogLevel::Warning,
+               "asr: kv_cache is a whisper-bundle option; ignored for moonshine bundles");
+    }
+    auto impl = std::make_unique<Impl>();
+    impl->options = options;
+    impl->moonshine = true;
+
+    auto enc_backend = dnn::createBackend("onnxruntime");
+    if (!enc_backend) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: failed to create ORT backend (moonshine encoder)");
+    }
+    impl->ms_encoder = dnn::Session(std::move(enc_backend));
+    if (auto st = impl->ms_encoder.load(options.model_path + "/encoder_model.ort"); !st.ok()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: failed to load moonshine encoder: " + options.model_path);
+    }
+    auto dec_backend = dnn::createBackend("onnxruntime");
+    if (!dec_backend) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: failed to create ORT backend (moonshine decoder)");
+    }
+    impl->ms_decoder = dnn::Session(std::move(dec_backend));
+    if (auto st = impl->ms_decoder.load(options.model_path + "/decoder_model_merged.ort");
+        !st.ok()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: failed to load moonshine decoder: " + options.model_path);
+    }
+    if (auto st = impl->ms_tokenizer.load(options.model_path + "/tokenizer.bin"); !st.ok()) {
+      return Status::error(StatusCode::BackendError, "asr: " + st.message());
+    }
+
+    Recognizer recognizer;
+    recognizer.impl_ = std::move(impl);
+    return recognizer;
   }
 
   auto impl = std::make_unique<Impl>();

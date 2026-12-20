@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -80,35 +81,54 @@ class OrtBackend : public InferenceBackend {
       // ORT keeps pointers, not copies: the buffers and shapes must outlive Run.
       std::vector<std::vector<float>> float_buffers;
       std::vector<std::vector<std::int64_t>> int64_buffers;
+      // bool buffers: ORT wants bool*, our storage is uint8_t (0/1) — staged.
+      std::vector<std::unique_ptr<bool[]>> bool_buffers;
       std::vector<std::vector<std::int64_t>> shapes;
       std::vector<Ort::Value> values;
       float_buffers.reserve(inputs.size());
       int64_buffers.reserve(inputs.size());
       shapes.reserve(inputs.size());
       values.reserve(inputs.size());
-      for (const Tensor& input : inputs) {
+      for (std::size_t in_idx = 0; in_idx < inputs.size(); ++in_idx) {
+        const Tensor& input = inputs[in_idx];
+        const std::string at = " (input " + std::to_string(in_idx) +
+                               (in_idx < in_names.size() ? ": " + in_names[in_idx] : "") + ")";
         // Rank-0 scalar tensors (silero-vad's sr flag) are valid ONNX inputs:
         // empty shape, exactly one element. Anything else must declare shape.
         if (input.shape.empty() && input.numel() != 1) {
           return Status::error(StatusCode::InvalidArg,
-                               "dnn::onnxruntime: empty input tensor shape (only "
-                               "single-element scalars may omit the shape)");
+                               "dnn::onnxruntime: empty input tensor shape" + at +
+                                   " (only single-element scalars may omit the shape)");
         }
         shapes.emplace_back(input.shape.begin(), input.shape.end());
         if (input.type == DataType::Int64) {
           if (input.i64_data.empty()) {
             return Status::error(StatusCode::InvalidArg,
-                                 "dnn::onnxruntime: empty int64 input tensor");
+                                 "dnn::onnxruntime: empty int64 input tensor" + at);
           }
           float_buffers.emplace_back();  // unused placeholder
           int64_buffers.push_back(input.i64_data);
+          bool_buffers.emplace_back();
+        } else if (input.type == DataType::Bool) {
+          if (input.b_data.empty()) {
+            return Status::error(StatusCode::InvalidArg,
+                                 "dnn::onnxruntime: empty bool input tensor" + at);
+          }
+          float_buffers.emplace_back();  // unused placeholder
+          int64_buffers.emplace_back();  // unused placeholder
+          auto buf = std::make_unique<bool[]>(input.b_data.size());
+          for (std::size_t i = 0; i < input.b_data.size(); ++i) {
+            buf[i] = input.b_data[i] != 0;
+          }
+          bool_buffers.push_back(std::move(buf));
         } else {
           if (input.data.empty()) {
             return Status::error(StatusCode::InvalidArg,
-                                 "dnn::onnxruntime: empty float input tensor");
+                                 "dnn::onnxruntime: empty float input tensor" + at);
           }
           float_buffers.push_back(input.data);
           int64_buffers.emplace_back();  // unused placeholder
+          bool_buffers.emplace_back();
         }
       }
       Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
@@ -116,6 +136,10 @@ class OrtBackend : public InferenceBackend {
         if (inputs[i].type == DataType::Int64) {
           values.push_back(Ort::Value::CreateTensor<std::int64_t>(
               memory, int64_buffers[i].data(), int64_buffers[i].size(), shapes[i].data(),
+              shapes[i].size()));
+        } else if (inputs[i].type == DataType::Bool) {
+          values.push_back(Ort::Value::CreateTensor<bool>(
+              memory, bool_buffers[i].get(), inputs[i].b_data.size(), shapes[i].data(),
               shapes[i].size()));
         } else {
           values.push_back(Ort::Value::CreateTensor<float>(
@@ -145,6 +169,10 @@ class OrtBackend : public InferenceBackend {
           tensor.type = DataType::Int64;
           const std::int64_t* data = value.GetTensorData<std::int64_t>();
           tensor.i64_data.assign(data, data + count);
+        } else if (elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL) {
+          tensor.type = DataType::Bool;
+          const bool* data = value.GetTensorData<bool>();
+          tensor.b_data.assign(data, data + count);
         } else {
           tensor.type = DataType::Float32;
           const float* data = value.GetTensorData<float>();

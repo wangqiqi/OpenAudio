@@ -11,13 +11,14 @@ namespace oa {
 namespace dnn {
 
 /// Tensor data type (compat layer; maps to ORT/TF types internally).
-enum class DataType { Float32, Int64 };
+enum class DataType { Float32, Int64, Bool };
 
 /// Framework-agnostic tensor (compat layer; not ORT/TF types).
 struct Tensor {
   DataType type = DataType::Float32;
   std::vector<float> data;                /// Used when type == Float32
   std::vector<std::int64_t> i64_data;     /// Used when type == Int64
+  std::vector<std::uint8_t> b_data;       /// Used when type == Bool (0/1 per element)
   std::vector<std::int64_t> shape;
 
   std::size_t numel() const {

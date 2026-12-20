@@ -26,6 +26,12 @@ std::string get_model_path() {
   if (env && std::strlen(env) > 0) {
     return std::string(env);
   }
+  // The moonshine suite reuses this test binary against a moonshine bundle
+  // (architecture=moonshine MANIFEST routes Recognizer::create internally).
+  env = std::getenv("OPENAUDIO_MOONSHINE_MODEL_DIR");
+  if (env && std::strlen(env) > 0) {
+    return std::string(env);
+  }
   return "";
 }
 

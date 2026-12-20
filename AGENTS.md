@@ -46,7 +46,7 @@ docs/
 | `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O | `core` |
 | `gui` | message-driven widgets + annotation editor + X11 window backend (`run_x11`, dlopen, headless-safe) | `annotation`, `core` |
 | `dnn` | inference compat layer | `core` |
-| `asr` / `tts` / `generation` | task APIs | via `dnn` + features/dsp as listed |
+| `asr` / `tts` / `generation` | task APIs | via `dnn` + `analysis` (asr VAD) + features/dsp as listed |
 | `capi` | C ABI facade (`oa/capi/*.h`) for bindings | `features`, `audiocodecs`, … |
 | `opencv_bridge` | optional `Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat` | `core` (+ OpenCV) |
 

@@ -89,6 +89,19 @@ int main() {
   std::cout << "test_dnn: onnxruntime backend not built (WITH_ONNXRUNTIME=OFF)\n";
 #endif
 
+  // Bool tensor storage (TASK-273: silero use_cache_branch / moonshine flag
+  // inputs ride on DataType::Bool; the compat layer stores 0/1 bytes).
+  {
+    oa::dnn::Tensor b;
+    b.type = oa::dnn::DataType::Bool;
+    b.shape = {1, 2};
+    b.b_data = {1, 0};
+    CHECK(b.numel() == 2);
+    oa::dnn::Tensor copy = b;
+    CHECK(copy.type == oa::dnn::DataType::Bool);
+    CHECK(copy.b_data.size() == 2 && copy.b_data[0] == 1 && copy.b_data[1] == 0);
+  }
+
   // --- bundle MANIFEST + license admission (TASK-270, D2 policy) ---
   {
     const auto good = make_bundle("good",

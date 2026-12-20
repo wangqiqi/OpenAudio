@@ -10,6 +10,8 @@ Suites:
                 real whisper bundle.
     silero-vad  Same ORT stack, run oa_test_analysis against a real
                 silero-vad ONNX bundle.
+    moonshine   Same ORT stack, run oa_test_asr against a real moonshine
+                tiny-en ORT bundle (architecture=moonshine MANIFEST).
 
 Model root comes from OPENAUDIO_ASR_MODEL_DIR / OPENAUDIO_VAD_MODEL_DIR
 (default /data/models); the bundle directory itself also works.
@@ -52,6 +54,11 @@ SUITES = {
         "bundle": "silero-vad",
         "marker": "silero_vad.onnx",
     },
+    # "moonshine" is BLOCKED (SPIKE-281): the quantized tiny-en .ort bundle
+    # produces correct text only under moonshine-voice's bundled vcpkg ORT
+    # build (v1.18.0); PyPI/C++ ORT 1.18~1.26 all hallucinate. Re-enable once
+    # a compatible export (e.g. fp16 ONNX + dnn Float16) is validated. The
+    # in-tree moonshine path, tokenizer reader and MANIFEST routing stay.
 }
 
 
