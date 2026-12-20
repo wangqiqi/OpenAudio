@@ -219,6 +219,71 @@ jobs:
       - name: Test
         run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 300 -E oa_test_audioio
 
+  fuzz:
+    name: build-test (fuzz, ASan+UBSan+libFuzzer)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build clang
+
+      # Parser surfaces under coverage-guided fuzzing (libFuzzer plan B).
+      # The library is instrumented with ASan+UBSan (fuzzer-no-link: the
+      # engine main comes from the fuzz targets themselves); the replay
+      # driver runs first so the shared corpus is regression-checked on
+      # every push before any timeboxed exploration starts.
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined,fuzzer-no-link" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined,fuzzer-no-link" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DOPENAUDIO_BUILD_LIST=core,annotation,audiocodecs \
+            -DBUILD_OA_FUZZ=ON \
+            -DBUILD_OA_TESTS=ON \
+            -DBUILD_OA_SAMPLES=OFF
+
+      - name: Build
+        run: cmake --build build -j
+
+      # setarch -R: sanitizer shadow mappings clash with ASLR the same way
+      # the TSan/MSan jobs handle it (ADDR_NO_RANDOMIZE sidesteps it
+      # unprivileged).
+      - name: Replay corpus
+        run: setarch x86_64 -R ctest --test-dir build -R oa_test_fuzz_replay --output-on-failure
+
+      # Timeboxed exploration. Seeds are COPIED into a scratch corpus: the
+      # engine writes minimized inputs back into the directory it is given,
+      # and the committed corpus must stay byte-stable (SHA256SUMS).
+      - name: Fuzz (timeboxed)
+        run: |
+          setarch x86_64 -R bash -c '
+          set -e
+          mkdir -p artifacts corpus-run
+          for surface in wav json textgrid ctm rttm; do
+            rm -rf corpus-run
+            cp -r tests/fuzz/corpus/$surface corpus-run
+            ./build/tests/fuzz/fuzz_$surface corpus-run \
+              -max_total_time=120 -max_len=8192 -rss_limit_mb=2048 \
+              -artifact_prefix=$OLDPWD/artifacts/
+          done
+          '
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: artifacts/
+          if-no-files-found: ignore
+
   onnxruntime:
     name: build-test (WITH_ONNXRUNTIME)
     runs-on: ubuntu-latest
