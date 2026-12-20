@@ -266,13 +266,13 @@ jobs:
         run: |
           setarch x86_64 -R bash -c '
           set -e
-          mkdir -p artifacts corpus-run
+          mkdir -p "$PWD/artifacts" corpus-run
           for surface in wav json textgrid ctm rttm; do
             rm -rf corpus-run
             cp -r tests/fuzz/corpus/$surface corpus-run
-            ./build/tests/fuzz/fuzz_$surface corpus-run \
+            ./build/tests/fuzz_$surface corpus-run \
               -max_total_time=120 -max_len=8192 -rss_limit_mb=2048 \
-              -artifact_prefix=$OLDPWD/artifacts/
+              -artifact_prefix="$PWD"/artifacts/
           done
           '
 
