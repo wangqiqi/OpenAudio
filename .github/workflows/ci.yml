@@ -174,6 +174,13 @@ jobs:
       # Build a minimal libc++/libc++abi with MSan (LLVM_USE_SANITIZER
       # drives -fsanitize=memory on the runtimes build) and point the
       # project build at it via -nostdinc++ -isystem + -L/-rpath below.
+      #
+      # RelWithDebInfo, not Debug: MSan instrumentation under -O0 runs
+      # test_dsp at ~185s locally (30x slower than -O2 at ~6s, numerics
+      # bit-identical). On a slow hosted runner (see the Test step) that
+      # baseline is what wedged the job into its timeout; -O2 keeps the
+      # job fast on any host while the sanitizer flags apply to every
+      # configuration (SPIKE-289).
       - name: Build MSan-instrumented libc++
         run: |
           git clone --depth 1 --branch llvmorg-19.1.7 \
@@ -194,7 +201,7 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_C_COMPILER=clang \
             -DCMAKE_CXX_COMPILER=clang++ \
-            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_C_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins" \
             -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -stdlib=libc++ -nostdinc++ -isystem $PWD/msan-libcxx/include/c++/v1" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -stdlib=libc++ -L$PWD/msan-libcxx/lib -lc++ -lc++abi -Wl,-rpath,$PWD/msan-libcxx/lib" \
@@ -217,15 +224,20 @@ jobs:
       # writes have no MSan shadow, a standing false positive. Its sanitizer
       # coverage lives in the TSan and ASan+UBSan jobs.
       - name: Test
-        # oa_test_audioio: opens real ALSA devices (excluded since SPRINT-22).
-        # oa_test_dsp / oa_itest_wav_tsm: intermittent MSan-only hangs - 2 of
-        # the last 4 MSan runs wedged past a 900s timeout on exactly these
-        # two tests while every other job (including a same-length fuzz run)
-        # stayed normal, and a rerun of the same commit went green. Suspected
-        # parallel_for race under MSan; tracked as SPIKE-289. Their memory
-        # safety stays covered by the ASan+UBSan and TSan jobs; MSan keeps
-        # the remaining 20 tests.
-        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 900 -E "oa_test_audioio|oa_test_dsp|oa_itest_wav_tsm"
+        # oa_test_audioio: opens real ALSA devices (excluded since SPRINT-22);
+        # its sanitizer coverage lives in the TSan and ASan+UBSan jobs.
+        #
+        # SPRINT-24 excluded oa_test_dsp / oa_itest_wav_tsm here for
+        # "intermittent hangs"; SPIKE-289 traced those to GitHub runner VM
+        # slowdown, not a tree bug: both stuck runs landed on Azure eastus
+        # hosts running every test 3.8-7.6x slower (even thread-pool- and
+        # SIMD-free ones), while green runs landed on faster hosts, and a
+        # same-commit rerun went green. The old Debug build's ~185s
+        # test_dsp baseline multiplied by that slowdown blew straight
+        # through any timeout. Under RelWithDebInfo the tests run ~30x
+        # faster, the full MSan coverage is restored, and 1800s leaves a
+        # >100x margin over the worst slowdown observed.
+        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 1800 -E "oa_test_audioio"
 
   fuzz:
     name: build-test (fuzz, ASan+UBSan+libFuzzer)
