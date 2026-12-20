@@ -160,9 +160,11 @@ jobs:
           sudo apt-get update -qq
           # clang for -fsanitize=memory; libx11-dev is headers only for
           # the gui/highgui X11 backends (runtime dlopen, see above).
-          # audioio joins the sanitizer build list, same as the TSan job:
-          # its device test soft-skips when headless (dlopen'd ALSA absent
-          # on the runner).
+          # audioio stays out of the MSan build list: its device test dlopens
+          # the system libasound (preinstalled on the runner despite the
+          # headless assumption), and uninstrumented-library writes are a
+          # standing MSan false positive. The audioio surface keeps full
+          # sanitizer coverage in the TSan and ASan+UBSan jobs.
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build clang libx11-dev
 
@@ -197,7 +199,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fsanitize=memory -fsanitize-memory-track-origins -stdlib=libc++ -nostdinc++ -isystem $PWD/msan-libcxx/include/c++/v1" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=memory -stdlib=libc++ -L$PWD/msan-libcxx/lib -lc++ -lc++abi -Wl,-rpath,$PWD/msan-libcxx/lib" \
             -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=memory -stdlib=libc++ -L$PWD/msan-libcxx/lib -lc++ -lc++abi" \
-            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,highgui,annotation,gui,audioio \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,highgui,annotation,gui \
             -DOPENAUDIO_CAPI_SHARED=OFF \
             -DBUILD_OA_TESTS=ON \
             -DBUILD_OA_SAMPLES=OFF
