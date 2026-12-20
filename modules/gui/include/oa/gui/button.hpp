@@ -24,6 +24,11 @@ class Button : public Widget {
 
   bool pressed() const { return pressed_; }
 
+  /// True while the cursor sits on the button (mouse-move driven). Best
+  /// effort: without Enter/Leave messages a fast exit only re-syncs at the
+  /// next move routed here or at a captured release.
+  bool hovered() const { return hovered_; }
+
   bool handle_message(const Message& msg) override;
   void paint(Surface& s) override;
   bool captures_mouse() const override { return pressed_; }
@@ -32,6 +37,7 @@ class Button : public Widget {
   std::string text_;
   std::function<void()> on_click_;
   bool pressed_ = false;
+  bool hovered_ = false;
 };
 
 }  // namespace gui

@@ -430,6 +430,41 @@ int main() {
     pb2.paint_tree(sb2);
     CHECK(sb2.pixel_at(Point{0, 0}) == colors::gray);  // pressed backdrop
 
+    // --- TASK-288: Button hover/disabled visual states ---
+    // A move over the idle button lights it up white.
+    Button hb("A");
+    hb.set_bounds(Rect{0, 0, 20, 10});
+    CHECK(!hb.hovered());
+    hb.handle_message(Message{MessageType::MouseMove, Point{10, 5}});  // hover never consumes (return false) — it must not swallow events
+    CHECK(hb.hovered());
+    RasterSurface sh(20, 10);
+    hb.paint_tree(sh);
+    CHECK(sh.pixel_at(Point{0, 0}) == colors::white);  // hover backdrop
+    // Press wins over hover; a captured drag out un-hovers (gray body).
+    CHECK(hb.handle_message(Message{MessageType::MouseDown, Point{10, 5}}));
+    CHECK(hb.handle_message(Message{MessageType::MouseMove, Point{50, 50}}));
+    CHECK(!hb.hovered());
+    RasterSurface sh2(20, 10);
+    hb.paint_tree(sh2);
+    CHECK(sh2.pixel_at(Point{0, 0}) == colors::gray);  // pressed backdrop
+    // Release outside: the capture release point is authoritative — idle.
+    CHECK(hb.handle_message(Message{MessageType::MouseUp, Point{50, 50}}));
+    CHECK(!hb.hovered());
+    RasterSurface sh3(20, 10);
+    hb.paint_tree(sh3);
+    CHECK(sh3.pixel_at(Point{0, 0}) == colors::light_gray);  // idle again
+    // Disabled: dark body + muted text, and moves cannot light it up
+    // (Widget::hit_test gates positional messages on enabled).
+    Button db("A");
+    db.set_bounds(Rect{0, 0, 20, 10});
+    db.set_enabled(false);
+    CHECK(!db.handle_message(Message{MessageType::MouseMove, Point{10, 5}}));
+    CHECK(!db.hovered());
+    RasterSurface sd(20, 10);
+    db.paint_tree(sd);
+    CHECK(sd.pixel_at(Point{0, 0}) == colors::dark_gray);  // disabled body
+    CHECK(sd.pixel_at(Point{9, 1}) == colors::gray);       // muted text
+
     // Slider: integer value mapping, change callbacks, capture.
     Slider sl(0, 100);
     sl.set_bounds(Rect{0, 0, 42, 10});  // travel span x ∈ [2, 34]
