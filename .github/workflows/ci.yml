@@ -217,7 +217,15 @@ jobs:
       # writes have no MSan shadow, a standing false positive. Its sanitizer
       # coverage lives in the TSan and ASan+UBSan jobs.
       - name: Test
-        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 900 -E oa_test_audioio
+        # oa_test_audioio: opens real ALSA devices (excluded since SPRINT-22).
+        # oa_test_dsp / oa_itest_wav_tsm: intermittent MSan-only hangs - 2 of
+        # the last 4 MSan runs wedged past a 900s timeout on exactly these
+        # two tests while every other job (including a same-length fuzz run)
+        # stayed normal, and a rerun of the same commit went green. Suspected
+        # parallel_for race under MSan; tracked as SPIKE-289. Their memory
+        # safety stays covered by the ASan+UBSan and TSan jobs; MSan keeps
+        # the remaining 20 tests.
+        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 900 -E "oa_test_audioio|oa_test_dsp|oa_itest_wav_tsm"
 
   fuzz:
     name: build-test (fuzz, ASan+UBSan+libFuzzer)
