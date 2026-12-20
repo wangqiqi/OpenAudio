@@ -339,7 +339,10 @@ what remains is the deferred vocoder and one piece of housekeeping.
   the phoneme-id layer plus the full `synthesize(text)` chain over the
   bundle lexicon (offline pypinyin generation, phrase-over-character
   multi-pronunciation disambiguation) and an in-tree G2P-lite with
-  explicit out-of-vocabulary errors (decision D1 route (d)+(a)).
+  explicit out-of-vocabulary errors (decision D1 route (d)+(a));
+  moonshine tiny-en as the fourth ASR family (merged cache-branch decoder,
+  encoder cross-attention K/V harvested on the first step per SPIKE-281's
+  gdb-verified root cause, `--suite moonshine` green).
 - **Docs integrity sweep** — README/CHANGELOG/architecture/modules/
   building/api-conventions aligned with the shipped surface; dependency
   honesty (`OA_DEPS_asr` drops unused `features`); tts/generation

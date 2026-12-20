@@ -380,18 +380,25 @@ StatusOr<Transcript> moonshine_transcribe(dnn::Session& encoder, dnn::Session& d
       generated.push_back(next);
       input_ids = {next};
 
-      // Only the decoder-side present.* tensors carry state across steps: the
-      // cache branch does not re-emit encoder K/V (those outputs come back
-      // empty), so the encoder past inputs stay at their zero init — matching
-      // the moonshine-voice reference loop.
+      // Decoder-side present.* tensors carry state across every step; the
+      // encoder cross-attention K/V are emitted in full only on step 0
+      // (use_cache_branch=false) — [1,8,T,36] — and come back empty on the
+      // cached steps. They must be harvested exactly once at step 0: feeding
+      // zero encoder K/V makes every later step attend to nothing and the
+      // logits collapse to EOS after one token (SPIKE-281, gdb-verified
+      // against the moonshine-voice reference loop).
       for (int layer = 0; layer < kNumLayers; ++layer) {
         const std::size_t base = 1 + static_cast<std::size_t>(layer) * 4;
-        if (outs.size() < base + 2) {
+        if (outs.size() < base + 4) {
           return Status::error(StatusCode::BackendError,
                                "moonshine: decoder returned too few outputs");
         }
         past[static_cast<std::size_t>(layer) * 4 + 0] = outs[base + 0];  // .decoder.key
         past[static_cast<std::size_t>(layer) * 4 + 1] = outs[base + 1];  // .decoder.value
+        if (step == 0) {  // harvest encoder cross-attn K/V once (v0.1.6 rule)
+          past[static_cast<std::size_t>(layer) * 4 + 2] = outs[base + 2];  // .encoder.key
+          past[static_cast<std::size_t>(layer) * 4 + 3] = outs[base + 3];  // .encoder.value
+        }
       }
     }
 

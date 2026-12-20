@@ -84,11 +84,12 @@ SUITES = {
         "bundle": "piper-zh_CN-chaowen-medium",
         "marker": "voice.onnx",
     },
-    # "moonshine" is BLOCKED (SPIKE-281): the quantized tiny-en .ort bundle
-    # produces correct text only under moonshine-voice's bundled vcpkg ORT
-    # build (v1.18.0); PyPI/C++ ORT 1.18~1.26 all hallucinate. Re-enable once
-    # a compatible export (e.g. fp16 ONNX + dnn Float16) is validated. The
-    # in-tree moonshine path, tokenizer reader and MANIFEST routing stay.
+    "moonshine": {
+        "test": "oa_test_asr",
+        "env": "OPENAUDIO_MOONSHINE_MODEL_DIR",
+        "bundle": "moonshine-tiny-en",
+        "marker": "encoder_model.ort",
+    },
 }
 
 

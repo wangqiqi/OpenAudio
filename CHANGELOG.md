@@ -59,6 +59,14 @@ All notable changes to OpenAudio are documented in this file.
   `sid` from the graph inputs. `verify_real_models.py --suite tts`
   synthesizes "ni3 hao3" with the MIT + CC0-dataset zh_CN-chaowen-medium
   voice.
+- **asr**: moonshine tiny-en joins the MANIFEST-routed families
+  (`architecture = moonshine`: raw-waveform encoder + merged cache-branch
+  decoder + binary tokenizer). Root-caused via SPIKE-281 (gdb cross-check
+  against the moonshine-voice reference loop): the merged decoder emits the
+  full encoder cross-attention K/V only on the first step (use_cache_branch
+  = false) — harvesting them once there fixes the one-token-then-EOS
+  hallucination every ORT build showed; `verify_real_models.py --suite
+  moonshine` is re-enabled and green.
 - **asr**: word-level timestamps now snap onto frame-energy valleys
   (route B refinement, TASK-280): after the character-proportioned
   spreading, each segment's internal word edges move to the nearest valley
