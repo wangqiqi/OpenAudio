@@ -205,9 +205,27 @@ StatusOr<NeuralVadResult> vadNeural(const AudioBuffer& input, const NeuralVadOpt
     result.speech_prob.push_back(prob.value());
   }
 
-  result.segments = neuralSegments(result.speech_prob, opt.chunk_samples, opt.sample_rate,
-                                   opt.speech_threshold, opt.min_speech_chunks,
-                                   opt.pad_chunks);
+  // Smoothed decision: mean probability over a trailing window (default
+  // 0.5 s, zero-padded like the moonshine-voice probability window) so that
+  // inter-word dips do not chop continuous speech into fragments.
+  const int smooth_window = std::max(
+      1, static_cast<int>(std::lround(0.5 * opt.sample_rate /
+                                      static_cast<double>(opt.chunk_samples))));
+  std::vector<bool> mask(result.speech_prob.size());
+  double acc = 0.0;
+  std::size_t lo = 0;
+  for (std::size_t i = 0; i < result.speech_prob.size(); ++i) {
+    acc += result.speech_prob[i];
+    if (i - lo + 1 > static_cast<std::size_t>(smooth_window)) {
+      acc -= result.speech_prob[lo];
+      ++lo;
+    }
+    mask[i] = (acc / static_cast<double>(i - lo + 1)) > opt.speech_threshold;
+  }
+  // The mask is already the smoothed decision: threshold passthrough at 1.0f.
+  std::vector<float> gate_mask(mask.begin(), mask.end());
+  result.segments = neuralSegments(gate_mask, opt.chunk_samples, opt.sample_rate, 1.0f,
+                                   opt.min_speech_chunks, opt.pad_chunks);
   return result;
 }
 
