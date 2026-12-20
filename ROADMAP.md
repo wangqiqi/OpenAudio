@@ -15,6 +15,11 @@ in-graph, no torch needed), but the zero-torch prototype measures
 frozen 200–500 ms no-production band; route B (character spreading +
 energy-valley snapping) stays the only in-tree alignment path. No code
 changes: no public API, build option, or behaviour delta from v1.8.0.
+**2026-12-19 update (SPRINT-21)**: first-pass production timestamps landed —
+whisper timestamp tokens + character proportioning (route B's spreading
+half) feed `Transcript.segments` / `Transcript.words`; energy-valley
+snapping in the ASR path is TASK-280 (pending). Post-v1.8.1 sprints
+(SPRINT-17~21) are merged on main and pending the next release.
 The CMake `project(VERSION)` bump still precedes the tag, so the tarball
 is version-consistent. The v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics), the v1.0
@@ -302,6 +307,30 @@ what remains is the deferred vocoder and one piece of housekeeping.
   (`git show v1.8.1:CMakeLists.txt` self-checked at release time);
   tarball consistency is part of the release checklist.
 
+*SPRINT-17 ~ SPRINT-21 (merged on main, unreleased — see CHANGELOG
+[Unreleased]):*
+
+- **MSan CI job + gui polish (SPRINT-19)** — MemorySanitizer job
+  (in-job instrumented libc++), `draw_help_overlay` key-help strip,
+  waveform palette unification, X11 keysym Shift fix; libFuzzer spike
+  archived maintainer-local.
+- **Audio IO multi-format (SPRINT-20)** — MP3/OGG decode in the default
+  build (vendored dr_mp3/stb_vorbis), FLAC/Opus decode+encode behind
+  `WITH_FLAC`/`WITH_OPUS` (libFLAC 1.5.0 / libopus 1.5.2), two-level
+  format dispatch, `scripts/verify_optional_codec.py`; details in the
+  v1.x audiocodecs highlights above.
+- **Model-family groundwork (SPRINT-21)** — `oa::dnn` bundle MANIFEST +
+  license admission (`bundle.hpp`, default-reject allowlist), rank-0
+  scalar tensors; `asr` word/segment timestamps (timestamp tokens +
+  character proportioning); `oa::analysis` `NeuralVad` / `vadNeural`
+  (silero-vad v5 via `oa::dnn`, external MIT bundle);
+  `scripts/verify_real_models.py --suite whisper|silero-vad` real-model
+  harness (pinned ORT 1.26.0).
+- **Docs integrity sweep** — README/CHANGELOG/architecture/modules/
+  building/api-conventions aligned with the shipped surface; dependency
+  honesty (`OA_DEPS_asr` drops unused `features`); tts/generation
+  stub-contract tests.
+
 ---
 
 ## Spikes (research before committing to a design)
@@ -317,6 +346,8 @@ what remains is the deferred vocoder and one piece of housekeeping.
 | dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `.growing/research/decisions/dnn-real-models.md` | — |
 | Char-level forced alignment | **Resolved — route A adjudicated no-production (SPRINT-16); route B landed (SPRINT-13)**: the whisper-tiny_timestamped bundle exposes `cross_attentions` in-graph (A3, zero torch), yet the prototype scored **201.8 ms** overall word-start MAE (110 ms continuous speech, 294 ms pause-dense — tiny-model attention smears into pauses) — the frozen 200–500 ms band means archive, not production. Annotator `--asr` prefill keeps snapping word boundaries to energy valleys (`oa::analysis::energyValleys`); a restart would try whisper-base/small on the same pipeline — see `.growing/research/spikes/forced-alignment.md` | annotation prefill quality |
 | Annotation undo/redo | **Resolved (SPRINT-12)**: command-stack undo/redo in the annotation editor (`Ctrl+Z` / `Ctrl+Y`, 256-deep, value-match inverse) — see `docs/gui.md` | — |
+| TTS G2P frontend route (D1) | **Decided (2026-12-19, SPIKE-277 maintainer-local)**: pre-phonemized bundle lexicon + in-tree G2P-lite is the main route; espeak-ng CLI demoted to opt-in external enhancement (data files are GPL-3.0 — never embed data or library); misaki/Open JTalk offline toolchain only | tts TASK-276/278 |
+| whisper.cpp ggml second backend (D3) | **Investigated (SPIKE-279 maintainer-local)**: tensor-level backend vs ggml pipeline API is a structural mismatch; recommendation = stay single-ONNX, take quantization via ORT-native int4 weight-only behind a WER ≤0.3 % gate | reopen criteria in the spike doc |
 
 ## Non-goals (deliberate, not gaps)
 
