@@ -132,5 +132,5 @@ bugs. Versioning and packaging live in [capi.md](capi.md) and
 | `oa/capi/*.h` | the stable C ABI (see capi.md) |
 | `oa/dnn/dnn.hpp` | inference compat layer (Session/Tensor/backends) |
 | `oa/dnn/bundle.hpp` | bundle MANIFEST + license admission policy |
-| `oa/asr/asr.hpp` | ASR: `transcribe` + `Recognizer` (whisper-tiny / sherpa zipformer bundles via `oa::dnn`, MANIFEST-routed) |
+| `oa/asr/asr.hpp` | ASR: `transcribe` + `Recognizer` (whisper-tiny / sherpa zipformer bundles via `oa::dnn`, MANIFEST-routed) + `StreamingRecognizer` (chunked incremental decoding) |
 | `oa/opencv_bridge/opencv_bridge.hpp` | optional `cv::Mat` interop |

@@ -15,6 +15,10 @@ Suites:
     sherpa-offline  Same ORT stack, run oa_test_asr against a real
                 sherpa-onnx zipformer-small int8 transducer bundle
                 (architecture=sherpa-zipformer-transducer MANIFEST).
+    sherpa-stream   Same ORT stack, run oa_test_asr against a real
+                sherpa-onnx streaming zipformer2 int8 bundle
+                (architecture=sherpa-zipformer-streaming MANIFEST,
+                StreamingRecognizer chunked feed + finish).
 
 Model root comes from OPENAUDIO_ASR_MODEL_DIR / OPENAUDIO_VAD_MODEL_DIR
 (default /data/models); the bundle directory itself also works.
@@ -62,6 +66,12 @@ SUITES = {
         "env": "OPENAUDIO_SHERPA_MODEL_DIR",
         "bundle": "sherpa-zipformer-small-en-2023-06-26",
         "marker": "encoder-epoch-99-avg-1.int8.onnx",
+    },
+    "sherpa-stream": {
+        "test": "oa_test_asr",
+        "env": "OPENAUDIO_SHERPA_STREAM_MODEL_DIR",
+        "bundle": "sherpa-streaming-zipformer-en-2023-06-26",
+        "marker": "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
     },
     # "moonshine" is BLOCKED (SPIKE-281): the quantized tiny-en .ort bundle
     # produces correct text only under moonshine-voice's bundled vcpkg ORT

@@ -189,6 +189,81 @@ class OrtBackend : public InferenceBackend {
 
   void unload() override { session_.reset(); }
 
+  // ── Graph introspection (dnn::TensorMeta) ─────────────────────────────────
+  // Element types outside the compat layer's DataType set (int8/float16
+  // weights stay inside ORT; only graph I/O is surfaced) report an error
+  // rather than guessing.
+
+  StatusOr<std::vector<TensorMeta>> inputInfo() override {
+    return tensorInfos(/*inputs=*/true);
+  }
+
+  StatusOr<std::vector<TensorMeta>> outputInfo() override {
+    return tensorInfos(/*inputs=*/false);
+  }
+
+  StatusOr<std::vector<std::pair<std::string, std::string>>> metadata() override {
+    if (!session_) {
+      return Status::error(StatusCode::InvalidArg, "dnn::onnxruntime: load() a model first");
+    }
+    try {
+      Ort::AllocatorWithDefaultOptions allocator;
+      auto model_meta = session_->GetModelMetadata();
+      auto keys = model_meta.GetCustomMetadataMapKeysAllocated(allocator);
+      std::vector<std::pair<std::string, std::string>> out;
+      out.reserve(keys.size());
+      for (std::size_t i = 0; i < keys.size(); ++i) {
+        auto key = std::string(keys[i].get());
+        auto value = model_meta.LookupCustomMetadataMapAllocated(key.c_str(), allocator);
+        out.emplace_back(std::move(key), value ? std::string(value.get()) : std::string());
+      }
+      return out;
+    } catch (const std::exception& e) {
+      return Status::error(StatusCode::BackendError,
+                           std::string("dnn::onnxruntime: metadata: ") + e.what());
+    }
+  }
+
+ private:
+  StatusOr<std::vector<TensorMeta>> tensorInfos(bool inputs) {
+    if (!session_) {
+      return Status::error(StatusCode::InvalidArg, "dnn::onnxruntime: load() a model first");
+    }
+    try {
+      Ort::AllocatorWithDefaultOptions allocator;
+      const std::size_t count =
+          inputs ? session_->GetInputCount() : session_->GetOutputCount();
+      std::vector<TensorMeta> out;
+      out.reserve(count);
+      for (std::size_t i = 0; i < count; ++i) {
+        auto type_info = inputs ? session_->GetInputTypeInfo(i) : session_->GetOutputTypeInfo(i);
+        auto tensor_info = type_info.GetTensorTypeAndShapeInfo();
+        TensorMeta meta;
+        auto name = inputs ? session_->GetInputNameAllocated(i, allocator)
+                           : session_->GetOutputNameAllocated(i, allocator);
+        meta.name = name.get();
+        meta.shape = tensor_info.GetShape();
+        const auto elem = tensor_info.GetElementType();
+        if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
+          meta.type = DataType::Float32;
+        } else if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64) {
+          meta.type = DataType::Int64;
+        } else if (elem == ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL) {
+          meta.type = DataType::Bool;
+        } else {
+          return Status::error(
+              StatusCode::BackendError,
+              "dnn::onnxruntime: unsupported graph element type on " + meta.name);
+        }
+        out.push_back(std::move(meta));
+      }
+      return out;
+    } catch (const std::exception& e) {
+      return Status::error(StatusCode::BackendError,
+                           std::string("dnn::onnxruntime: tensor info: ") + e.what());
+    }
+  }
+
  private:
   std::unique_ptr<Ort::Env> env_;
   std::unique_ptr<Ort::Session> session_;

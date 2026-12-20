@@ -6,7 +6,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 static int g_failures = 0;
@@ -35,6 +37,54 @@ static std::string make_bundle(const std::string& name, const std::string& manif
   return dir;
 }
 
+// Minimal registered backend for the introspection/metadata assertions:
+// load() remembers the path, run() returns one fixed tensor.
+class FakeStreamBackend : public oa::dnn::InferenceBackend {
+ public:
+  std::string name() const override { return "oa_fake_dnn"; }
+
+  oa::Status load(const std::string& /*path*/, const oa::dnn::SessionOptions& /*opt*/) override {
+    return oa::Status::OK();
+  }
+
+  oa::StatusOr<std::vector<oa::dnn::Tensor>> run(
+      const std::vector<oa::dnn::Tensor>& /*inputs*/,
+      const std::vector<std::string>& /*input_names*/,
+      const std::vector<std::string>& /*output_names*/) override {
+    oa::dnn::Tensor t;
+    t.shape = {1};
+    t.data = {42.0f};
+    return std::vector<oa::dnn::Tensor>{t};
+  }
+
+  void unload() override {}
+
+  oa::StatusOr<std::vector<oa::dnn::TensorMeta>> inputInfo() override {
+    oa::dnn::TensorMeta m;
+    m.name = "x";
+    m.type = oa::dnn::DataType::Float32;
+    m.shape = {-1, 3};
+    return std::vector<oa::dnn::TensorMeta>{m};
+  }
+
+  oa::StatusOr<std::vector<oa::dnn::TensorMeta>> outputInfo() override {
+    oa::dnn::TensorMeta m;
+    m.name = "y";
+    m.type = oa::dnn::DataType::Float32;
+    m.shape = {1};
+    return std::vector<oa::dnn::TensorMeta>{m};
+  }
+
+  oa::StatusOr<std::vector<std::pair<std::string, std::string>>> metadata() override {
+    return std::vector<std::pair<std::string, std::string>>{
+        {"T", "45"}, {"decode_chunk_len", "32"}};
+  }
+};
+
+static std::unique_ptr<oa::dnn::InferenceBackend> make_fake_backend() {
+  return std::unique_ptr<oa::dnn::InferenceBackend>(new FakeStreamBackend());
+}
+
 int main() {
   // The null backend is always present: it is the "no runtime linked" answer.
   auto null_session = oa::dnn::createSession("null");
@@ -42,6 +92,11 @@ int main() {
   if (null_session.ok()) {
     CHECK(null_session->backend_name() == "null");
     CHECK(!null_session->load("does-not-exist.onnx").ok());
+    // Introspection is a backend capability, not a requirement: the null
+    // backend answers with NotImplemented, never a crash.
+    CHECK(!null_session->inputInfo().ok());
+    CHECK(!null_session->outputInfo().ok());
+    CHECK(!null_session->metadata().ok());
   }
   auto unknown = oa::dnn::createSession("nope");
   CHECK(unknown.ok());  // unknown names degrade to null, not a crash
@@ -88,6 +143,53 @@ int main() {
 #else
   std::cout << "test_dnn: onnxruntime backend not built (WITH_ONNXRUNTIME=OFF)\n";
 #endif
+
+  // ── Runtime backend registration (TASK-275 fake-backend support) ─────────
+  {
+    // Built-in names and null factories are refused.
+    CHECK(!oa::dnn::registerBackend("null", make_fake_backend).ok());
+    CHECK(!oa::dnn::registerBackend("onnxruntime", make_fake_backend).ok());
+    CHECK(!oa::dnn::registerBackend("", make_fake_backend).ok());
+    CHECK(!oa::dnn::registerBackend("oa_fake_dnn", nullptr).ok());
+
+    // A registered name is visible through createBackend, and Session
+    // forwards the introspection/metadata queries to it.
+    CHECK(oa::dnn::registerBackend("oa_fake_dnn", make_fake_backend).ok());
+    auto fake_session = oa::dnn::createSession("oa_fake_dnn");
+    CHECK(fake_session.ok());
+    if (fake_session.ok()) {
+      CHECK(fake_session->backend_name() == "oa_fake_dnn");
+      CHECK(fake_session->load("anything.onnx").ok());
+      auto fake_inputs = fake_session->inputInfo();
+      CHECK(fake_inputs.ok());
+      if (fake_inputs.ok()) {
+        CHECK(fake_inputs->size() == 1);
+        CHECK((*fake_inputs)[0].name == "x");
+        CHECK((*fake_inputs)[0].shape == std::vector<std::int64_t>({-1, 3}));
+        CHECK((*fake_inputs)[0].type == oa::dnn::DataType::Float32);
+      }
+      auto fake_meta = fake_session->metadata();
+      CHECK(fake_meta.ok());
+      if (fake_meta.ok()) {
+        CHECK(fake_meta->size() == 2);
+        CHECK((*fake_meta)[0].first == "T");
+        CHECK((*fake_meta)[0].second == "45");
+        CHECK((*fake_meta)[1].first == "decode_chunk_len");
+        CHECK((*fake_meta)[1].second == "32");
+      }
+      oa::dnn::Tensor probe;
+      probe.shape = {1};
+      probe.data = {1.0f};
+      auto fake_run = fake_session->run({probe});
+      CHECK(fake_run.ok());
+      if (fake_run.ok()) {
+        CHECK(fake_run->size() == 1);
+        CHECK((*fake_run)[0].data[0] == 42.0f);
+      }
+      // Re-registration replaces the factory.
+      CHECK(oa::dnn::registerBackend("oa_fake_dnn", make_fake_backend).ok());
+    }
+  }
 
   // Bool tensor storage (TASK-273: silero use_cache_branch / moonshine flag
   // inputs ride on DataType::Bool; the compat layer stores 0/1 bytes).

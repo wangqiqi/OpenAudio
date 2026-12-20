@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oa {
@@ -35,12 +36,24 @@ struct Tensor {
   }
 };
 
+/// Static description of one graph input/output (from the loaded model).
+/// Dynamic axes report -1; a rank-0 scalar has an empty shape. Order matches
+/// the graph declaration, i.e. the positional order run() maps to.
+struct TensorMeta {
+  std::string name;
+  DataType type = DataType::Float32;
+  std::vector<std::int64_t> shape;
+};
+
 struct SessionOptions {
   int intra_op_threads = 0;  // 0 => backend default
   bool use_gpu = false;
 };
 
-/// Backend plugin interface. Implementations live in src/ and may link ORT privately.
+/// Backend plugin interface. Implementations live in src/ and may link ORT
+/// privately; extra backends can also be registered at runtime via
+/// registerBackend(). The info/metadata queries carry default
+/// "not implemented" answers so a minimal backend only needs load/run.
 class InferenceBackend {
  public:
   virtual ~InferenceBackend() = default;
@@ -52,6 +65,22 @@ class InferenceBackend {
       const std::vector<std::string>& input_names = {},
       const std::vector<std::string>& output_names = {}) = 0;
   virtual void unload() = 0;
+
+  /// Graph-declared input descriptions; meaningful after a successful load().
+  virtual StatusOr<std::vector<TensorMeta>> inputInfo() {
+    return Status::error(StatusCode::NotImplemented, "dnn: inputInfo not implemented");
+  }
+
+  /// Graph-declared output descriptions; meaningful after a successful load().
+  virtual StatusOr<std::vector<TensorMeta>> outputInfo() {
+    return Status::error(StatusCode::NotImplemented, "dnn: outputInfo not implemented");
+  }
+
+  /// Model-custom key/value metadata (ONNX custom_metadata_map); empty when
+  /// the format carries none.
+  virtual StatusOr<std::vector<std::pair<std::string, std::string>>> metadata() {
+    return Status::error(StatusCode::NotImplemented, "dnn: metadata not implemented");
+  }
 };
 
 /// Public session facade — task modules (asr/tts/…) depend only on this.
@@ -66,6 +95,12 @@ class Session {
                                     const std::vector<std::string>& output_names = {});
   void unload();
 
+  /// Graph-declared input/output descriptions (order = positional run() order).
+  StatusOr<std::vector<TensorMeta>> inputInfo();
+  StatusOr<std::vector<TensorMeta>> outputInfo();
+  /// Model-custom key/value metadata.
+  StatusOr<std::vector<std::pair<std::string, std::string>>> metadata();
+
   bool valid() const { return static_cast<bool>(backend_); }
   std::string backend_name() const;
 
@@ -75,6 +110,16 @@ class Session {
 
 /// Factory: "null" always available; "onnxruntime" when built with WITH_ONNXRUNTIME.
 std::unique_ptr<InferenceBackend> createBackend(const std::string& name = "null");
+
+/// Backend factory function (see registerBackend).
+using BackendFactory = std::unique_ptr<InferenceBackend> (*)();
+
+/// Runtime registration for extra backends (tests, plugin hosts): after
+/// `registerBackend("fake", factory)`, createBackend("fake") calls `factory()`.
+/// Re-registering a name replaces its factory; the built-in names ("null",
+/// "onnxruntime") cannot be shadowed. Registration vs createBackend is not
+/// synchronized — set up backends before spawning inference threads.
+Status registerBackend(const std::string& name, BackendFactory factory);
 
 /// Convenience: Session with named backend.
 StatusOr<Session> createSession(const std::string& backend = "null");

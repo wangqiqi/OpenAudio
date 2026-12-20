@@ -4,4 +4,5 @@ oa_add_module(asr
     src/asr.cpp
     src/moonshine.cpp
     src/sherpa.cpp
+    src/sherpa_stream.cpp
 )

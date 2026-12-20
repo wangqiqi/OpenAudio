@@ -328,7 +328,12 @@ what remains is the deferred vocoder and one piece of housekeeping.
   harness (pinned ORT 1.26.0); sherpa-onnx zipformer offline transducer
   bundles (MANIFEST-routed `architecture = sherpa-zipformer-transducer`,
   in-tree kaldi fbank + greedy decoder/joiner loop,
-  `--suite sherpa-offline` against the Apache-2.0 bundle ground truth).
+  `--suite sherpa-offline` against the Apache-2.0 bundle ground truth);
+  `StreamingRecognizer` incremental decoding over streaming zipformer2
+  bundles (`sherpa-zipformer-streaming`, chunked feed + partial/finish/
+  reset, `--suite sherpa-stream`), backed by the new `oa::dnn`
+  graph-introspection (`inputInfo`/`outputInfo`/`metadata`) and runtime
+  backend registration APIs.
 - **Docs integrity sweep** — README/CHANGELOG/architecture/modules/
   building/api-conventions aligned with the shipped surface; dependency
   honesty (`OA_DEPS_asr` drops unused `features`); tts/generation

@@ -33,6 +33,22 @@ All notable changes to OpenAudio are documented in this file.
   loop emits tokens per frame until blank; `verify_real_models.py --suite
   sherpa-offline` verifies against the Apache-2.0 zipformer-small bundle's
   own ground truth.
+- **asr**: `StreamingRecognizer` — incremental recognition for sherpa-onnx
+  streaming zipformer2 bundles (`architecture = sherpa-zipformer-streaming`):
+  `acceptWaveform()` feeds arbitrary-size chunks, `partial()` reads the
+  running hypothesis, `finish()` flushes the remaining frames plus a
+  zero-padded final window (idempotent), `reset()` starts a fresh utterance.
+  The stateful encoder (96 cached tensors + embed_states + processed_lens)
+  is initialized from the graph-declared shapes and driven by the ONNX
+  metadata (`T`, `decode_chunk_len`); chunk size never changes the
+  transcript. The kaldi fbank front end moved into a module-private shared
+  header, identical for the offline and incremental paths.
+  `verify_real_models.py --suite sherpa-stream` verifies against the
+  streaming bundle's ground truth.
+- **dnn**: `Session::inputInfo()` / `outputInfo()` / `metadata()` expose the
+  loaded graph's I/O descriptions (name/type/shape, dynamic axes as −1) and
+  ONNX custom metadata; `registerBackend()` accepts runtime backend
+  factories (tests, plugin hosts) with the built-in names protected.
 - **scripts**: `verify_optional_codec.py` — fail-closed `WITH_FLAC` /
   `WITH_OPUS` stack checks in dedicated build trees.
 - **ci**: a MemorySanitizer job joins the workflow — clang, Debug, with
