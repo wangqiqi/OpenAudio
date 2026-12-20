@@ -397,8 +397,7 @@ StatusOr<Transcript> moonshine_transcribe(dnn::Session& encoder, dnn::Session& d
 
     // Per-segment text mapped back onto the original timeline.
     const std::string seg_text = trim_ws(tokenizer.decode(generated));
-    std::fprintf(stderr, "moonshine: span [%d,%d) tokens=%zu text=%s\n", begin, end,
-                 generated.size(), seg_text.c_str());
+
     if (seg_text.empty()) {
       continue;
     }
@@ -422,7 +421,7 @@ StatusOr<Transcript> moonshine_transcribe(dnn::Session& encoder, dnn::Session& d
     result = moonshine_make_transcript("", total_seconds);
   }
   result.text = joined;
-  return result;
+return result;
 }
 
 }  // namespace asr
