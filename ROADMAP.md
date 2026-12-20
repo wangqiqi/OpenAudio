@@ -18,8 +18,8 @@ changes: no public API, build option, or behaviour delta from v1.8.0.
 **2026-12-19 update (SPRINT-21)**: first-pass production timestamps landed —
 whisper timestamp tokens + character proportioning (route B's spreading
 half) feed `Transcript.segments` / `Transcript.words`; energy-valley
-snapping in the ASR path is TASK-280 (pending). Post-v1.8.1 sprints
-(SPRINT-17~21) are merged on main and pending the next release.
+snapping in the ASR path is TASK-280 (landed). Post-v1.8.1 sprints
+(SPRINT-17~21) are merged on main and shipped in v1.9.0 (2026-12-20).
 The CMake `project(VERSION)` bump still precedes the tag, so the tarball
 is version-consistent. The v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics), the v1.0
@@ -202,7 +202,7 @@ decision docs, not here.
   pinned by a 1x3 identity-model test. **asr now runs whisper-tiny end-to-end
   (SPRINT-04) and the model families landed across SPRINT-17~21 (timestamps,
   silero VAD, sherpa zipformer offline + streaming, piper voices — see the
-  SPRINT-17~21 highlights below)** (CHANGELOG 1.0.1 + 1.2.0 + Unreleased).
+  SPRINT-17~21 highlights below)** (CHANGELOG 1.0.1 + 1.2.0 + 1.9.0).
 - **opencv_bridge A/V sync** — `frame_to_sample` / `sample_to_frame` /
   `frame_to_microseconds` / `audio_slice_for_frames` (`sync.hpp`;
   CHANGELOG 1.0.1).
@@ -308,8 +308,8 @@ what remains is the deferred vocoder and one piece of housekeeping.
   (`git show v1.8.1:CMakeLists.txt` self-checked at release time);
   tarball consistency is part of the release checklist.
 
-*SPRINT-17 ~ SPRINT-21 (merged on main, unreleased — see CHANGELOG
-[Unreleased]):*
+*SPRINT-17 ~ SPRINT-21 (merged on main, shipped in v1.9.0 — see CHANGELOG
+[1.9.0]):*
 
 - **MSan CI job + gui polish (SPRINT-19)** — MemorySanitizer job
   (in-job instrumented libc++), `draw_help_overlay` key-help strip,
