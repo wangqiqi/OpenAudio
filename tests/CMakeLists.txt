@@ -158,3 +158,42 @@ if(OA_SHA256SUM_EXE)
     COMMAND ${OA_SHA256SUM_EXE} -c samples/testdata/SHA256SUMS
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 endif()
+
+# --- fuzz (libFuzzer SPIKE, adopted plan B) ---
+# The replay driver runs on every toolchain and feeds the shared corpus
+# (seeds + historical crash regressions) through the same feed functions
+# the libFuzzer engine uses; the engine targets themselves are clang-only
+# and gated behind BUILD_OA_FUZZ.
+if(BUILD_oa_annotation AND BUILD_oa_audiocodecs)
+  oa_add_test(fuzz_replay
+    SOURCES fuzz/fuzz_replay.cpp
+    LIBS oa_annotation oa_audiocodecs oa_core)
+  target_compile_definitions(oa_test_fuzz_replay PRIVATE
+    OA_FUZZ_CORPUS_DIR="${PROJECT_SOURCE_DIR}/tests/fuzz/corpus"
+  )
+endif()
+
+if(BUILD_OA_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    message(WARNING
+      "BUILD_OA_FUZZ=ON requires clang (libFuzzer lives in the clang "
+      "runtime); engine targets are skipped for this toolchain.")
+  elseif(NOT (BUILD_oa_annotation AND BUILD_oa_audiocodecs))
+    message(WARNING
+      "BUILD_OA_FUZZ=ON needs OPENAUDIO_BUILD_LIST to include annotation "
+      "and audiocodecs; engine targets are skipped for this build list.")
+  else()
+    foreach(_surface wav json textgrid ctm rttm)
+      add_executable(fuzz_${_surface} fuzz/fuzz_${_surface}.cpp)
+      target_compile_options(fuzz_${_surface} PRIVATE -fsanitize=fuzzer)
+      target_link_options(fuzz_${_surface} PRIVATE -fsanitize=fuzzer)
+      target_link_libraries(fuzz_${_surface} PRIVATE
+        oa_annotation oa_audiocodecs oa_core)
+      target_include_directories(fuzz_${_surface} PRIVATE
+        ${PROJECT_SOURCE_DIR}/tests
+        ${PROJECT_BINARY_DIR}/include
+      )
+      target_compile_features(fuzz_${_surface} PRIVATE cxx_std_17)
+    endforeach()
+  endif()
+endif()

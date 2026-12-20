@@ -1,0 +1,1 @@
+{"format": "oa-annotation", "version": 2, "audio": {"path": "a.wav", "sample_rate": 16000, "duration_sec": 1.0}, "tiers": [{"name": "speech", "kind": "span", "labels": [], "intervals": [{"start": 0.1, "end": 0.9, "label": "speech"}]}]}

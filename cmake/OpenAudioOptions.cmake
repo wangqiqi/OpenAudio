@@ -41,6 +41,7 @@ option(OPENAUDIO_CAPI_SHARED "Build liboa_capi as a shared library (ctypes / bin
 
 option(BUILD_oa_world "Build single libopenaudio_world" OFF)
 option(BUILD_OA_TESTS "Build tests under tests/" ON)
+option(BUILD_OA_FUZZ "Build libFuzzer engine targets under tests/fuzz/ (clang + -fsanitize=fuzzer; OFF keeps the corpus replay test only)" OFF)
 option(BUILD_OA_SAMPLES "Build samples under samples/<module>/" ON)
 option(BUILD_OA_BENCH "Build bench/ performance executables" OFF)
 
