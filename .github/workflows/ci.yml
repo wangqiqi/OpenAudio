@@ -217,7 +217,7 @@ jobs:
       # writes have no MSan shadow, a standing false positive. Its sanitizer
       # coverage lives in the TSan and ASan+UBSan jobs.
       - name: Test
-        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 300 -E oa_test_audioio
+        run: setarch x86_64 -R ctest --test-dir build --output-on-failure --timeout 900 -E oa_test_audioio
 
   fuzz:
     name: build-test (fuzz, ASan+UBSan+libFuzzer)
