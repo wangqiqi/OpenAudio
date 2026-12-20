@@ -177,8 +177,8 @@ jobs:
           git clone --depth 1 --branch llvmorg-19.1.7 \
             https://github.com/llvm/llvm-project msan-llvm
           cmake -S msan-llvm/runtimes -B msan-llvm/build -G Ninja \
-            -DLLVM_ENABLE_RUNTIMES="libunwind;libcxxabi;libcxx" \
-            -DLIBCXXABI_USE_LLVM_UNWINDER=ON \
+            -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
+            -DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
             -DLLVM_USE_SANITIZER=MemoryWithOrigins \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PWD/msan-libcxx"
