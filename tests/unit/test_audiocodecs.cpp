@@ -620,6 +620,59 @@ int main() {
 #endif  // OA_HAVE_OPUS
   }
 
+  // ── wav frame_layout: uint32 sample_rate narrowing to negative int ──────
+  // libFuzzer SPIKE TASK-A: a WAV whose fmt.sample_rate has bit 31 set
+  // (e.g. 0x80000000) narrows to a negative int in frame_layout and used to
+  // slip past the `== 0` guard, crashing downstream. Both read() and
+  // decodeMemory() share the validation — a clean Status, never a throw.
+  {
+    auto make_hostile_wav = []() {
+      std::vector<std::uint8_t> w(46, 0);  // 44-byte header + 2 data bytes
+      auto put32 = [&](std::size_t off, std::uint32_t v) {
+        w[off] = static_cast<std::uint8_t>(v & 0xFF);
+        w[off + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFF);
+        w[off + 2] = static_cast<std::uint8_t>((v >> 16) & 0xFF);
+        w[off + 3] = static_cast<std::uint8_t>((v >> 24) & 0xFF);
+      };
+      auto put16 = [&](std::size_t off, std::uint16_t v) {
+        w[off] = static_cast<std::uint8_t>(v & 0xFF);
+        w[off + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFF);
+      };
+      std::memcpy(w.data() + 0, "RIFF", 4);
+      put32(4, 36);                    // riff_size (rest of file)
+      std::memcpy(w.data() + 8, "WAVE", 4);
+      std::memcpy(w.data() + 12, "fmt ", 4);
+      put32(16, 16);                   // fmt chunk size
+      put16(20, 1);                    // PCM
+      put16(22, 1);                    // mono
+      put32(24, 0x80000000u);          // sample_rate: bit 31 set -> negative int
+      put32(28, 8000);                 // byte rate (ignored by the guard)
+      put16(32, 1);                    // block align
+      put16(34, 16);                   // bits per sample
+      std::memcpy(w.data() + 36, "data", 4);
+      put32(40, 2);                    // data_size
+      return w;
+    };
+    const auto w = make_hostile_wav();
+
+    auto mem = oa::audiocodecs::decodeMemory(w.data(), w.size(), ".wav");
+    CHECK(!mem.ok());
+    CHECK(mem.status().message().find("bad format") != std::string::npos);
+
+    const std::string hostile = "oa_test_hostile_sr.wav";
+    {
+      std::ofstream ofs(hostile, std::ios::binary);
+      ofs.write(reinterpret_cast<const char*>(w.data()),
+                static_cast<std::streamsize>(w.size()));
+    }
+    auto file = oa::audiocodecs::read(hostile);
+    CHECK(!file.ok());
+    CHECK(file.status().message().find("bad format") != std::string::npos);
+    std::remove(hostile.c_str());
+    std::cout << "test_audiocodecs: hostile sample_rate rejected via Status (mem+file)"
+              << std::endl;
+  }
+
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";
     return 1;

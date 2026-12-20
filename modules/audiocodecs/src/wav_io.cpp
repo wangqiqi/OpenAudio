@@ -122,7 +122,10 @@ Status frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFor
                     int& frame_bytes, int& n_frames) {
   af.sample_rate = static_cast<int>(info.fmt.sample_rate);
   af.num_channels = static_cast<int>(info.fmt.num_channels);
-  if (af.num_channels == 0 || af.sample_rate == 0) {
+  // sample_rate is a uint32 field: values above INT_MAX narrow to negative,
+  // so reject <= 0 rather than == 0 (libFuzzer SPIKE TASK-A; both the read
+  // and decodeMemory paths share this validation).
+  if (af.num_channels <= 0 || af.sample_rate <= 0) {
     return Status::error(StatusCode::IoError, "wav: bad format fields");
   }
   const int bps = info.fmt.bits_per_sample;
