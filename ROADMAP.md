@@ -200,8 +200,9 @@ decision docs, not here.
 - **dnn ORT backend** — ONNX Runtime behind `WITH_ONNXRUNTIME` (private
   `.cpp`, never the default build); `Session` loads and runs ONNX models,
   pinned by a 1x3 identity-model test. **asr now runs whisper-tiny end-to-end
-  (SPRINT-04); tts/generation task APIs still await real models** (CHANGELOG
-  1.0.1 + 1.2.0).
+  (SPRINT-04) and the model families landed across SPRINT-17~21 (timestamps,
+  silero VAD, sherpa zipformer offline + streaming, piper voices — see the
+  SPRINT-17~21 highlights below)** (CHANGELOG 1.0.1 + 1.2.0 + Unreleased).
 - **opencv_bridge A/V sync** — `frame_to_sample` / `sample_to_frame` /
   `frame_to_microseconds` / `audio_slice_for_frames` (`sync.hpp`;
   CHANGELOG 1.0.1).
@@ -333,7 +334,9 @@ what remains is the deferred vocoder and one piece of housekeeping.
   bundles (`sherpa-zipformer-streaming`, chunked feed + partial/finish/
   reset, `--suite sherpa-stream`), backed by the new `oa::dnn`
   graph-introspection (`inputInfo`/`outputInfo`/`metadata`) and runtime
-  backend registration APIs.
+  backend registration APIs; `oa::tts` phoneme-id synthesis over piper
+  voice bundles (`piper-vits-1`, zh_CN-chaowen-medium MIT + CC0 dataset;
+  `--suite tts`; `synthesize(text)` stays an explicit G2P gap, D1).
 - **Docs integrity sweep** — README/CHANGELOG/architecture/modules/
   building/api-conventions aligned with the shipped surface; dependency
   honesty (`OA_DEPS_asr` drops unused `features`); tts/generation

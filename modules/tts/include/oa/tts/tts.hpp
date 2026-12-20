@@ -2,18 +2,42 @@
 
 #include <oa/core/core.hpp>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace oa {
 namespace tts {
 
-struct Options {
+/// Voice bundle location and synthesis knobs. The bundle is a piper voice
+/// package in the OpenAudio MANIFEST layout (architecture = piper-vits-1:
+/// `model` = VITS ONNX, `voice_config` = the voice .json with the phoneme
+/// id map, sample rate and inference scales).
+struct VoiceOptions {
   std::string model_path;
-  int sample_rate = 22050;
+  /// dnn backend name (dnn::createBackend registry). Exposed for tests and
+  /// hosts that register extra backends; most callers never touch it.
+  std::string backend = "onnxruntime";
+  /// Speaking-rate factor over the voice's configured length scale.
+  /// 0 (default) uses the value from the voice config unchanged.
+  float length_scale = 0.0f;
 };
 
-StatusOr<AudioBuffer> synthesize(std::string_view text, const Options& options = {});
+/// Synthesize one utterance from a raw phoneme-id sequence (the phoneme-id
+/// layer of the piper pipeline). The ids are bare phonemes; the voice's
+/// BOS/EOS are wrapped around them here. Returns mono float PCM at the
+/// voice's sample rate (typically 22.05 kHz), values in [-1, 1].
+///
+/// The text → phoneme front end is a separate decision (D1, TASK-278);
+/// until it lands, `synthesize()` below is the text-side answer.
+StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phoneme_ids,
+                                           const VoiceOptions& options);
+
+/// Text entry point. The G2P front end is not wired yet (decision D1,
+/// TASK-278): this returns a NotImplemented Status whose message says so —
+/// never a silent placeholder or a best-effort guess.
+StatusOr<AudioBuffer> synthesize(std::string_view text, const VoiceOptions& options = {});
 
 }  // namespace tts
 }  // namespace oa

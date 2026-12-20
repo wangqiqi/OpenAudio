@@ -15,7 +15,7 @@ Headers live under `modules/<name>/include/oa/<name>/`.
 | `annotation` | `oa::annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O, `annotator` persistence |
 | `dnn` | `oa::dnn` | `Session`, `InferenceBackend`, rank-0 scalar tensors; ONNX Runtime backend behind `WITH_ONNXRUNTIME`, null backend otherwise; `bundle.hpp`: `BundleManifest` + `BundleLicensePolicy` (external model-bundle MANIFEST, default-reject license admission) |
 | `asr` | `oa::asr` | `transcribe` — whisper-tiny end-to-end via `oa::dnn` (real ONNX model, `WITH_ONNXRUNTIME`); `Recognizer` loads the model once for repeated `transcribe`; `Transcript` carries word/segment timestamps (whisper timestamp tokens + character proportioning); sherpa-onnx zipformer transducer bundles route via the MANIFEST `architecture = sherpa-zipformer-transducer` key; `StreamingRecognizer` adds chunked incremental decoding over streaming zipformer2 bundles (`sherpa-zipformer-streaming`: acceptWaveform / partial / finish / reset) |
-| `tts` / `generation` | `oa::tts` / `oa::generation` | Task stubs (`NotImplemented`) |
+| `tts` / `generation` | `oa::tts` / `oa::generation` | `tts` synthesizes MANIFEST-bundled piper voices (`piper-vits-1`: phoneme-id layer via `oa::dnn`; `synthesize(text)` stays NotImplemented until the G2P front end, decision D1); `generation` remains a stub (`NotImplemented`) |
 | `capi` | `oa` (C ABI) | Opaque-handle C facade over core/audiocodecs/dsp/features/analysis (`oa/capi/*.h`); shared or static via `OPENAUDIO_CAPI_SHARED` |
 | `opencv_bridge` | `oa::opencv_bridge` | Optional `Image`/`Spectrogram`/`AudioBuffer` ↔ `cv::Mat` (`-DWITH_OPENCV=ON`) |
 

@@ -19,6 +19,10 @@ Suites:
                 sherpa-onnx streaming zipformer2 int8 bundle
                 (architecture=sherpa-zipformer-streaming MANIFEST,
                 StreamingRecognizer chunked feed + finish).
+    tts         Same ORT stack, run oa_test_tts against a real piper
+                voice bundle (architecture=piper-vits-1 MANIFEST;
+                synthesizePhonemeIds, zh_CN-chaowen-medium, MIT + CC0
+                dataset per MODEL_CARD).
 
 Model root comes from OPENAUDIO_ASR_MODEL_DIR / OPENAUDIO_VAD_MODEL_DIR
 (default /data/models); the bundle directory itself also works.
@@ -46,7 +50,8 @@ ORT_URL = (
     + ".tgz"
 )
 BUILD_DIR = "build-ort"
-BUILD_LIST = "core,dnn,asr,analysis,audiocodecs"  # ci.yml onnxruntime job parity
+# ci.yml onnxruntime job parity plus tts (the --suite tts test target).
+BUILD_LIST = "core,dnn,asr,analysis,audiocodecs,tts"
 
 SUITES = {
     "whisper": {
@@ -72,6 +77,12 @@ SUITES = {
         "env": "OPENAUDIO_SHERPA_STREAM_MODEL_DIR",
         "bundle": "sherpa-streaming-zipformer-en-2023-06-26",
         "marker": "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+    },
+    "tts": {
+        "test": "oa_test_tts",
+        "env": "OPENAUDIO_TTS_MODEL_DIR",
+        "bundle": "piper-zh_CN-chaowen-medium",
+        "marker": "voice.onnx",
     },
     # "moonshine" is BLOCKED (SPIKE-281): the quantized tiny-en .ort bundle
     # produces correct text only under moonshine-voice's bundled vcpkg ORT

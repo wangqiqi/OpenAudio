@@ -49,6 +49,17 @@ All notable changes to OpenAudio are documented in this file.
   loaded graph's I/O descriptions (name/type/shape, dynamic axes as −1) and
   ONNX custom metadata; `registerBackend()` accepts runtime backend
   factories (tests, plugin hosts) with the built-in names protected.
+- **tts**: `synthesizePhonemeIds()` — the phoneme-id layer of piper VITS
+  voices through `oa::dnn`, loaded from MANIFEST bundles
+  (`architecture = piper-vits-1`, `model` + `voice_config` keys, license
+  fail-closed). The voice config reader is a small in-tree JSON subset
+  parser (sample rate, inference scales, phoneme id map with BOS/EOS);
+  bare phoneme ids are wrapped in the voice's BOS/EOS and synthesized to
+  mono float PCM at the voice's sample rate; multi-speaker exports get
+  `sid` from the graph inputs. `synthesize(text)` stays an explicit
+  NotImplemented naming the G2P gap (decision D1, TASK-278) — never a
+  placeholder. `verify_real_models.py --suite tts` synthesizes
+  "ni3 hao3" with the MIT + CC0-dataset zh_CN-chaowen-medium voice.
 - **scripts**: `verify_optional_codec.py` — fail-closed `WITH_FLAC` /
   `WITH_OPUS` stack checks in dedicated build trees.
 - **ci**: a MemorySanitizer job joins the workflow — clang, Debug, with
