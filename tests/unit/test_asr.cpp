@@ -587,7 +587,13 @@ int main() {
   // Snapping only nudges internal edges onto nearby frame-energy valleys:
   // words stay gapless inside a segment, the outermost edges stay anchored
   // to the segment bounds, and every edge keeps its monotone order.
+  // Times are also never negative: a chained segment used to start at the
+  // freshly constructed RawSegment's unbounded sentinel (end = -1) instead
+  // of the boundary just consumed, silently shifting every later word ~1 s
+  // early (TASK-271 follow-up) — these guards pin that fix.
   for (const auto& s : transcript.segments) {
+    CHECK(s.start >= 0.0);
+    CHECK(s.end >= s.start);
     for (std::size_t i = 0; i + 1 < s.words.size(); ++i) {
       CHECK(s.words[i].end == s.words[i + 1].start);
     }
@@ -596,6 +602,10 @@ int main() {
       CHECK(s.words.back().end == s.end);
       CHECK(s.words.front().end <= s.end);
     }
+  }
+  for (const auto& w : transcript.words) {
+    CHECK(w.start >= 0.0);
+    CHECK(w.end >= w.start);
   }
 
   // The test audio says "This sample voice recording is used for testing speech
