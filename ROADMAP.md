@@ -462,6 +462,60 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 
 ---
 
+## 2026-12-23 外部吸收面调研账本（v1.x exploration round 候选）
+
+> 五领域调研（audio IO / 特征 / 应用 / 标注工具 / 学习），tech-spiker 带许可实查
+> （来源 URL 存调研记录）。所有「吸收」项均为候选，立项时照例走 plan + 四闸；
+> 「拒绝」项已查实许可，**防下次重查**。与本节并行的既有约束：硬规则 1/2（in-tree
+> first、默认栈 PD/MIT/MIT-0）、bundle 准入 allowlist 含 CC-BY-4.0（带署名，
+> `bundle.hpp:37-41`）、Non-goals（训练侧不碰）。
+> 两处事实修正入档：stable-ts 为 **MIT**（非 GPL）；bundle 准入已含 CC-BY-4.0。
+
+### 领域优先项（下一 round 从这里挑）
+
+| 领域 | 最优先吸收项 | 具体吸收物 | 代价 |
+|------|------------|-----------|------|
+| audio IO | AIFF 读取器 in-tree 自研 | 照 `wav_io.cpp` 模式加 `aiff_io.cpp`（FORM/COMM/SSND chunk、80-bit IEEE extended、大端 PCM）+ magic 分发；自研 = PD | S |
+| 特征 | mel 互操作声明 + kaldi 对齐 golden | `mel.hpp`/`mfcc.hpp` 公开头与 docs 明示 HTK scale 及与 librosa（Slaney+norm）/torchaudio 的已知差异表；`fbankFromSpectrogram` vs kaldi-native-fbank 逐值对照测试 + 参考向量 fixture（只借测试向量，不引代码） | S |
+| 相关应用 | 麦克风实时流式 ASR demo | `samples/asr/live_transcribe`：组合既有 `AudioCapture` + `NeuralVad` + `StreamingRecognizer`（sherpa-onnx 官方 demo 交互形态，零新算法）——「能力已齐、展示未齐」的最大空档 | M |
+| 标注工具 | Praat TextGrid 互操作语料 + 嵌套 tier 行为声明 | Praat 产的真实 fixture（嵌套 interval tier、空 tier、Point tier、非常规刻度）入 corpus，钉住解析容错；嵌套层先声明「读时拍平/拒读」明确行为（现数据模型是扁平 Tier，`types.hpp:66-72`）；顺带 MFA（MIT）/stable-ts（MIT）/whisperX（BSD-2）导出兼容性 golden——本仓 CTM/TextGrid 导出能被三工具原样读回 | S-M |
+| 学习 | CAM++ 说话人嵌入 bundle（3D-Speaker，Apache-2.0） | ONNX 导出 → 新 bundle 族 + `analysis` 嵌入 API；解锁 diarization + RTTM speaker 自动预标两条线。顺路快赢：DNS-MOS（CC BY 4.0，恰在准入名单内）→ `analysis::dnsMos` 类 API，与 `estimateSnr` 互补 | M |
+
+顺带小项（各 S，可随上表任务同批）：CC0 真实语音 fixture（VoxPopuli 取 1-2 条入
+`samples/testdata/speech/` + SHA256SUMS）；合成多声道 fixture（确定性生成脚本造
+3/6 声道去相关信号——现实 CC0 多声道语料几乎不存在，真实件挂账等需求）。
+
+### 挂账清单（有候选价值，触发条件明确，暂不排期）
+
+| 项 | 触发条件 |
+|----|---------|
+| CQT / chroma（公式吸收，不 vendor librosa ISC 代码） | 音乐域需求出现 |
+| LFCC / PLP（从既有 fbank+DCT 派生） | 出现下游消费者 |
+| ESPnet/wenet global-CMVN 推理侧 `applyGlobalCmvn(stats)` | 真实模型 bundle 带 CMVN stats |
+| ELAN EAF 只读导入（按 MPI 公开 spec 自研；ELAN 软件本体非 OSI，只吸收格式） | 嵌套/多 tier 需求落地后 |
+| RB/audino（MIDAS，MIT）键盘流交互打磨 | editor 交互专项 |
+| Kaldi segments/utt2spk 惯例 | 随 diarization 立项 |
+| MP3/OGG 增量解码 API、录音+即时转写 pipeline、VAD 分段录音工具 | 各出现真实消费者 |
+| Common Voice / VoxPopuli 带 transcript 语料量产 | testdata 现有样本不够时 |
+| wespeaker（代码 Apache 但权重混合 VoxCeleb 争议许可） | CAM++ 路线不通时再评估 |
+| 自训 KWS 权重（openWakeWord 官方权重 NC 永拒，自训路线另议） | 关键词唤醒需求出现 |
+
+### 拒绝清单（已查实，防重查）
+
+| 项 | 一句理由 |
+|----|---------|
+| FDK-AAC / faad2 | AGPL-3.0 / LGPL-2.1，硬规则 2 双杀；无 PD/MIT 路线的 AAC 解码 |
+| Matroska/WebM（含 libwebm） | 视频容器+编解码面，超出音频库范围 |
+| IRCAM / ambisonics、STRAIGHT、SPTK | 无需求场景 / 非自由许可 / in-tree pitchF0 已覆盖 |
+| ELAN 软件本体 | 非 OSI 开源（EULA 受限）；只可吸收公开 EAF spec |
+| openWakeWord 官方权重 | CC BY-NC-SA，NC 永不入 bundle |
+| pyannote HF community 权重 | gated/consent 制、许可不明；diarization 走 CAM++ 替代 |
+| Label Studio / CVAT 导出互导 | 工具私有 schema，映射成本 > 收益，JSON v2 已覆盖 |
+| SentencePiece 直接依赖 | in-tree tokenizer 已覆盖现有全族；出现 spm 格式 bundle 再议 |
+| 训练侧集成（ESPnet/wenet/pytorch） | 库定位推理 + bundle 入口，训练是上游的事（Non-goals 精神） |
+
+---
+
 ## Spikes (research before committing to a design)
 
 | Question | Status / Options | Blocks |
