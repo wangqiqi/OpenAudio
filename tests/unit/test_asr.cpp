@@ -141,6 +141,87 @@ void reset_fake_stream_counters() {
   g_fake_emitted->clear();
 }
 
+// ── Fake offline-transducer backend (TASK-325 unk-leak guard) ───────────────
+// Scripted joiner: the joiner's argmax follows g_fake_offline_script; once
+// the script is exhausted, blank (id 0) always wins, ending each frame's
+// emission loop. The encoder answers every run with a fixed [1,4,64] hidden
+// matrix, so the offline greedy_search frame decision is testable without a
+// real ONNX model.
+static std::shared_ptr<int> g_fake_offline_calls = std::make_shared<int>(0);
+static std::shared_ptr<std::vector<int>> g_fake_offline_script =
+    std::make_shared<std::vector<int>>();
+
+class FakeOfflineBackend : public oa::dnn::InferenceBackend {
+ public:
+  enum class Role { kNone, kEncoder, kDecoder, kJoiner };
+
+  std::string name() const override { return "oa_fake_offline"; }
+
+  oa::Status load(const std::string& path, const oa::dnn::SessionOptions& /*opt*/) override {
+    if (path.find("fake-encoder") != std::string::npos) {
+      role_ = Role::kEncoder;
+    } else if (path.find("fake-decoder") != std::string::npos) {
+      role_ = Role::kDecoder;
+    } else if (path.find("fake-joiner") != std::string::npos) {
+      role_ = Role::kJoiner;
+    } else {
+      return oa::Status::error(oa::StatusCode::BackendError, "fake: unknown role: " + path);
+    }
+    return oa::Status::OK();
+  }
+
+  oa::StatusOr<std::vector<oa::dnn::Tensor>> run(
+      const std::vector<oa::dnn::Tensor>& inputs,
+      const std::vector<std::string>& /*input_names*/,
+      const std::vector<std::string>& /*output_names*/) override {
+    if (role_ == Role::kEncoder) {
+      // fbank features [1,T,80] + x_lens [1]; answer with the fixed hidden.
+      if (inputs.size() != 2 || inputs[0].shape.size() != 3 ||
+          inputs[0].shape[2] != 80) {
+        return oa::Status::error(oa::StatusCode::BackendError, "fake encoder: bad inputs");
+      }
+      oa::dnn::Tensor hidden;
+      hidden.type = oa::dnn::DataType::Float32;
+      hidden.shape = {1, 4, 64};
+      hidden.data.assign(4 * 64, 0.5f);
+      oa::dnn::Tensor lens;
+      lens.type = oa::dnn::DataType::Int64;
+      lens.shape = {1};
+      lens.i64_data = {4};
+      return std::vector<oa::dnn::Tensor>{hidden, lens};
+    }
+    if (role_ == Role::kDecoder) {
+      oa::dnn::Tensor dec_out;
+      dec_out.type = oa::dnn::DataType::Float32;
+      dec_out.shape = {1, 8};
+      dec_out.data.assign(8, 1.0f);
+      return std::vector<oa::dnn::Tensor>{dec_out};
+    }
+    // Joiner: 10-token vocab; blank (0) beats the all-zero rest unless the
+    // script nominates a different id as this call's argmax.
+    const int call = (*g_fake_offline_calls)++;
+    oa::dnn::Tensor logit;
+    logit.type = oa::dnn::DataType::Float32;
+    logit.shape = {1, 10};
+    logit.data.assign(10, 0.0f);
+    logit.data[0] = 6.0f;
+    if (call < static_cast<int>(g_fake_offline_script->size())) {
+      const int token = (*g_fake_offline_script)[static_cast<std::size_t>(call)];
+      logit.data[static_cast<std::size_t>(token)] = 9.0f;
+    }
+    return std::vector<oa::dnn::Tensor>{logit};
+  }
+
+  void unload() override {}
+
+ private:
+  Role role_ = Role::kNone;
+};
+
+std::unique_ptr<oa::dnn::InferenceBackend> make_fake_offline_backend() {
+  return std::unique_ptr<oa::dnn::InferenceBackend>(new FakeOfflineBackend());
+}
+
 // Temp bundle dir with a sherpa-zipformer-streaming MANIFEST and the fake
 // file names (empty files are enough for the fake backend's load).
 std::string make_fake_stream_bundle() {
@@ -298,6 +379,55 @@ int main() {
     std::filesystem::remove_all(stream_dir);
     std::cout << "test_asr: streaming state machine OK (" << one_shot_windows
               << " windows, " << g_fake_emitted->size() << " tokens)" << std::endl;
+  }
+
+  // ── Offline transducer unk-leak guard (TASK-325, fake backend) ────────────
+  // The scripted joiner places <unk> (id 2) between two real tokens. Upstream
+  // sherpa-onnx treats unk like blank (offline-transducer-greedy-search-
+  // decoder.cc: "if (y != 0 && y != unk_id_)"), so the offline greedy_search
+  // must skip unk frames: <unk> must never reach the transcript. No real
+  // model involved — the fake backend answers encoder/decoder/joiner runs.
+  {
+    CHECK(oa::dnn::registerBackend("oa_fake_offline", make_fake_offline_backend).ok());
+    const std::string offline_dir = "oa_test_asr_offline_bundle";
+    std::filesystem::create_directories(offline_dir);
+    {
+      std::ofstream ofs(offline_dir + "/MANIFEST");
+      ofs << "schema_version = 1\nname = fake-offline\nlicense = Apache-2.0\n"
+             "architecture = sherpa-zipformer-transducer\n"
+             "encoder = fake-encoder.onnx\ndecoder = fake-decoder.onnx\n"
+             "joiner = fake-joiner.onnx\ntokens = tokens.txt\n";
+    }
+    for (const char* f : {"fake-encoder.onnx", "fake-decoder.onnx", "fake-joiner.onnx"}) {
+      std::ofstream ofs(offline_dir + "/" + f);
+      ofs << "x";
+    }
+    {
+      std::ofstream ofs(offline_dir + "/tokens.txt");
+      ofs << "<blk> 0\n<sos/eos> 1\n<unk> 2\nw3 3\nw4 4\nw5 5\nw6 6\n";
+    }
+
+    *g_fake_offline_calls = 0;
+    *g_fake_offline_script = {5, 2, 6};  // token, <unk>, token; then blank ends it
+
+    oa::asr::Options offline_options;
+    offline_options.model_path = offline_dir;
+    offline_options.backend = "oa_fake_offline";
+    oa::AudioBuffer wave(1600, oa::AudioFormat{16000, 1});  // 0.1 s of silence
+    auto offline = oa::asr::transcribe(wave, offline_options);
+    CHECK(offline.ok());
+    if (!offline.ok()) {
+      std::cerr << "test_asr: fake offline transcribe failed: "
+                << offline.status().message() << std::endl;
+      return 1;
+    }
+    // The unk frame is skipped: only w5 and w6 survive (pre-fix, <unk>
+    // leaked into the text as "w5<unk>w6").
+    CHECK(offline.value().text == "w5w6");
+    CHECK(offline.value().text.find("<unk>") == std::string::npos);
+
+    std::filesystem::remove_all(offline_dir);
+    std::cout << "test_asr: offline unk guard OK" << std::endl;
   }
 
   // No-model branches (review-2026-12.md S-11): with no model installed the

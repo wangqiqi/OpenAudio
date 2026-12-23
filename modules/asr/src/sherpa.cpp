@@ -143,6 +143,13 @@ StatusOr<std::vector<std::int64_t>> greedy_search(dnn::Session& decoder,
       if (best == static_cast<int>(kBlankId)) {
         break;
       }
+      if (best == static_cast<int>(kUnkId)) {
+        // Upstream parity (offline-transducer-greedy-search-decoder.cc:
+        // "if (y != 0 && y != unk_id_)"): unk is treated like blank — skip
+        // the frame instead of emitting it (TASK-325). Blank keeps this
+        // repo's existing break semantics.
+        continue;
+      }
       emitted.push_back(best);
       context = {context[1], best};
     }
