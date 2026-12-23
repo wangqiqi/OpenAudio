@@ -916,7 +916,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     impl->options = options;
     impl->moonshine = true;
 
-    auto enc_backend = dnn::createBackend("onnxruntime");
+    auto enc_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!enc_backend) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to create ORT backend (moonshine encoder)");
@@ -926,7 +926,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to load moonshine encoder: " + options.model_path);
     }
-    auto dec_backend = dnn::createBackend("onnxruntime");
+    auto dec_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!dec_backend) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to create ORT backend (moonshine decoder)");
@@ -986,7 +986,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
 
     auto load_session = [&](dnn::Session& session, const std::string& path,
                             const char* what) -> Status {
-      auto backend = dnn::createBackend("onnxruntime");
+      auto backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
       if (!backend) {
         return Status::error(StatusCode::BackendError,
                              std::string("asr: failed to create ORT backend (sherpa ") +
@@ -1022,7 +1022,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
   auto impl = std::make_unique<Impl>();
   impl->options = options;
 
-  auto encoder_backend = dnn::createBackend("onnxruntime");
+  auto encoder_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
   if (!encoder_backend) {
     return Status::error(StatusCode::BackendError, "asr: failed to create ORT backend");
   }
@@ -1033,7 +1033,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     return Status::error(StatusCode::BackendError, "asr: failed to load encoder: " + encoder_path);
   }
 
-  auto decoder_backend = dnn::createBackend("onnxruntime");
+  auto decoder_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
   if (!decoder_backend) {
     return Status::error(StatusCode::BackendError, "asr: failed to create decoder backend");
   }
@@ -1048,7 +1048,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
   // costs extra model-load time, so it is only loaded when the caller sets
   // Options.kv_cache — avoiding a regression for one-shot use.
   if (options.kv_cache) {
-    auto past_backend = dnn::createBackend("onnxruntime");
+    auto past_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!past_backend) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to create decoder_with_past backend");
