@@ -11,7 +11,7 @@ cmake --build build -j
 ```
 
 Without the override, `FetchContent` pulls the repository from GitHub at
-the release tag pinned in `CMakeLists.txt` (v1.10.1 at the time of
+the release tag pinned in `CMakeLists.txt` (v1.10.2 at the time of
 writing). The build verifies the
 as-a-subproject path end to end — CMake config, the umbrella header, the
 generated `oa/core/version.hpp`, and the `OpenAudio::<module>` targets.
