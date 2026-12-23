@@ -49,6 +49,11 @@ jobs:
           test -n "$SO"
           OA_CAPI_LIB="$SO" python3 bindings/python/examples/smoke_wav_mel.py
 
+      - name: CI structure checks
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 scripts/check_msan_job.py
+
   opencv:
     name: build-test (WITH_OPENCV)
     runs-on: ubuntu-latest
