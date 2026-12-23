@@ -322,15 +322,13 @@ cmd_samples_list() {
     return 1
   fi
   log "已构建样例:"
-  local names=(buffer_basics resample_stft wav_roundtrip read_mel mfcc_print
-               analyze_speech play_tone play_mel session_stub)
-  local n p
-  for n in "${names[@]}"; do
-    while IFS= read -r p; do
-      [[ -n "$p" ]] || continue
-      printf '  %s\n' "${p#"$BUILD_DIR/samples/"}"
-    done < <(find "$BUILD_DIR/samples" -mindepth 2 -type f -name "$n" 2>/dev/null | sort)
-  done
+  # Enumerate every built sample executable under build/samples/<group>/<name>
+  # rather than a hardcoded list, so new samples show up automatically.
+  local p
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    printf '  %s\n' "${p#"$BUILD_DIR/samples/"}"
+  done < <(find "$BUILD_DIR/samples" -mindepth 2 -type f -executable 2>/dev/null | sort)
 }
 
 default_wav_for_sample() {
