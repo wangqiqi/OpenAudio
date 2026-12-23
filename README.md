@@ -90,11 +90,11 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 ### Module graph
 
 Dependencies point downward; every module ultimately rests on `core`.
-Transitive edges (`core`, `dsp` where implied) are omitted for readability —
-the authoritative list is `OA_DEPS_*` in
-[cmake/OpenAudioOptions.cmake](cmake/OpenAudioOptions.cmake), kept honest by
-construction (no cycles, verified; `internal/` headers are PRIVATE and draw
-no edges).
+The graph shows the complete set of direct dependencies from
+`OA_DEPS_*` in
+[cmake/OpenAudioOptions.cmake](cmake/OpenAudioOptions.cmake) — the
+authoritative list, kept honest by construction (no cycles, verified);
+`internal/` headers are PRIVATE and draw no edges.
 
 ```mermaid
 graph TD
@@ -112,6 +112,7 @@ graph TD
     subgraph cap["Capability & algorithms"]
         dnn["dnn (compat layer)"]
         features["features"]
+        dsp["dsp"]
         audiocodecs["audiocodecs"]
         audioio["audioio"]
         annotation["annotation"]
@@ -120,14 +121,21 @@ graph TD
 
     asr --> analysis
     asr --> dnn
+    asr --> dsp
     tts --> dnn
     capi --> analysis
+    capi --> features
     capi --> audiocodecs
+    capi --> dsp
     analysis --> dnn
     analysis --> features
+    analysis --> dsp
     gui --> annotation
     highgui --> audioio
     highgui --> features
+    highgui --> dsp
+    features --> dsp
+    dsp --> core
     dnn --> core
     features --> core
     audiocodecs --> core
