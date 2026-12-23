@@ -5,6 +5,25 @@ references to `.growing/research/` paths point at the maintainer-local
 (gitignored) copy; current decision summaries live in
 [docs/decisions.md](docs/decisions.md).
 
+## [Unreleased]
+
+### Changed
+
+- **audiocodecs**: `write_opus_file` folds its inline tmp+rename into the
+  shared `internal/oa_internal/atomic_write.hpp` helper — the fifth copy
+  of the pattern, which hid behind `WITH_OPUS` and was verified with a
+  real `WITH_OPUS=ON` build (TASK-343). The repo now has exactly one
+  atomic-write implementation.
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  pins refresh to the v1.10.1 tarball, closing the lockstep window that
+  release opened.
+
+### Added
+
+- **docs**: the README gains a Mermaid module dependency graph, machine-
+  checked against `OA_DEPS_*` with `cmake/OpenAudioOptions.cmake` named
+  as the authoritative source.
+
 ## [1.10.1] - 2026-12-23
 
 Patch — internal structure, documentation and packaging hygiene only; no
