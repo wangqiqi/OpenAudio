@@ -1,6 +1,9 @@
 # Changelog
 
-All notable changes to OpenAudio are documented in this file.
+All notable changes to OpenAudio are documented in this file. Older
+references to `.growing/research/` paths point at the maintainer-local
+(gitignored) copy; current decision summaries live in
+[docs/decisions.md](docs/decisions.md).
 
 ## [1.10.0] - 2026-12-23
 
