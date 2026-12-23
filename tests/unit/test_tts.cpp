@@ -246,6 +246,23 @@ int main() {
       CHECK(rejected.status().message().find("voice config") != std::string::npos);
       std::filesystem::remove_all(no_cfg);
     }
+    {
+      // FB-6: a deeply nested voice_config must be rejected with an error Status,
+      // not crash the process (parseValue <-> parseArray mutual recursion is
+      // bounded at kMaxDepth, mirroring the annotation JSON parser).
+      const std::string deep = make_fake_voice_bundle("oa_test_tts_deep");
+      {
+        std::ofstream ofs(deep + "/voice.json");
+        ofs << std::string(1000, '[') << std::string(1000, ']');
+      }
+      oa::tts::VoiceOptions bad;
+      bad.model_path = deep;
+      bad.backend = "oa_fake_tts";
+      auto rejected = oa::tts::synthesizePhonemeIds({3}, bad);
+      CHECK(!rejected.ok());
+      CHECK(rejected.status().message().find("depth") != std::string::npos);
+      std::filesystem::remove_all(deep);
+    }
 
     std::filesystem::remove_all(bundle);
     std::cout << "test_tts: fake pipeline OK" << std::endl;

@@ -56,7 +56,7 @@ class JsonParser {
   StatusOr<JsonValue> parse() {
     skip_ws();
     JsonValue v;
-    if (auto st = parseValue(&v); !st.ok()) {
+    if (auto st = parseValue(&v, 0); !st.ok()) {
       return st;
     }
     skip_ws();
@@ -69,6 +69,11 @@ class JsonParser {
   }
 
  private:
+  // FB-6: cap recursion depth the same way the annotation JSON parser does
+  // (formats/json.cpp kMaxDepth) — voice_config is an untrusted bundle file and
+  // parseValue <-> parseObject/parseArray mutually recurse without a bound.
+  static constexpr int kMaxDepth = 256;
+
   void skip_ws() {
     while (pos_ < text_.size() && std::isspace(static_cast<unsigned char>(text_[pos_]))) {
       ++pos_;
@@ -83,14 +88,18 @@ class JsonParser {
     return false;
   }
 
-  Status parseValue(JsonValue* out) {
+  Status parseValue(JsonValue* out, int depth) {
+    if (depth > kMaxDepth) {
+      return Status::error(StatusCode::InvalidArg,
+                           "tts: maximum nesting depth exceeded in voice config");
+    }
     skip_ws();
     if (pos_ >= text_.size()) {
       return Status::error(StatusCode::InvalidArg, "tts: unexpected end of voice config");
     }
     const char c = text_[pos_];
-    if (c == '{') return parseObject(out);
-    if (c == '[') return parseArray(out);
+    if (c == '{') return parseObject(out, depth);
+    if (c == '[') return parseArray(out, depth);
     if (c == '"') {
       out->type = JsonValue::Type::String;
       return parseString(&out->string_value);
@@ -100,7 +109,7 @@ class JsonParser {
     return parseNumber(out);
   }
 
-  Status parseObject(JsonValue* out) {
+  Status parseObject(JsonValue* out, int depth) {
     out->type = JsonValue::Type::Object;
     ++pos_;  // {
     skip_ws();
@@ -122,7 +131,7 @@ class JsonParser {
         return Status::error(StatusCode::InvalidArg, "tts: expected ':' in voice config");
       }
       JsonValue value;
-      if (auto st = parseValue(&value); !st.ok()) {
+      if (auto st = parseValue(&value, depth + 1); !st.ok()) {
         return st;
       }
       out->object[std::move(key)] = std::move(value);
@@ -137,7 +146,7 @@ class JsonParser {
     }
   }
 
-  Status parseArray(JsonValue* out) {
+  Status parseArray(JsonValue* out, int depth) {
     out->type = JsonValue::Type::Array;
     ++pos_;  // [
     skip_ws();
@@ -146,7 +155,7 @@ class JsonParser {
     }
     while (true) {
       JsonValue value;
-      if (auto st = parseValue(&value); !st.ok()) {
+      if (auto st = parseValue(&value, depth + 1); !st.ok()) {
         return st;
       }
       out->array.push_back(std::move(value));
