@@ -350,6 +350,79 @@ what remains is the deferred vocoder and one piece of housekeeping.
 
 ---
 
+## 2026-12-23 全仓体检（诊断账本）
+
+> 六维只读体检（架构 / 代码卫生 / 安全 / 环境文档），基线 HEAD `eb6de7a`（v1.9.0 之后，TASK-292）。
+> 四路分派：architect / code-reviewer / security-engineer / engineering-steward，结论均带 file:line。
+> **旧账清点**：2026-12-13 审查的 FB-1~9、S-1~13、A-1~8 经逐条实证**全部落地**（原子写、CI 纳入
+> annotation+gui、JSON 深度限制、capi try 宏、istft 边界、annotator tick、highgui 错误处理器、
+> int 回绕、ORT 版本钉住、SHA256SUMS 校验、日志钩子、会话内保存等），不再列为待办。
+> 本节是诊断账本，非规划载体；实施一律经 `plan.md` + `gate-check` 四闸。
+
+### 现状快照
+
+- **结构健康**：15 模块依赖图零漂移（无循环、无反向），公开头零第三方泄漏，Non-goals 零侵蚀，
+  `throw` 全仓 7 处全在 `docs/api-conventions.md` 明文豁免内，`TODO/FIXME` 0 处。
+- **整洁健康**：`git status` 干净，333 tracked 文件，最大 1.7MB CC0 wav，build-*/.scratch/.growing 全 gitignored。
+- **短板不在结构，在纵深防御与门面一致性**：默认构建的 MP3/OGG 解码面零 fuzz、asr MANIFEST fail-open、
+  AGENTS.md 快速开始命令构建即失败、tts/generation 测试从未进 CI、packaging 停在 1.8.1。
+
+### First Batch（S/M 改动 + 高收益 + 低风险，建议优先）
+
+| # | 事项 | 位置 | 严重度 | 改动量 | 收益 | 验证方式 |
+|---|------|------|--------|--------|------|----------|
+| FB-1 | **AGENTS.md 快速开始命令构建即失败**：`oa_test_dsp` 门条件只判 `BUILD_oa_dsp`，却链接 `oa_analysis oa_features` 且源文件 include `oa/analysis/analysis.hpp`；`BUILD_LIST=core,dsp,audiocodecs,features`（无 analysis）触发编译失败。对照 `golden` 门条件是 `BUILD_oa_dsp AND BUILD_oa_features AND BUILD_oa_analysis` | `tests/CMakeLists.txt:29-31`、`tests/unit/test_dsp.cpp:1`、`AGENTS.md:65`、`docs/architecture.md:71` | **High** | S | 文档承诺的命令能跑通；消构建列表变体盲区 | 门条件对齐 golden，本地按 AGENTS.md 命令构建通过 |
+| FB-2 | **tts/generation 测试从未进 CI**：两模块带测试（`test_tts.cpp` 368 行/58 CHECK）但 9 个 CI job 的 BUILD_LIST 无一包含；本地能过（rc=0）即「能过但没人跑」——FB-2 旧盲区模式重演 | `.github/workflows/ci.yml`、`tests/CMakeLists.txt:104-109` | **High** | S | 两个已存在测试进回归网 | 任一 job BUILD_LIST 追加 `tts,generation`，推 CI 确认目标出现且通过 |
+| FB-3 | **asr whisper 路径 MANIFEST fail-open**：MANIFEST 打不开时只 log 放行（注释自称 fail-closed 实为回落），与 `vad_neural.cpp:49`/`tts.cpp:353`/`sherpa_stream.cpp:359` 三处 fail-closed 自相矛盾；且降级日志默认无 sink 时是 no-op（静默） | `modules/asr/src/asr.cpp:886-894` | Medium | S | 消手册明令的 fail-open 回落，四处对齐 | 无 MANIFEST 拒绝或显式 `allow_legacy`（默认关）；负测试 |
+| FB-4 | **默认构建 MP3/OGG 解码面零 fuzz**：dr_mp3 v0.7.5 + stb_vorbis v1.25 是默认构建里最大的两个第三方不可信解析面，fuzz 目标仅覆盖 wav/json/textgrid/ctm/rttm | `tests/fuzz/fuzz_targets.h:60-113`、`ci.yml:326`、`mp3_io.cpp:52`、`ogg_io.cpp:71` | **High** | S-M | 补默认构建最大解析面的 fuzz 覆盖 | 复用 harness 加 `feed_mp3`/`feed_ogg`，进 CI fuzz job + corpus 回放 |
+| FB-5 | **bundle 声明文件路径未约束**：`model_path + "/" + manifest.get("model")` 直拼，MANIFEST 的 `model`/`voice_config`/`lexicon` 可含 `../` 或绝对路径，越界读宿主目录任意文件 | `tts.cpp:396`、`asr.cpp:974`、`sherpa_stream.cpp:396,412`、`vad_neural.cpp:64` | Medium | S | 堵 `../` 越界读取，一处 helper 收敛 4 调用点 | 拼接前校验纯文件名（拒 `/`、`..`、绝对路径）；负测试 |
+| FB-6 | **tts 语音配置 JSON 解析器无深度限制**：`parseObject`↔`parseValue` 互递归无 depth（FB-3 同类，annotation 侧已有 kMaxDepth=256，这里漏）；voice_config 是用户 bundle 文件 | `modules/tts/src/tts.cpp:52-255` | Medium | S | 栈溢出 DoS 加固，与 annotation 侧对齐 | 加 depth>256 报错；可选加入 fuzz surface |
+| FB-7 | **`Options.backend` 在 Recognizer 路径被静默忽略**：头文件承诺可注入注册 backend，但 `Recognizer::create` 六处硬编码 `createBackend("onnxruntime")`；StreamingRecognizer/tts 都尊重它——静默降级第三例 | `modules/asr/src/asr.cpp:910,920,967,1004,1015,1030` vs `asr.hpp:21-24` | Medium | S | 契约兑现，消第三处静默降级 | 六处改 `options.backend.empty() ? "onnxruntime" : options.backend` |
+| FB-8 | **packaging/consumer 停在 1.8.1，v1.9.0 已发**：最新 tag v1.9.0 但三处 pin 未刷新，S-13 同款债复发 | `packaging/vcpkg/vcpkg.json:3`、`packaging/homebrew/openaudio.rb:12,15`、`examples/consumer/CMakeLists.txt:8` | Medium | S | 防 S-13 债滚第三次 | 重算 v1.9.0 tarball sha256，三处刷到 1.9.0 + CHANGELOG 补 housekeeping（**需拍板**是否随下个 tag） |
+
+### 第二批（Medium/Low，可排期）
+
+| # | 事项 | 位置 | 严重度 | 改动量 | 备注 |
+|---|------|------|--------|--------|------|
+| S-1 | **asr.cpp 上帝文件**：匿名命名空间块 702 行（全文件 1079，较旧审查 +63%），whisper 前端/Slaney mel/贪心解码/转录构建混杂；moonshine/sherpa 已各自成文件，唯 whisper 留主文件。拆分临界点已越过 | `modules/asr/src/asr.cpp:26-727` | High | M | 照 sherpa.cpp 模式拆 whisper_frontend/decode；顺带收编三族重复的 proportioned-words/trim_ws/prepare_waveform 进私有 `transcript_util.hpp`。golden 兜底，纯结构移动零行为变化 |
+| S-2 | **依赖图三处诚实性漂移**：`OA_DEPS_tts/generation` 声明 `dsp`/`dnn` 但零引用（v1.9.0 已按同标准删过 `OA_DEPS_asr` 的未用 features）；highgui 声明 `dsp` 无直接引用（经 features 传递） | `cmake/OpenAudioOptions.cmake:26,32-33`、`modules/tts/CMakeLists.txt:2`、`modules/generation/CMakeLists.txt:2` | Low | S | 删未用项或带日期注释记账；依赖图回零漂移 |
+| S-3 | **README/文档门面落后一个版本**：`README.md:16` Status 写 v1.8.1（实际 v1.9.0）；`README.md:3,100` + `docs/architecture.md:16` + `tts.hpp:32` + `test_tts.cpp:1` 仍称 tts 为 stub（实际 piper-vits-1 已落地，`docs/modules.md:18` 是正确口径）；`ROADMAP.md:8` 基准行同落后 | `README.md:3,16,100`、`docs/architecture.md:16`、`modules/tts/include/oa/tts/tts.hpp:32` | Medium | S | 四处措辞对齐 modules.md；generation 保持 stub 描述 |
+| S-4 | **C ABI 契约漂移**：`oa_read_wav` 文档写 "Read WAV"，实现已委托 `audiocodecs::read()` 按扩展名/magic 分发 MP3/OGG/FLAC/Opus | `modules/capi/include/oa/capi/oa_codecs.h:4,13` vs `oa_codecs.cpp:15` | Low | S | 头注释改 "Read audio (format-dispatched)" |
+| S-5 | **sherpa unk 语义分叉**：`kUnkId` 死常量 + 注释称 "<unk> treated as blank" 但 offline `greedy_search` 从未引用，仅 streaming 实现（行为分叉，offline 可能把 unk 当普通 token 输出） | `modules/asr/src/sherpa.cpp:32,141-152` vs `sherpa_stream.cpp:329` | Medium | S | **需拍板**：核对 upstream offline transducer 语义后补分支或删常量修注释 |
+| S-6 | **opus 自研 demux 无 fuzz + pending 无上限**：`WITH_OPUS` 可选构建，边界检查逐条看对但 `pending` 累积无上限可撑内存 OOM | `opus_io.cpp:137-202`（:185） | Medium | S | 随 FB-4 加 `feed_opus` target；pending 加上限（如 1MB） |
+| S-7 | **onekey_start.sh 样例名单硬编码 9 个，实际 20 个**：`samples`/`ls` 永远列不出 buffer_ops/filters_demo/wav_formats/transcribe_wav/player/annotator 等 14 个 | `onekey_start.sh:325-326` | Medium | S | 名单补全或改动态枚举 `build/samples/**` 可执行文件 |
+| S-8 | **moonshine 靠错误文案匹配 fallback**：`find("input count mismatch")` 匹配 ort_backend 错误文案，措辞一改就静默断；`Session::inputInfo()` 已存在可按输入数判定 | `modules/asr/src/moonshine.cpp:279-281` vs `ort_backend.cpp:78` | Low | S | 改用 inputInfo 计数选择 run 形态 |
+| S-9 | **StreamingFbank 全量保留样本**：`buffer_` 不释放已消费前缀，16kHz ≈64KB/s，1 小时会话 ~230MB 线性增长 | `modules/asr/src/kaldi_fbank.h:289` | Low | M | drain 后丢弃已消费前缀，或文档声明内存边界 |
+| S-10 | **corpus SHA256SUMS 无人校验**：文档承诺 corpus 由 SHA256SUMS 钉住，`fuzz_replay.cpp:49` 只跳过不校验（testdata 侧已接 ctest） | `tests/CMakeLists.txt:151-158` vs `docs/testing.md:44` | Low | S | corpus 校验并入现有 sha256sum -c 测试目标 |
+| S-11 | **ort_backend 版本打印绕过日志策略**：FB-9 修复用 `fprintf(stderr)`，绕过本库 log 策略（装 sink 的宿主看不到） | `modules/dnn/src/ort_backend.cpp:43-44` | Low | S | 改走 `log_line(LogLevel::Info, …)` |
+| S-12 | **reset() 吞失败**：`sherpa_stream.cpp:504` `(void)impl_->initFromGraph()` 重置失败后 recognizer 处于坏状态却照常工作 | `modules/asr/src/sherpa_stream.cpp:504` | Low | S | reset 改返回 Status 或失败置错误标志 |
+| S-13 | **tts parseNumber/\\u 转义无校验**：strtod 吞畸形数字（"1.2.3"/"e5" 静默取前缀）；`\\u` 4 位 hex 未校验 | `modules/tts/src/tts.cpp:237-251,190` | Low | S | 尾字符 + hex 校验，畸形报 InvalidArg |
+| S-14 | **whisper 路径重复 resample**：`run()` 对同一音频做两次 resample/clone（preprocessAudio + VAD 块）——纯性能浪费 | `modules/asr/src/asr.cpp:824-850` | Low | S | 复用第一次的 mono_16k |
+| S-15 | **check_msan_job.py 孤儿脚本**：自述校验 ci.yml MSan job，但既没接 CI 也没写进文档 | `scripts/check_msan_job.py` | Low | S | 接进 CI 一个 step 或在 building.md 登记 |
+| S-16 | **.gitignore 缺 .trae/ .agents/ 条目**：`.trae/sop/learn.md` 等 SOP 文件、`.agents/` 顶层新文件会变 untracked 噪声（plan.md 被 `plan.md` 规则兜住，其余没有） | `.gitignore` | Low | S | 加 `.trae/`、`.agents/`（**需拍板**是否 track 部分） |
+| S-17 | **onekey default profile ≠ CMake 默认集**：onekey 的 default/speech profile 无 `annotation,gui`，与 `OpenAudioOptions.cmake:37` 宣称的默认集不一致 | `onekey_start.sh:22,25` vs `cmake/OpenAudioOptions.cmake:37` | Low | S | 对齐或 usage 注明差异（**需拍板**） |
+
+### 技术债记账（可欠，触发条件明确）
+
+| 债 | 现状 | 可欠原因 | 必须收敛的触发条件 |
+|----|------|----------|-------------------|
+| X11 双加载器同构重复 ~40 行 | `gui/x11_backend.cpp:74-117` vs `highgui/x11_window.cpp:71-113` | 决策 `gui-x11-backend.md`「等第三个消费者」 | 下一次 X11 修复或第三个消费者出现时必须收敛（FB-8/S-7 两轮已靠人肉记得同步改，无护栏） |
+| generation dnn 依赖声明未用 | `OA_DEPS_generation` 声明 `dnn` 零引用 | 桩模块未定 | generation 实装或下个 minor 版本时二选一（删或注释记账） |
+| 原子写 helper 两份 | `annotation/internal/atomic_write.hpp` vs `wav_io.cpp:365` | FB-1 明文「避免为 13 行开跨模块依赖」 | 第三个消费者出现前不抽公共模块 |
+| `Session::outputInfo` 零 in-tree 消费者 | `dnn.hpp:100` | 与 inputInfo 对称的公开 API（append-only 契约） | 加一行「暂无消费者」注释，防死公开 API 无记录变事实契约 |
+| json.cpp 799 行 | 仍内聚 | 未恶化 | 下一个特性触发时拆 parser/tokenizer |
+| gui 窗口后端无接口（自由函数 run_x11） | `gui/x11.hpp:40` | 等第二后端真需求 | Wayland/Win32 需求出现时先写 ADR 再动 |
+
+### 待用户拍板
+
+1. **First Batch 范围**：以上 FB-1~8 是否照单全收？FB-4（MP3/OGG fuzz）改动量 S-M 最大，可单独排。
+2. **S-5 sherpa unk 语义**：需先核对 upstream offline transducer 对 unk 的真实语义，再定补代码还是修注释。
+3. **FB-8 packaging 刷新时机**：v1.9.0 三处 pin 现在补，还是随下个 tag 一起走？（S-13 已滚过一次）
+4. **S-16 .gitignore**：`.trae/`、`.agents/` 是否入库？影响 SOP 是否初始化。
+5. **S-17 onekey profile**：default profile 是否对齐 CMake 默认集（加 annotation,gui）？
+
+---
+
 ## Spikes (research before committing to a design)
 
 | Question | Status / Options | Blocks |

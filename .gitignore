@@ -44,3 +44,6 @@ plan.md
 !.env.example
 *.pem
 *.key
+
+# 代码工程 SOP 本地状态（plan / 验收证据 / 补丁计数）
+.trae/sop/
