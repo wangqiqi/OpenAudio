@@ -404,14 +404,16 @@ what remains is the deferred vocoder and one piece of housekeeping.
 
 ### 技术债记账（可欠，触发条件明确）
 
+SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~330），触发表留档如下。
+
 | 债 | 现状 | 可欠原因 | 必须收敛的触发条件 |
 |----|------|----------|-------------------|
-| X11 双加载器同构重复 ~40 行 | `gui/x11_backend.cpp:74-117` vs `highgui/x11_window.cpp:71-113` | 决策 `gui-x11-backend.md`「等第三个消费者」 | 下一次 X11 修复或第三个消费者出现时必须收敛（FB-8/S-7 两轮已靠人肉记得同步改，无护栏） |
-| generation dnn 依赖声明未用 | `OA_DEPS_generation` 声明 `dnn` 零引用 | 桩模块未定 | generation 实装或下个 minor 版本时二选一（删或注释记账） |
-| 原子写 helper 两份 | `annotation/internal/atomic_write.hpp` vs `wav_io.cpp:365` | FB-1 明文「避免为 13 行开跨模块依赖」 | 第三个消费者出现前不抽公共模块 |
-| `Session::outputInfo` 零 in-tree 消费者 | `dnn.hpp:100` | 与 inputInfo 对称的公开 API（append-only 契约） | 加一行「暂无消费者」注释，防死公开 API 无记录变事实契约 |
-| json.cpp 799 行 | 仍内聚 | 未恶化 | 下一个特性触发时拆 parser/tokenizer |
-| gui 窗口后端无接口（自由函数 run_x11） | `gui/x11.hpp:40` | 等第二后端真需求 | Wayland/Win32 需求出现时先写 ADR 再动 |
+| X11 双加载器同构重复 ~40 行 | **已收敛（SPRINT-003 TASK-329）**：共享 `internal/oa_internal/x11_dlopen.hpp`（模板加载器 + 成员指针符号绑定） | — | 第三个 X11 消费者直接复用共享头 |
+| generation dnn 依赖声明未用 | **已处理（SPRINT-002 TASK-314）** | — | — |
+| 原子写 helper 两份 | **已收敛（SPRINT-003 TASK-327）**：共享 `internal/oa_internal/atomic_write.hpp`（text/bytes 双入口）；注意 `gui/src/annotation_layer.cpp` 仍留一份本地 text 副本（模块边界故意保留，可作第四个消费者接入共享头） | — | gui 副本接入共享头（可选跟进，非债） |
+| `Session::outputInfo` 零 in-tree 消费者 | **已记账（SPRINT-003 TASK-326）**：`dnn.hpp` 已加「暂无消费者」注释 | — | 出现真实消费者时更新注释 |
+| json.cpp 799 行 | **已拆（SPRINT-003 TASK-328）**：主文件 190 行 + 私有 `json_parser` / `json_schema` 两个 TU | — | — |
+| gui 窗口后端无接口（自由函数 run_x11） | **已抽象（SPRINT-003 TASK-330）**：私有 `WindowBackend` 接口，`run_x11` 变分派入口；公开面零扩 | — | Wayland/Win32 第二后端出现时实现该接口（先写 ADR） |
 
 ### 待用户拍板
 
