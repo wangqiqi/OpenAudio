@@ -448,6 +448,7 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 | A-6 | **`gui/annotation_layer.cpp` 第 4 份原子写本地副本**：技术债表已记为可选跟进；共享头现已对所有模块可见，接入是纯收益 | `modules/gui/src/annotation_layer.cpp:90` | Low | S | 接入 `internal/oa_internal/atomic_write.hpp`（消息文案保持 `save_annotations:` 前缀原语义） |
 | A-7 | **`textgrid.cpp` 704 行为新的最大源文件**：json.cpp 799 行时在 SPRINT-003 已拆，textgrid 尚未越过临界点 | `modules/annotation/src/formats/textgrid.cpp` | Low | M | 只记账。触发条件：下一个 TextGrid 特性进来时拆 parser/writer |
 | A-8 | **generation 空壳模块**：仅 core 依赖、无实现；占位模块易被当杂物间（已在依赖表注释记账） | `cmake/OpenAudioOptions.cmake:33` | Low | — | 保持现状；实装时按账本二选一（删或补实现） |
+| A-9 | **opus_io 第 5 份原子写实现（2026-12-23 销账审计新发现）**：`write_opus_file` 尾部内联 tmp+rename，与 wav_io 原实现同构（错误文案同款）；TASK-327 收敛时漏网——藏在 `WITH_OPUS` 可选构建后，默认构建不编译，两轮排查（技术债表 + 架构评审）均未覆盖 | `modules/audiocodecs/src/opus_io.cpp:446-465` | Medium | S | 接入 `internal/oa_internal/atomic_write.hpp`（audiocodecs 已有 internal include，TASK-327 加的）；`WITH_OPUS=ON` 下编译 + opus 写路径测试钉住 |
 
 **建议 SPRINT-004（最基础批）**：A-3 + A-1 + A-2 + A-6——全是 S 改动量、零业务行为变化的地基项：
 把发布闭环补完整（pin）、把设计理由钉进仓库（ADR 摘要）、把共享树的规矩写死（准入判据）、把最后一份原子写副本收编。A-4 依赖 CI 跑完，随批检查。A-5/A-7/A-8 纯记账不排期。
