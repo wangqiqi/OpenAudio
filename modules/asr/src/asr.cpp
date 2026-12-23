@@ -226,7 +226,7 @@ std::vector<float> slaneyMelFilterbank(int n_mels, int n_fft, int sample_rate,
 // Audio preprocessing
 // ─────────────────────────────────────────────────────────────────────────────
 
-StatusOr<dnn::Tensor> preprocessAudio(const AudioBuffer& audio) {
+StatusOr<dnn::Tensor> preprocessAudio(const AudioBuffer& audio, AudioBuffer* mono_out) {
   AudioBuffer resampled;
   if (audio.sample_rate() != kSampleRate) {
     auto rs = dsp::resample(audio, kSampleRate);
@@ -241,6 +241,17 @@ StatusOr<dnn::Tensor> preprocessAudio(const AudioBuffer& audio) {
     mono_samples = dsp::mix_to_mono(resampled);
   } else {
     mono_samples.assign(resampled.data(), resampled.data() + resampled.num_samples());
+  }
+
+  // Hand the mono 16 kHz clip back to the caller when asked, so the energy-VAD
+  // refinement can reuse it instead of resampling the same audio a second time
+  // (S-14).
+  if (mono_out != nullptr) {
+    AudioFormat mono_fmt;
+    mono_fmt.sample_rate = kSampleRate;
+    mono_fmt.num_channels = 1;
+    *mono_out = AudioBuffer(mono_samples.size(), mono_fmt);
+    std::copy(mono_samples.begin(), mono_samples.end(), mono_out->data());
   }
 
   std::vector<float> padded(kMaxAudioSamples, 0.0f);
@@ -769,7 +780,10 @@ struct Recognizer::Impl {
       // the moonshine MANIFEST doubles as the VAD bundle manifest (MIT).
       return moonshine_transcribe(ms_encoder, ms_decoder, ms_tokenizer, audio, options.model_path);
     }
-    auto mel_result = preprocessAudio(audio);
+    // preprocessAudio also hands back the mono 16 kHz clip so the energy-VAD
+    // refinement below reuses it instead of resampling the audio again (S-14).
+    AudioBuffer mono_16k;
+    auto mel_result = preprocessAudio(audio, &mono_16k);
     if (!mel_result.ok()) {
       return Status::error(StatusCode::InvalidArg, "asr: audio preprocessing failed");
     }
@@ -823,20 +837,8 @@ struct Recognizer::Impl {
     // character-weighted and the degradation is visible in the log.
     std::optional<analysis::VadResult> vad;
     {
-      AudioBuffer mono_16k;
-      if (audio.sample_rate() != kSampleRate) {
-        auto rs = dsp::resample(audio, kSampleRate);
-        if (rs.ok()) {
-          mono_16k = std::move(rs.value());
-        }
-      } else {
-        mono_16k = audio.clone();
-      }
-      if (mono_16k.num_channels() > 1) {
-        const std::vector<float> mono = dsp::mix_to_mono(mono_16k);
-        mono_16k = AudioBuffer(mono.size(), AudioFormat{kSampleRate, 1});
-        std::copy(mono.begin(), mono.end(), mono_16k.data());
-      }
+      // mono_16k was produced by preprocessAudio above (S-14) — no second
+      // resample. It is already mono at 16 kHz, so vadEnergy runs on it directly.
       if (mono_16k.num_samples() > 0) {
         auto energy = analysis::vadEnergy(mono_16k);
         if (energy.ok()) {
