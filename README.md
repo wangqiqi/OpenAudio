@@ -1,6 +1,6 @@
 # OpenAudio
 
-MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, headless GUI widgets, and ASR (TTS/generation in exploration).
+MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, headless GUI widgets, ASR, and TTS (generation in exploration).
 
 **In-tree first, cross-platform audio I/O** — no vendored miniaudio.
 
@@ -13,7 +13,7 @@ MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, anal
 File codecs: WAV/MP3/OGG Vorbis in the default build; FLAC/Opus behind
 `WITH_FLAC`/`WITH_OPUS`.
 
-**Status**: v1.8.1 (2026-12) — the 1.x API freeze is cut; see the
+**Status**: v1.9.0 (2026-12) — the 1.x API freeze is cut; see the
 [changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
 ## Gallery
@@ -97,7 +97,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O |
 | `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`); bundle MANIFEST + license admission |
 | `asr` | whisper-tiny transcription with word/segment timestamps via `oa::dnn` |
-| `tts` / `generation` | task API stubs (await real models) |
+| `tts` / `generation` | `tts` synthesizes MANIFEST-bundled piper voices (`piper-vits-1`, in-tree G2P-lite); `generation` remains a task-API stub |
 | `capi` | C ABI (`#include <oa/capi/oa.h>`) for bindings |
 | `opencv_bridge` | optional `cv::Mat` convert (`-DWITH_OPENCV=ON`) |
 

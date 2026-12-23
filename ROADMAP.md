@@ -5,7 +5,7 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.8.1 released** — the API freeze is cut, and
+Status reference point: **v1.9.0 released** — the API freeze is cut, and
 v1.0.1 through v1.8.1 have shipped on top of it. v1.8.1 (2026-12-13) is a
 research/docs-only close-out on top of v1.8.0's unified release: the
 forced-alignment route A question is adjudicated (SPRINT-16) — route A3

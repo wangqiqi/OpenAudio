@@ -1,9 +1,9 @@
-// oa::tts tests (TASK-276): the text entry point must stay an explicit
-// NotImplemented (G2P is decision D1 / TASK-278); the phoneme-id pipeline
-// is exercised end to end against a registered fake voice backend — output
-// shape, sample rate, error paths — with no real model anywhere. The real
-// piper voice (zh_CN-chaowen-medium) rides the OPENAUDIO_TTS_MODEL_DIR env
-// (verify_real_models.py --suite tts).
+// oa::tts tests (TASK-276/278): the text entry point runs the full chain
+// (bundle lexicon + in-tree G2P-lite → phoneme ids → audio), with OOV text an
+// explicit error; the phoneme-id pipeline is exercised end to end against a
+// registered fake voice backend — output shape, sample rate, error paths — with
+// no real model anywhere. The real piper voice (zh_CN-chaowen-medium) rides the
+// OPENAUDIO_TTS_MODEL_DIR env (verify_real_models.py --suite tts).
 #include <oa/tts/tts.hpp>
 #include <oa/dnn/dnn.hpp>
 

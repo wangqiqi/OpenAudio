@@ -13,7 +13,7 @@ core                     AudioBuffer, Image, Status
   │    ├─ analysis       VAD (energy/spectral/neural), F0, segments, onsets
   │    ├─ features       Mel, MFCC, descriptors
   │    ├─ asr            whisper pipeline + word/segment timestamps
-  │    └─ tts/generation task facades (stubs)
+  │    └─ tts            piper voice synthesis (piper-vits-1 + G2P-lite); generation stub
   ├─ highgui             play + waveform/Mel images
   ├─ annotation          annotation model + JSON/TextGrid/RTTM/CTM
   ├─ gui                 message-driven widgets + App runtime
