@@ -3,7 +3,7 @@
 
 #include <oa/annotation/formats/ctm.hpp>
 
-#include "atomic_write.hpp"
+#include <oa_internal/atomic_write.hpp>
 #include "nist_common.hpp"
 
 #include <fstream>
@@ -34,7 +34,7 @@ Status save_ctm(const std::string& path, const Document& doc,
            nist::flatten(iv.label) + "\n";
   }
 
-  // Atomic replace — see internal/atomic_write.hpp.
+  // Atomic replace — see internal/oa_internal/atomic_write.hpp.
   return internal::atomic_write_text(path, out, "save_ctm");
 }
 

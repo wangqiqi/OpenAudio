@@ -1,6 +1,7 @@
 #include "codecs_internal.hpp"
 
 #include <oa/audiocodecs/io.hpp>
+#include <oa_internal/atomic_write.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -363,29 +364,22 @@ Status write_wav_file(const std::string& path, const AudioBuffer& buffer, int bi
   data_hdr.size = data_size;
 
   // Atomic replace: write "<path>.tmp", flush, close, then rename over the
-  // target — a crash or full disk mid-write leaves the previous file intact.
-  const std::string tmp = path + ".tmp";
-  {
-    std::ofstream ofs(tmp, std::ios::binary);
-    if (!ofs) {
-      return Status::error(StatusCode::IoError, "write: cannot open file");
-    }
-    ofs.write(reinterpret_cast<const char*>(&riff), sizeof(riff));
-    ofs.write(reinterpret_cast<const char*>(&fmt_hdr), sizeof(fmt_hdr));
-    ofs.write(reinterpret_cast<const char*>(&fmt), sizeof(fmt));
-    ofs.write(reinterpret_cast<const char*>(&data_hdr), sizeof(data_hdr));
-    ofs.write(reinterpret_cast<const char*>(pcm.data()), static_cast<std::streamsize>(pcm.size()));
-    ofs.flush();
-    if (!ofs) {
-      std::remove(tmp.c_str());
-      return Status::error(StatusCode::IoError, "write: failed");
-    }
-  }
-  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-    std::remove(tmp.c_str());
-    return Status::error(StatusCode::IoError, "write: cannot replace file");
-  }
-  return Status::OK();
+  // target — a crash or full disk mid-write leaves the previous file intact
+  // (shared helper: internal/oa_internal/atomic_write.hpp). The openmode
+  // intentionally keeps this path's historical `binary`-only flags.
+  return internal::atomic_write_with(
+      path, std::ios::binary,
+      internal::AtomicWriteMessages{"write: cannot open file",
+                                    "write: failed",
+                                    "write: cannot replace file"},
+      [&riff, &fmt_hdr, &fmt, &data_hdr, &pcm](std::ostream& ofs) {
+        ofs.write(reinterpret_cast<const char*>(&riff), sizeof(riff));
+        ofs.write(reinterpret_cast<const char*>(&fmt_hdr), sizeof(fmt_hdr));
+        ofs.write(reinterpret_cast<const char*>(&fmt), sizeof(fmt));
+        ofs.write(reinterpret_cast<const char*>(&data_hdr), sizeof(data_hdr));
+        ofs.write(reinterpret_cast<const char*>(pcm.data()),
+                  static_cast<std::streamsize>(pcm.size()));
+      });
 }
 
 }  // namespace audiocodecs

@@ -5,7 +5,7 @@
 
 #include <oa/annotation/formats/json.hpp>
 
-#include "atomic_write.hpp"
+#include <oa_internal/atomic_write.hpp>
 
 #include <cmath>
 #include <cstdio>

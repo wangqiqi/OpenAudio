@@ -5,7 +5,7 @@
 
 #include <oa/annotation/formats/textgrid.hpp>
 
-#include "atomic_write.hpp"
+#include <oa_internal/atomic_write.hpp>
 
 #include <cmath>
 #include <cctype>
@@ -673,7 +673,7 @@ Status save_textgrid(const std::string& path, const Document& doc) {
     }
   }
 
-  // Atomic replace — see internal/atomic_write.hpp.
+  // Atomic replace — see internal/oa_internal/atomic_write.hpp.
   return internal::atomic_write_text(path, out, "save_textgrid");
 }
 

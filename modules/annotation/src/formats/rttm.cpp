@@ -3,7 +3,7 @@
 
 #include <oa/annotation/formats/rttm.hpp>
 
-#include "atomic_write.hpp"
+#include <oa_internal/atomic_write.hpp>
 #include "nist_common.hpp"
 
 #include <fstream>
@@ -17,7 +17,7 @@ namespace {
 
 Status write_lines(const std::string& path, const std::string& what,
                    const std::string& out) {
-  // Atomic replace — see internal/atomic_write.hpp.
+  // Atomic replace — see internal/oa_internal/atomic_write.hpp.
   return internal::atomic_write_text(path, out, what);
 }
 

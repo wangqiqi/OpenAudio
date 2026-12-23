@@ -8,3 +8,7 @@ oa_add_module(annotation
     src/formats/rttm.cpp
     src/formats/ctm.cpp
 )
+
+# Shared internal atomic-write helper (internal/oa_internal/) — PRIVATE,
+# never installed, never part of the public API.
+target_include_directories(oa_annotation PRIVATE ${PROJECT_SOURCE_DIR}/internal)

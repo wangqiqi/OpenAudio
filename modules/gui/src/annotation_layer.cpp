@@ -84,9 +84,8 @@ constexpr const char kAnnotationFileHeader[] = "# oa-gui-annotations v1";
 
 // Atomic replace: write "<path>.tmp", flush, then rename over the target so
 // a crash mid-save cannot destroy a previously saved annotation file. The
-// annotation module carries the same helper in its private
-// src/formats/atomic_write.hpp; this local copy keeps oa::gui from reaching
-// into another module's private headers (module-boundary rule).
+// shared helper lives in internal/oa_internal/atomic_write.hpp; this local
+// copy predates it and keeps oa::gui decoupled from the internal/ tree.
 Status atomic_write_text(const std::string& path, const std::string& content) {
   const std::string tmp = path + ".tmp";
   {

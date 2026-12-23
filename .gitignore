@@ -46,7 +46,8 @@ plan.md
 *.key
 
 # 代码工程 SOP 本地状态（plan / 验收证据 / 补丁计数）
-.trae/sop/
+# 无尾斜杠：目录或 symlink 形态都匹配（sop_gate 升级后 .trae/sop 是指向 .growing 的 symlink）
+.trae/sop
 
 # 本地 agent 工作区（worktrees 等，不入库）
 .agents/
