@@ -6,9 +6,9 @@
 # sha512 with `vcpkg install openaudio` after each release; bump version in
 # vcpkg.json in lockstep with the CMake project() version.
 vcpkg_download_distfile(ARCHIVE
-    URLS "https://github.com/wangqiqi/OpenAudio/archive/refs/tags/v1.8.1.tar.gz"
-    FILENAME "openaudio-1.8.1.tar.gz"
-    SHA512 584b96e62a07f4cf3362bf2dc8e9ac96fe8538673203b4b9b71ba4052891fddf1c3bca9866abb3624037f3d3afc92875186e53585abcf01250682dbed9c27bf6
+    URLS "https://github.com/wangqiqi/OpenAudio/archive/refs/tags/v1.9.0.tar.gz"
+    FILENAME "openaudio-1.9.0.tar.gz"
+    SHA512 06462bf095dc3c1e1540f521bc45c169b865659dca337eb3def74966af0ebd58f61d6f7a908674c7ec9c0648fe86d622c6d973cca94adb8c67f0c1a917272eed
 )
 vcpkg_extract_source_archive(
     SOURCE_PATH

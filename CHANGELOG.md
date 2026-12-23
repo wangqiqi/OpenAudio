@@ -125,6 +125,10 @@ All notable changes to OpenAudio are documented in this file.
   (review-2026-12.md P2). The envelope algorithms stay per-renderer by
   contract, now documented on `highgui.hpp` and `waveform_view.hpp`; both
   test suites pin the aligned color.
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  `FetchContent` pin all track **v1.9.0** (url + recomputed tarball sha256 +
+  version + `GIT_TAG`); the previous release left them at v1.8.1 (the S-13
+  lockstep pattern, closed here). No public API or behaviour delta.
 
 ### Fixed
 
