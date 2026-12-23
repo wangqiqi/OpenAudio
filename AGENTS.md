@@ -57,6 +57,8 @@ Default `OPENAUDIO_BUILD_LIST`: `core,annotation,dsp,audiocodecs,features,analys
 
 **C API:** public headers under `modules/capi/include/oa/capi/` (pure C, opaque handles). Do not put C++ types in those `.h` files. Bindings go through `capi`, not `modules/*/include/**/*.hpp`.
 
+**internal/ shared tree:** repo-level `internal/oa_internal/` holds cross-module internal headers (e.g. `atomic_write.hpp`, `x11_dlopen.hpp`). Admission requires **all three**: consumed by ≥2 modules, converging ≥2 identical implementations, and no public/third-party dependency. Headers there are **not installed**, never surface under `modules/*/include/oa/**`, and are consumed only via each module's PRIVATE `target_include_directories` — no cross-module target links.
+
 **OpenCV:** default build has **no** OpenCV dependency. Opt in with `-DWITH_OPENCV=ON` (adds `opencv_bridge`).
 
 ## Build & test
