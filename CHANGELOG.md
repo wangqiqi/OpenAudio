@@ -7,6 +7,12 @@ references to `.growing/research/` paths point at the maintainer-local
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-23
+
+Patch — internal convergence and a documentation/code hygiene sweep
+(SPRINT-007~008, TASK-343~350); no public API, build-option or behaviour
+change. A from-scratch full build is warning-free for the first time.
+
 ### Changed
 
 - **audiocodecs**: `write_opus_file` folds its inline tmp+rename into the
@@ -14,15 +20,30 @@ references to `.growing/research/` paths point at the maintainer-local
   of the pattern, which hid behind `WITH_OPUS` and was verified with a
   real `WITH_OPUS=ON` build (TASK-343). The repo now has exactly one
   atomic-write implementation.
+- **dsp / analysis**: the last two `-Wall -Wextra` warnings are closed —
+  `fft.cpp` drops a write-only thread-local, `vad_neural.cpp` compares
+  chunk sizes as `int64` (TASK-349).
 - **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
   pins refresh to the v1.10.1 tarball, closing the lockstep window that
   release opened.
+- **internal**: 17 verified-unused includes removed across 11 files and
+  one zero-reference constant dropped (TASK-350; two transitively-needed
+  `<cmath>` includes were restored by the clean-rebuild gate and are now
+  marked do-not-remove).
 
 ### Added
 
-- **docs**: the README gains a Mermaid module dependency graph, machine-
-  checked against `OA_DEPS_*` with `cmake/OpenAudioOptions.cmake` named
-  as the authoritative source.
+- **docs**: the README gains a Mermaid module dependency graph — a
+  complete direct-dependency view, two-way machine-checked against
+  `OA_DEPS_*` (29 edges, zero unfaithful, zero missing).
+- **docs**: the CHANGELOG `[Unreleased]` gate is open; the ROADMAP ledgers
+  carry their close-out annotations, the FB/S tables are banner-marked as
+  fully landed, and the gui module's zero-call public setters are ledgered
+  (A-10, kept by decision).
+- **docs**: `StatusOr` documents its contract (value precondition, failure
+  form), the three `opencv_bridge` converter throws join the
+  `api-conventions.md` exemption list with matching header comments, and
+  the architecture layers tree now mirrors `OA_DEPS_*`.
 
 ## [1.10.1] - 2026-12-23
 
