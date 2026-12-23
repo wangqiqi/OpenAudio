@@ -26,7 +26,11 @@ if(BUILD_oa_core)
   oa_add_test(core SOURCES unit/test_core.cpp LIBS oa_core)
 endif()
 
-if(BUILD_oa_dsp)
+# test_dsp links oa_analysis/oa_features and includes oa/analysis/analysis.hpp
+# (the pitch-shift / time-stretch checks use oa::analysis::pitchF0), so it is
+# gated on the same set as the golden test below — otherwise a build list with
+# dsp but without analysis/features fails to configure.
+if(BUILD_oa_dsp AND BUILD_oa_features AND BUILD_oa_analysis)
   oa_add_test(dsp SOURCES unit/test_dsp.cpp LIBS oa_analysis oa_features oa_dsp oa_core)
 endif()
 
