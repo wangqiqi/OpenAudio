@@ -92,7 +92,7 @@ StatusOr<float> NeuralVad::feed(const AudioBuffer& chunk) {
     return Status::error(StatusCode::BackendError,
                          "vad: empty handle (use NeuralVad::create/adopt)");
   }
-  if (chunk.num_samples() != opt_.chunk_samples) {
+  if (static_cast<std::int64_t>(chunk.num_samples()) != opt_.chunk_samples) {
     return Status::error(StatusCode::InvalidArg,
                          "vad: chunk must be exactly " + std::to_string(opt_.chunk_samples) +
                              " samples (got " + std::to_string(chunk.num_samples()) + ")");

@@ -155,7 +155,6 @@ void bluestein_magnitude(const float* time, int n, float* mag_out) {
   }
 
   static thread_local int tls_n = 0;
-  static thread_local int tls_L = 0;
   static thread_local std::vector<double> tls_chirp_re, tls_chirp_im;  // e^{-pi i m^2/n}
   static thread_local std::vector<double> tls_bhat_re, tls_bhat_im;    // FFT_L(padded kernel)
   static thread_local std::vector<double> tls_tw_cos, tls_tw_sin;      // e^{+2 pi i j/L}, j < L/2
@@ -167,7 +166,6 @@ void bluestein_magnitude(const float* time, int n, float* mag_out) {
 
   if (tls_n != n) {
     tls_n = n;
-    tls_L = L;
 
     // Input chirp; angle reduced mod 2n keeps the argument small and accurate.
     tls_chirp_re.assign(static_cast<std::size_t>(n), 0.0);
