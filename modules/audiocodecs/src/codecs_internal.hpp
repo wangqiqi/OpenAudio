@@ -18,6 +18,12 @@ StatusOr<AudioBuffer> decode_wav_bytes(const std::uint8_t* data, std::size_t siz
 // Streaming WAV file reader (constant memory for large files).
 StatusOr<AudioBuffer> read_wav_streaming(const std::string& filename);
 
+// AIFF / AIFF-C reader (FORM/AIFF|AIFC, COMM, SSND; big-endian PCM
+// 8/16/24/32-bit). Full-buffer decode; AIFF-C compressionType other than
+// NONE/twos/sowt reports NotImplemented.
+StatusOr<AudioBuffer> decode_aiff_bytes(const std::uint8_t* data, std::size_t size);
+StatusOr<AudioBuffer> read_aiff_file(const std::string& filename);
+
 // WAV writer (16/24-bit PCM or 32-bit float).
 Status write_wav_file(const std::string& path, const AudioBuffer& buffer, int bits);
 

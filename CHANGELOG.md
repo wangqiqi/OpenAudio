@@ -9,6 +9,24 @@ references to `.growing/research/` paths point at the maintainer-local
 
 ### Added
 
+- **audiocodecs**: an in-tree AIFF / AIFF-C reader (`aiff_io.cpp`, no
+  third-party code). `FORM`/`AIFF`/`AIFC` chunk walking, `COMM` parsing with
+  the 80-bit IEEE extended sample rate decoded from its sign/exponent/fraction
+  fields (never routed through a host float), and `SSND` big-endian PCM
+  8/16/24/32-bit → float32. AIFF-C is accepted only for the uncompressed
+  `compressionType` codes `NONE`/`twos`/`sowt`; anything else reports
+  `NotImplemented` naming the code. Wired into the two-level dispatch
+  (`.aiff`/`.aif` extensions + `FORM`+`AIFF`/`AIFC` magic sniffing) and the
+  public `FileFormat` enum as `kAiff`. No AIFF writer in this batch —
+  `write()` to `.aiff` reports `NotImplemented` (TASK-352).
+- **tests**: deterministic AIFF fixtures generated in-tree by
+  `tests/unit/gen_aiff_fixtures.py` (a hand-rolled big-endian writer —
+  Python's `aifc` module is gone in 3.12): 440 Hz sine at 16 kHz mono in
+  8/16/24-bit PCM plus an `fl32` AIFF-C rejection fixture. Round-trip tests
+  assert the analytic source parameters (sample rate, channels, frame count,
+  peak/mean within one quantization step, 440 Hz ±10% via zero crossings),
+  the extension and magic-sniff dispatch hits, the `NotImplemented` and
+  `IoError` rejection paths, and the absence of an AIFF writer (TASK-352).
 - **features**: the mel/mfcc public headers now state the front-end contract
   outright — HTK mel scale (`2595·log10(1 + f/700)`), unnormalized triangles,
   no pre-emphasis and no per-frame DC removal, symmetric-Hann window and

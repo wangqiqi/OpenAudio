@@ -100,6 +100,223 @@ void put_u24(std::vector<std::uint8_t>& v, std::int32_t x) {
   v.push_back(static_cast<std::uint8_t>(u >> 16));
 }
 
+// ── AIFF (TASK-352): in-memory builder for the dispatch/error cases ────────
+// The on-disk tone fixtures live under OA_TESTDATA_DIR; these cover the
+// rejection paths (AIFF-C compression, truncation) without extra binaries.
+
+std::vector<std::uint8_t> be_u32(std::uint32_t v) {
+  return {static_cast<std::uint8_t>(v >> 24), static_cast<std::uint8_t>(v >> 16),
+          static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v)};
+}
+
+// 80-bit IEEE extended for 16000 Hz (10 bytes): exponent 16383+13 = 0x400C,
+// integer bit set, zero fraction (16000 = 1.953125 * 2^13).
+std::vector<std::uint8_t> rate_16k() {
+  return {0x40, 0x0C, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+}
+
+// COMM = numChannels(2) + numSampleFrames(4) + sampleSize(2) + rate(10)
+//        [+ compressionType(4) for AIFF-C]. numSampleFrames must match the
+//        PCM byte count the caller passes to make_aiff_bytes.
+std::vector<std::uint8_t> aiff_comm(std::uint16_t bits, std::uint32_t num_frames,
+                                    const char* compression) {
+  std::vector<std::uint8_t> p = {0x00, 0x01};  // 1 channel
+  const auto frames = be_u32(num_frames);
+  p.insert(p.end(), frames.begin(), frames.end());
+  p.push_back(static_cast<std::uint8_t>(bits >> 8));
+  p.push_back(static_cast<std::uint8_t>(bits));
+  const auto rate = rate_16k();
+  p.insert(p.end(), rate.begin(), rate.end());
+  if (compression != nullptr) {
+    p.insert(p.end(), compression, compression + 4);
+  }
+  return p;
+}
+
+std::vector<std::uint8_t> make_aiff_bytes(const std::vector<std::uint8_t>& pcm,
+                                          std::uint16_t bits, const char* compression = nullptr) {
+  // numSampleFrames is derived from the PCM byte count so COMM and SSND can
+  // never disagree by accident.
+  const std::uint32_t num_frames =
+      static_cast<std::uint32_t>(pcm.size()) / static_cast<std::uint32_t>(bits / 8);
+  const auto comm = aiff_comm(bits, num_frames, compression);
+  // FORM size counts everything after its own 4-byte size field: the 4-byte
+  // form type + the COMM chunk (8 hdr + payload) + the SSND chunk (8 hdr +
+  // 8 hdr + pcm).
+  const std::uint32_t body = 4 + 8 + static_cast<std::uint32_t>(comm.size()) + 8 + 8 +
+                              static_cast<std::uint32_t>(pcm.size());
+  std::vector<std::uint8_t> out;
+  out.insert(out.end(), {'F', 'O', 'R', 'M'});
+  const auto form_size = be_u32(body);
+  out.insert(out.end(), form_size.begin(), form_size.end());
+  if (compression != nullptr) {
+    out.insert(out.end(), {'A', 'I', 'F', 'C'});
+  } else {
+    out.insert(out.end(), {'A', 'I', 'F', 'F'});
+  }
+  out.insert(out.end(), {'C', 'O', 'M', 'M'});
+  const auto comm_size = be_u32(static_cast<std::uint32_t>(comm.size()));
+  out.insert(out.end(), comm_size.begin(), comm_size.end());
+  out.insert(out.end(), comm.begin(), comm.end());
+  out.insert(out.end(), {'S', 'S', 'N', 'D'});
+  const auto ssnd_size = be_u32(8 + static_cast<std::uint32_t>(pcm.size()));
+  out.insert(out.end(), ssnd_size.begin(), ssnd_size.end());
+  out.insert(out.end(), {0, 0, 0, 0, 0, 0, 0, 0});  // SSND offset + blockSize
+  out.insert(out.end(), pcm.begin(), pcm.end());
+  return out;
+}
+
+void test_aiff_dispatch() {
+  using FF = oa::audiocodecs::FileFormat;
+  CHECK(oa::audiocodecs::format_from_extension("x.aiff") == FF::kAiff);
+  CHECK(oa::audiocodecs::format_from_extension("x.AIF") == FF::kAiff);
+  CHECK(oa::audiocodecs::format_from_extension("a/b/tone.aif") == FF::kAiff);
+
+  // 8 x 16-bit PCM bytes = 4 frames.
+  const std::vector<std::uint8_t> pcm = {0x00, 0x00, 0x40, 0x00, 0xC0, 0x00, 0x80, 0x00};
+  const auto aiff = make_aiff_bytes(pcm, 16);
+  CHECK(oa::audiocodecs::sniff_format(aiff.data(), aiff.size()) == FF::kAiff);
+
+  // FORM magic alone is not enough: without the form type it stays unknown.
+  const std::uint8_t bare_form[8] = {'F', 'O', 'R', 'M', 0, 0, 0, 0};
+  CHECK(oa::audiocodecs::sniff_format(bare_form, sizeof(bare_form)) == FF::kUnknown);
+}
+
+void test_aiff_decode() {
+  // 8 PCM bytes at 16-bit = 4 frames: 0, +0.5, -0.5, -1.
+  const std::vector<std::uint8_t> pcm = {0x00, 0x00, 0x40, 0x00, 0xC0, 0x00, 0x80, 0x00};
+  const auto aiff16 = make_aiff_bytes(pcm, 16);
+  auto buf = oa::audiocodecs::decodeMemory(aiff16.data(), aiff16.size(), ".aiff");
+  CHECK(buf.ok());
+  if (!buf.ok()) {
+    return;
+  }
+  CHECK(buf->sample_rate() == 16000);
+  CHECK(buf->num_channels() == 1);
+  CHECK(buf->num_frames() == 4);
+  CHECK(std::fabs(buf->data()[0]) < 1e-9f);
+  CHECK(std::fabs(buf->data()[1] - 0.5f) < 1e-6f);  // 0x4000
+  CHECK(std::fabs(buf->data()[2] + 0.5f) < 1e-6f);  // 0xC000
+  CHECK(std::fabs(buf->data()[3] + 1.f) < 1e-6f);   // 0x8000 = most negative
+
+  // AIFF-C with an uncompressed compressionType shares the AIFF layout.
+  for (const char* code : {"NONE", "twos", "sowt"}) {
+    const auto aifc = make_aiff_bytes(pcm, 16, code);
+    auto b = oa::audiocodecs::decodeMemory(aifc.data(), aifc.size(), ".aiff");
+    CHECK(b.ok());
+    if (b.ok()) {
+      CHECK(b->num_frames() == 4);
+      CHECK(std::fabs(b->data()[1] - 0.5f) < 1e-6f);
+    }
+  }
+
+  // 8-bit AIFF is unsigned (WAV 8-bit is signed): 0x80 is zero, 0x00 is -1.
+  {
+    const std::uint8_t pcm8[3] = {0x80, 0x00, 0xFF};
+    const auto aiff8 = make_aiff_bytes(std::vector<std::uint8_t>(pcm8, pcm8 + 3), 8);
+    auto b8 = oa::audiocodecs::decodeMemory(aiff8.data(), aiff8.size(), ".aiff");
+    CHECK(b8.ok());
+    if (b8.ok()) {
+      CHECK(b8->num_frames() == 3);
+      CHECK(std::fabs(b8->data()[0]) < 1e-6f);
+      CHECK(std::fabs(b8->data()[1] + 1.f) < 1e-6f);
+      CHECK(std::fabs(b8->data()[2] - 127.f / 128.f) < 1e-6f);
+    }
+  }
+
+  // 24-bit big-endian, sign-extended from the top byte (6 bytes = 2 frames).
+  {
+    // 0x400000 = +0.5, 0xC00000 = -0.5 (top byte carries the sign).
+    const std::uint8_t pcm24[6] = {0x40, 0x00, 0x00, 0xC0, 0x00, 0x00};
+    const auto aiff24 = make_aiff_bytes(std::vector<std::uint8_t>(pcm24, pcm24 + 6), 24);
+    auto b24 = oa::audiocodecs::decodeMemory(aiff24.data(), aiff24.size(), ".aiff");
+    CHECK(b24.ok());
+    if (b24.ok()) {
+      CHECK(b24->num_frames() == 2);
+      CHECK(std::fabs(b24->data()[0] - 0.5f) < 1e-6f);
+      CHECK(std::fabs(b24->data()[1] + 0.5f) < 1e-6f);
+    }
+  }
+
+  // 32-bit big-endian signed (8 bytes = 2 frames).
+  {
+    const std::uint8_t pcm32[8] = {0x00, 0x00, 0x00, 0x00, 0x7F, 0xFF, 0xFF, 0xFF};
+    const auto aiff32 = make_aiff_bytes(std::vector<std::uint8_t>(pcm32, pcm32 + 8), 32);
+    auto b32 = oa::audiocodecs::decodeMemory(aiff32.data(), aiff32.size(), ".aiff");
+    CHECK(b32.ok());
+    if (b32.ok()) {
+      CHECK(b32->num_frames() == 2);
+      CHECK(std::fabs(b32->data()[0]) < 1e-9f);
+      CHECK(std::fabs(b32->data()[1] - 1.f) < 1e-6f);  // 0x7FFFFFFF ~ +1
+    }
+  }
+}
+
+void test_aiff_rejects() {
+  using SC = oa::StatusCode;
+  const std::vector<std::uint8_t> pcm = {0x00, 0x00, 0x40, 0x00, 0xC0, 0x00, 0x80, 0x00};
+
+  // AIFF-C with a compressed compressionType: NotImplemented naming the code.
+  {
+    const auto fl32 = make_aiff_bytes(pcm, 32, "fl32");
+    auto buf = oa::audiocodecs::decodeMemory(fl32.data(), fl32.size(), ".aiff");
+    CHECK(!buf.ok());
+    CHECK(buf.status().code() == SC::NotImplemented);
+    CHECK(buf.status().message().find("fl32") != std::string::npos);
+  }
+
+  // Truncated chunk: the SSND payload runs past the FORM end.
+  {
+    auto truncated = make_aiff_bytes(pcm, 16);
+    truncated.resize(truncated.size() - 3);
+    auto t = oa::audiocodecs::decodeMemory(truncated.data(), truncated.size(), ".aiff");
+    CHECK(!t.ok());
+    CHECK(t.status().code() == SC::IoError);
+  }
+
+  // SSND declaring less than its 8-byte header: IoError.
+  {
+    auto short_ssnd = make_aiff_bytes(pcm, 16);
+    // FORM(12) + COMM chunk (8 hdr + 18 payload) => SSND id at 38, size at 42.
+    const std::size_t ssnd_size_off = 12 + 8 + 18 + 4;
+    short_ssnd[ssnd_size_off] = 0;
+    short_ssnd[ssnd_size_off + 1] = 0;
+    short_ssnd[ssnd_size_off + 2] = 0;
+    short_ssnd[ssnd_size_off + 3] = 4;  // size = 4 < 8
+    auto h = oa::audiocodecs::decodeMemory(short_ssnd.data(), short_ssnd.size(), ".aiff");
+    CHECK(!h.ok());
+    CHECK(h.status().code() == SC::IoError);
+  }
+
+  // COMM disagrees with the SSND length: IoError.
+  {
+    auto mismatch = make_aiff_bytes(pcm, 16);
+    // numSampleFrames is a big-endian uint32 at FORM(12) + COMM hdr(8) +
+    // numChannels(2) = 22..25; its low byte (offset 25) holds the value 4.
+    mismatch[25] = 0;  // 4 -> 0
+    auto m = oa::audiocodecs::decodeMemory(mismatch.data(), mismatch.size(), ".aiff");
+    CHECK(!m.ok());
+    CHECK(m.status().code() == SC::IoError);
+  }
+
+  // Unsupported bit depth: IoError.
+  {
+    const auto odd_bits = make_aiff_bytes(pcm, 12);
+    auto o = oa::audiocodecs::decodeMemory(odd_bits.data(), odd_bits.size(), ".aiff");
+    CHECK(!o.ok());
+    CHECK(o.status().code() == SC::IoError);
+  }
+
+  // No AIFF writer in this batch: write() reports NotImplemented, not a
+  // silent success or an InvalidArg.
+  {
+    oa::AudioBuffer b(8, oa::AudioFormat{16000, 1});
+    auto st = oa::audiocodecs::write("oa_test_never.aiff", b);
+    CHECK(!st.ok());
+    CHECK(st.code() == SC::NotImplemented);
+  }
+}
+
 void test_wav_24bit() {
   std::vector<std::uint8_t> pcm;
   put_u24(pcm, 0);
@@ -280,6 +497,11 @@ int main() {
   test_format_detection();
   test_decode_memory_dispatch();
 
+  // AIFF (TASK-352): dispatch, big-endian PCM decode, rejection contract.
+  test_aiff_dispatch();
+  test_aiff_decode();
+  test_aiff_rejects();
+
   // File-level two-level dispatch: unknown extension falls back to sniffing.
   {
     const auto wav_payload = make_wav_bytes(1, 16, 16, std::vector<std::uint8_t>(8, 0x00));
@@ -314,6 +536,84 @@ int main() {
     CHECK(fixture.ok());
     CHECK(fixture->sample_rate() == 16000);
     CHECK(fixture->num_frames() > 0);
+
+    // ── AIFF fixtures (TASK-352, gen_aiff_fixtures.py) ─────────────────────
+    // Known analytic source: 440 Hz sine, 16 kHz mono, 100 ms, amplitude 0.8.
+    // The bit depths differ only in quantization, so the same content
+    // assertions apply to all three; the 8-bit fixture carries one extra LSB.
+    {
+      constexpr int kFrames = 1600;
+      constexpr int kSr = 16000;
+      struct Case {
+        const char* name;
+        float lsb;  // quantization step in full scale
+      };
+      const Case cases[3] = {{"tone_440_16k_mono_8.aiff", 1.f / 128.f},
+                             {"tone_440_16k_mono_16.aiff", 1.f / 32768.f},
+                             {"tone_440_16k_mono_24.aiff", 1.f / 8388608.f}};
+      for (const Case& c : cases) {
+        const std::string path = std::string(OA_TESTDATA_DIR) + "/formats/" + c.name;
+        auto buf = oa::audiocodecs::read(path);
+        CHECK(buf.ok());
+        if (!buf.ok()) {
+          continue;
+        }
+        CHECK(buf->sample_rate() == kSr);
+        CHECK(buf->num_channels() == 1);
+        CHECK(buf->num_frames() == kFrames);
+
+        // Content: peak near the 0.8 source amplitude, mean near zero, and a
+        // 440 Hz zero-crossing rate (±10%, same bound as the Opus fixture).
+        float peak = 0.f;
+        double sum = 0.0;
+        int crossings = 0;
+        float prev = buf->data()[0];
+        for (int i = 0; i < buf->num_frames(); ++i) {
+          const float v = buf->data()[i];
+          if (std::fabs(v) > peak) {
+            peak = std::fabs(v);
+          }
+          sum += static_cast<double>(v);
+          if ((v >= 0.f) != (prev >= 0.f)) {
+            ++crossings;
+          }
+          prev = v;
+        }
+        CHECK(peak > 0.8f - 4.f * c.lsb);
+        CHECK(peak < 0.8f + 4.f * c.lsb);
+        CHECK(std::fabs(sum / buf->num_frames()) < 8.f * c.lsb);
+        const double freq = static_cast<double>(crossings) / 2.0 /
+                            (static_cast<double>(buf->num_frames()) / kSr);
+        CHECK(freq > 396.0 && freq < 484.0);
+      }
+
+      // AIFF-C rejection fixture: compressionType 'fl32' must be refused by
+      // name (both the extension path and the magic-sniff path).
+      const std::string aifc = std::string(OA_TESTDATA_DIR) + "/formats/aiffc_fl32.aiff";
+      auto by_ext = oa::audiocodecs::read(aifc);
+      CHECK(!by_ext.ok());
+      CHECK(by_ext.status().code() == oa::StatusCode::NotImplemented);
+      CHECK(by_ext.status().message().find("fl32") != std::string::npos);
+
+      std::ifstream ifs(aifc, std::ios::binary);
+      const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(ifs)),
+                                            std::istreambuf_iterator<char>());
+      CHECK(!bytes.empty());
+      auto by_magic = oa::audiocodecs::decodeMemory(bytes.data(), bytes.size(), "");
+      CHECK(!by_magic.ok());
+      CHECK(by_magic.status().code() == oa::StatusCode::NotImplemented);
+
+      // Truncated fixture: the SSND payload runs past the file end.
+      std::ifstream tonelfs(std::string(OA_TESTDATA_DIR) + "/formats/tone_440_16k_mono_16.aiff",
+                            std::ios::binary);
+      const std::vector<std::uint8_t> tone_bytes(
+          (std::istreambuf_iterator<char>(tonelfs)), std::istreambuf_iterator<char>());
+      CHECK(tone_bytes.size() > 64);
+      std::vector<std::uint8_t> truncated(tone_bytes.begin(), tone_bytes.end() - 32);
+      auto trunc = oa::audiocodecs::decodeMemory(truncated.data(), truncated.size(), ".aiff");
+      CHECK(!trunc.ok());
+      CHECK(trunc.status().code() == oa::StatusCode::IoError);
+    }
 
     // sample.mp3 is a near-silent demux smoke fixture (ffmpeg volumedetect:
     // max -91 dB, 2026-12-19) — assert container facts, not audio content.

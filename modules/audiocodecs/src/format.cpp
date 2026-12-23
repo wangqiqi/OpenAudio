@@ -34,6 +34,8 @@ const char* format_name(FileFormat fmt) {
   switch (fmt) {
     case FileFormat::kWav:
       return "WAV";
+    case FileFormat::kAiff:
+      return "AIFF";
     case FileFormat::kMp3:
       return "MP3";
     case FileFormat::kOggVorbis:
@@ -52,6 +54,8 @@ StatusOr<AudioBuffer> dispatch_read(FileFormat fmt, const std::string& filename)
   switch (fmt) {
     case FileFormat::kWav:
       return read_wav_streaming(filename);
+    case FileFormat::kAiff:
+      return read_aiff_file(filename);
     case FileFormat::kMp3:
       return read_mp3_file(filename);
     case FileFormat::kOggVorbis:
@@ -83,6 +87,8 @@ StatusOr<AudioBuffer> dispatch_decode_memory(FileFormat fmt, const std::uint8_t*
   switch (fmt) {
     case FileFormat::kWav:
       return decode_wav_bytes(data, size);
+    case FileFormat::kAiff:
+      return decode_aiff_bytes(data, size);
     case FileFormat::kMp3:
       return decode_mp3_bytes(data, size);
     case FileFormat::kOggVorbis:
@@ -116,6 +122,9 @@ FileFormat format_from_extension(const std::string& path) {
   if (ext == ".wav") {
     return FileFormat::kWav;
   }
+  if (ext == ".aiff" || ext == ".aif") {
+    return FileFormat::kAiff;
+  }
   if (ext == ".mp3") {
     return FileFormat::kMp3;
   }
@@ -137,6 +146,13 @@ FileFormat sniff_format(const std::uint8_t* data, std::size_t size) {
   }
   if (std::memcmp(data, "RIFF", 4) == 0 && size >= 12 && std::memcmp(data + 8, "WAVE", 4) == 0) {
     return FileFormat::kWav;
+  }
+  // AIFF / AIFF-C: "FORM" + size + form type ("AIFF" uncompressed, "AIFC"
+  // compressed). A short buffer with the FORM magic alone is not enough — the
+  // form type decides, so it falls through to kUnknown.
+  if (std::memcmp(data, "FORM", 4) == 0 && size >= 12 &&
+      (std::memcmp(data + 8, "AIFF", 4) == 0 || std::memcmp(data + 8, "AIFC", 4) == 0)) {
+    return FileFormat::kAiff;
   }
   if (std::memcmp(data, "OggS", 4) == 0) {
     // Opus rides in an Ogg container too: tell them apart by the first
@@ -210,6 +226,7 @@ Status write(const std::string& filename, const AudioBuffer& buffer, const Encod
                            "write: FLAC encoding is not implemented in this build "
                            "(rebuild with WITH_FLAC)");
 #endif
+    case FileFormat::kAiff:
     case FileFormat::kMp3:
     case FileFormat::kOggVorbis:
       return Status::error(StatusCode::NotImplemented,
