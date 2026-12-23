@@ -196,6 +196,14 @@ class JsonParser {
             if (pos_ + 4 > text_.size()) {
               return Status::error(StatusCode::InvalidArg, "tts: truncated \\u escape");
             }
+            // All four characters must be hex digits — otherwise a malformed
+            // escape like "\uXY1Z" would silently decode to a prefix value.
+            for (int k = 0; k < 4; ++k) {
+              if (!std::isxdigit(static_cast<unsigned char>(text_[pos_ + k]))) {
+                return Status::error(StatusCode::InvalidArg,
+                                     "tts: non-hex digit in \\u escape");
+              }
+            }
             const unsigned cp = static_cast<unsigned>(std::strtoul(text_.c_str() + pos_, nullptr, 16));
             pos_ += 4;
             if (cp < 0x80) {
@@ -246,6 +254,9 @@ class JsonParser {
   Status parseNumber(JsonValue* out) {
     out->type = JsonValue::Type::Number;
     const std::size_t start = pos_;
+    // Consume the candidate token, then require strtod to have consumed the
+    // whole thing — otherwise a malformed literal like "1.2.3" or "e5" would
+    // be silently truncated to a prefix value (FB S-13).
     while (pos_ < text_.size() &&
            (std::isdigit(static_cast<unsigned char>(text_[pos_])) || text_[pos_] == '-' ||
             text_[pos_] == '+' || text_[pos_] == '.' || text_[pos_] == 'e' ||
@@ -255,7 +266,13 @@ class JsonParser {
     if (pos_ == start) {
       return Status::error(StatusCode::InvalidArg, "tts: expected number in voice config");
     }
-    out->number_value = std::strtod(text_.c_str() + start, nullptr);
+    char* end = nullptr;
+    const double value = std::strtod(text_.c_str() + start, &end);
+    if (static_cast<std::size_t>(end - (text_.c_str() + start)) != pos_ - start) {
+      return Status::error(StatusCode::InvalidArg,
+                           "tts: malformed number in voice config");
+    }
+    out->number_value = value;
     return Status::OK();
   }
 
