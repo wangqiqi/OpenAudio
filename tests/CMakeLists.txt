@@ -161,6 +161,12 @@ if(OA_SHA256SUM_EXE)
   add_test(NAME oa_test_testdata_sha256
     COMMAND ${OA_SHA256SUM_EXE} -c samples/testdata/SHA256SUMS
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  # The fuzz corpus is pinned the same way (docs/testing.md): a silently
+  # modified seed would drift the regression set while looking intentional.
+  # Its SHA256SUMS paths are relative to the corpus dir, so run there.
+  add_test(NAME oa_test_fuzz_corpus_sha256
+    COMMAND ${OA_SHA256SUM_EXE} -c SHA256SUMS
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
 endif()
 
 # --- fuzz (libFuzzer SPIKE, adopted plan B) ---
