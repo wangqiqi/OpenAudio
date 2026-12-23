@@ -4,7 +4,7 @@ MIT-licensed, OpenCV-style **C++17** speech/audio library. Prefer small, focused
 
 ## Hard rules
 
-1. **In-tree first.** Do not vendor a third-party for algorithms we can own (`dsp`, `features`, WAV I/O, ALSA via `dlopen`). See `3rdparty/README.md` and `.growing/research/comparisons/cpp_audio_libs_mit.md` (local-only).
+1. **In-tree first.** Do not vendor a third-party for algorithms we can own (`dsp`, `features`, WAV I/O, ALSA via `dlopen`). See `3rdparty/README.md`; library comparisons live in maintainer-local records, and shipped design decisions are summarized in `docs/decisions.md`.
 2. **License:** default stack must stay **public domain / MIT / MIT-0**. No GPL/LGPL in the default build. Test media: CC0 / public domain only (`samples/testdata/`).
 3. **Public ABI:** headers under `modules/*/include/oa/**` must **never** `#include` third-party headers or leak third-party types.
    **Exception:** optional `modules/opencv_bridge/include/oa/opencv_bridge/**` may include OpenCV (`WITH_OPENCV`); it must **not** be pulled into the generated `oa/oa.hpp` umbrella.

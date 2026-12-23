@@ -132,8 +132,8 @@ X11State& state() {
 // on Xvfb: any BadMatch kills the client) — unacceptable for an imshow
 // runtime that must survive transient X errors (focus races, resize
 // flicker). Same handler as the gui window backend, mirrored here rather
-// than shared (research/decisions/gui-x11-backend.md: no shared code until
-// a third consumer). Runs on the thread making X calls, which already
+// than shared (docs/decisions.md, "oa::gui window backend": no shared code
+// until a third consumer). Runs on the thread making X calls, which already
 // holds X11State::mu — hence no locking here; state() itself does not lock.
 int x11_error_handler(Display* dpy, XErrorEvent* ev) {
   char text[128] = {0};
