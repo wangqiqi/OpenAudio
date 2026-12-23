@@ -15,10 +15,10 @@ struct HelpEntry {
   std::string_view action; ///< what it does, e.g. "play/pause"
 };
 
-/// Height of the bottom help overlay strip (px). Matches
-/// AnnotationEditor::kStatusHeight so the overlay cleanly covers the
-/// status line while shown in the annotator; the player has free space
-/// at the bottom either way.
+/// Height of the bottom help overlay strip (px). Matches the annotator
+/// editor's status line so the overlay cleanly covers it while shown
+/// (pinned by a static_assert in annotation_editor.cpp); the player has
+/// free space at the bottom either way.
 inline constexpr int kHelpOverlayHeight = 16;
 
 /// Paint a full-width key-help strip along the bottom of the surface:
