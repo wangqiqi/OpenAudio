@@ -16,6 +16,10 @@ oa_add_module(gui
     src/x11_backend.cpp
 )
 
+# Shared internal X11 dlopen loader (internal/oa_internal/) — PRIVATE,
+# same pattern as highgui/annotation/audiocodecs.
+target_include_directories(oa_gui PRIVATE ${PROJECT_SOURCE_DIR}/internal)
+
 # X11 is dlopen'd, not linked; only the loader needs to be resolvable
 # (same pattern as highgui).
 target_link_libraries(oa_gui PRIVATE ${CMAKE_DL_LIBS})

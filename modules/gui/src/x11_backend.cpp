@@ -14,7 +14,8 @@
 #if defined(__linux__) && OA_GUI_X11_HEADERS
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
-#include <dlfcn.h>
+
+#include <oa_internal/x11_dlopen.hpp>  // shared dlopen/dlsym mechanics
 
 // Xlib defines `Status` as a macro for its own int typedef; oa::Status must
 // keep its meaning in this translation unit (same trick as highgui).
@@ -70,54 +71,38 @@ struct X11Lib {
   int (*set_wm_protocols)(Display*, Window, Atom*, int) = nullptr;
 };
 
+// Symbol set and load mechanics live in the shared loader
+// (internal/oa_internal/x11_dlopen.hpp); this list keeps gui's exact
+// symbols — including its XSync/XSetInputFocus entries, which highgui does
+// not bind.
 bool load_x11(X11Lib* lib) {
-  lib->handle = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);
-  if (lib->handle == nullptr) {
-    return false;
-  }
-  bool ok = true;
-#define OA_LOAD(field, symbol)                                   \
-  do {                                                           \
-    lib->field = reinterpret_cast<decltype(lib->field)>(         \
-        dlsym(lib->handle, symbol));                             \
-    if (lib->field == nullptr) {                                 \
-      ok = false;                                                \
-    }                                                            \
-  } while (0)
-  OA_LOAD(open_display, "XOpenDisplay");
-  OA_LOAD(default_screen, "XDefaultScreen");
-  OA_LOAD(root_window, "XRootWindow");
-  OA_LOAD(default_visual, "XDefaultVisual");
-  OA_LOAD(default_depth, "XDefaultDepth");
-  OA_LOAD(default_gc, "XDefaultGC");
-  OA_LOAD(create_simple_window, "XCreateSimpleWindow");
-  OA_LOAD(destroy_window, "XDestroyWindow");
-  OA_LOAD(store_name, "XStoreName");
-  OA_LOAD(select_input, "XSelectInput");
-  OA_LOAD(map_window, "XMapWindow");
-  OA_LOAD(resize_window, "XResizeWindow");
-  OA_LOAD(flush, "XFlush");
-  OA_LOAD(sync, "XSync");
-  OA_LOAD(create_image, "XCreateImage");
-  OA_LOAD(put_image, "XPutImage");
-  OA_LOAD(put_pixel, "XPutPixel");
-  OA_LOAD(pending, "XPending");
-  OA_LOAD(next_event, "XNextEvent");
-  OA_LOAD(lookup_keysym, "XLookupKeysym");
-  OA_LOAD(set_input_focus, "XSetInputFocus");
-  OA_LOAD(set_error_handler, "XSetErrorHandler");
-  OA_LOAD(get_error_text, "XGetErrorText");
-  OA_LOAD(intern_atom, "XInternAtom");
-  OA_LOAD(set_wm_protocols, "XSetWMProtocols");
-#undef OA_LOAD
-  if (!ok) {
-    // Partial load: drop the handle so a retry (DISPLAY may come back, a
-    // broken libX11 may be fixed) starts clean instead of leaking one
-    // dlopen reference per attempt (review-2026-12 S-7).
-    dlclose(lib->handle);
-    lib->handle = nullptr;
-  }
-  return ok;
+  return oa::internal::x11_load(lib, [](oa::internal::X11Dlopen<X11Lib>& ld) {
+    ld.sym(&X11Lib::open_display, "XOpenDisplay");
+    ld.sym(&X11Lib::default_screen, "XDefaultScreen");
+    ld.sym(&X11Lib::root_window, "XRootWindow");
+    ld.sym(&X11Lib::default_visual, "XDefaultVisual");
+    ld.sym(&X11Lib::default_depth, "XDefaultDepth");
+    ld.sym(&X11Lib::default_gc, "XDefaultGC");
+    ld.sym(&X11Lib::create_simple_window, "XCreateSimpleWindow");
+    ld.sym(&X11Lib::destroy_window, "XDestroyWindow");
+    ld.sym(&X11Lib::store_name, "XStoreName");
+    ld.sym(&X11Lib::select_input, "XSelectInput");
+    ld.sym(&X11Lib::map_window, "XMapWindow");
+    ld.sym(&X11Lib::resize_window, "XResizeWindow");
+    ld.sym(&X11Lib::flush, "XFlush");
+    ld.sym(&X11Lib::sync, "XSync");
+    ld.sym(&X11Lib::create_image, "XCreateImage");
+    ld.sym(&X11Lib::put_image, "XPutImage");
+    ld.sym(&X11Lib::put_pixel, "XPutPixel");
+    ld.sym(&X11Lib::pending, "XPending");
+    ld.sym(&X11Lib::next_event, "XNextEvent");
+    ld.sym(&X11Lib::lookup_keysym, "XLookupKeysym");
+    ld.sym(&X11Lib::set_input_focus, "XSetInputFocus");
+    ld.sym(&X11Lib::set_error_handler, "XSetErrorHandler");
+    ld.sym(&X11Lib::get_error_text, "XGetErrorText");
+    ld.sym(&X11Lib::intern_atom, "XInternAtom");
+    ld.sym(&X11Lib::set_wm_protocols, "XSetWMProtocols");
+  });
 }
 
 // Event mask the window listens for: painting (Expose), geometry
