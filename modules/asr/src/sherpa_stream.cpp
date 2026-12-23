@@ -17,6 +17,7 @@
 
 #include "kaldi_fbank.h"
 #include "sherpa.hpp"
+#include "transcript_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -40,13 +41,8 @@ constexpr int kSubsamplingFactor = 4;  // encoder frames per fbank frames
 constexpr double kOutFrameSeconds =
     kSubsamplingFactor * 0.01;         // 40 ms per encoder frame
 
-std::string trim_ws_stream(const std::string& s) {
-  const auto is_ws = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
-  std::size_t b = 0, e = s.size();
-  while (b < e && is_ws(s[b])) ++b;
-  while (e > b && is_ws(s[e - 1])) --e;
-  return s.substr(b, e - b);
-}
+// trim_ws comes from transcript_util.hpp (S-1); the stream path previously kept
+// a byte-identical local copy under the name trim_ws_stream.
 
 std::vector<float> prepare_waveform_stream(const AudioBuffer& audio) {
   AudioBuffer prepared;
@@ -68,7 +64,7 @@ std::vector<float> prepare_waveform_stream(const AudioBuffer& audio) {
 /// tokens → text; "▁" (U+2581) marks word starts and becomes a space.
 std::string decode_tokens_stream(const SherpaTokenizer& tokenizer,
                                  const std::vector<std::int64_t>& ids) {
-  return trim_ws_stream(tokenizer.decode(ids));
+  return trim_ws(tokenizer.decode(ids));
 }
 
 /// Emitted tokens + their encoder-frame stamps → Transcript (one full-clip
@@ -112,7 +108,7 @@ Transcript assemble_stream(const SherpaTokenizer& tokenizer,
     if (!text.empty() && static_cast<std::uint8_t>(text[0]) == 0xE2) {
       text.erase(0, 3);
     }
-    text = trim_ws_stream(text);
+    text = trim_ws(text);
     if (text.empty()) {
       continue;
     }

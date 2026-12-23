@@ -9,6 +9,7 @@
 
 #include "sherpa.hpp"
 #include "kaldi_fbank.h"
+#include "transcript_util.hpp"
 
 #include <oa/core/log.hpp>
 #include <oa/dsp/mono.hpp>
@@ -32,13 +33,7 @@ constexpr std::int64_t kBlankId = 0;    // <blk> in zipformer tokens.txt
 constexpr std::int64_t kUnkId = 2;      // <unk>: emitted logit treated as blank
 constexpr int kMaxTokensPerFrame = 16;  // greedy loop runaway guard
 
-std::string trim_ws(const std::string& s) {
-  const auto is_ws = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
-  std::size_t b = 0, e = s.size();
-  while (b < e && is_ws(s[b])) ++b;
-  while (e > b && is_ws(s[e - 1])) --e;
-  return s.substr(b, e - b);
-}
+// trim_ws and append_proportioned_words come from transcript_util.hpp (S-1).
 
 // Mono float samples at 16 kHz (same preparation as the moonshine path).
 std::vector<float> prepare_waveform(const AudioBuffer& audio) {
@@ -155,46 +150,8 @@ StatusOr<std::vector<std::int64_t>> greedy_search(dnn::Session& decoder,
   return emitted;
 }
 
-// Character-proportioned word timing inside [start, end] (same spreading rule
-// as the whisper/moonshine paths — the transducer carries no word timing).
-void append_proportioned_words(Segment& seg, std::vector<Word>& all, double start,
-                               double end) {
-  if (seg.text.empty()) {
-    return;
-  }
-  std::vector<std::string> words;
-  std::size_t i = 0;
-  while (i < seg.text.size()) {
-    while (i < seg.text.size() && seg.text[i] == ' ') ++i;
-    std::size_t b = i;
-    while (i < seg.text.size() && seg.text[i] != ' ') ++i;
-    if (i > b) {
-      words.push_back(seg.text.substr(b, i - b));
-    }
-  }
-  if (words.empty()) {
-    return;
-  }
-  std::size_t total_chars = 0;
-  for (const std::string& w : words) {
-    total_chars += w.size();
-  }
-  const double span = end - start;
-  double acc = 0.0;
-  for (std::size_t w = 0; w < words.size(); ++w) {
-    Word out_w;
-    out_w.text = words[w];
-    out_w.start =
-        start + span * (static_cast<double>(acc) / static_cast<double>(total_chars));
-    acc += words[w].size();
-    out_w.end = (w + 1 == words.size())
-                    ? end
-                    : start + span * (static_cast<double>(acc) /
-                                      static_cast<double>(total_chars));
-    seg.words.push_back(out_w);
-    all.push_back(out_w);
-  }
-}
+// Character-proportioned word timing inside [start, end] comes from
+// transcript_util.hpp (S-1) — the spreading rule is shared with whisper/moonshine.
 
 }  // namespace
 
