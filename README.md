@@ -13,10 +13,11 @@ MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, anal
 File codecs: WAV/MP3/OGG Vorbis in the default build; FLAC/Opus behind
 `WITH_FLAC`/`WITH_OPUS`.
 
-**Status**: v1.10.0 (2026-12) — the 1.x API freeze is cut; this minor
-closes the 2026-12-23 whole-repo health check (fuzzing infrastructure,
-MSan CI stabilization, fail-closed bundle admission); see the
-[changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
+**Status**: v1.10.1 (2026-12) — the 1.x API freeze is cut; v1.10.0 closed
+the 2026-12-23 whole-repo health check (fuzzing infrastructure, MSan CI
+stabilization, fail-closed bundle admission) and v1.10.1 is the
+post-review structure-and-docs patch; see the [changelog](CHANGELOG.md)
+and [roadmap](ROADMAP.md).
 
 ## Gallery
 

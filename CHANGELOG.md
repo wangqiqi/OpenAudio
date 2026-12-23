@@ -5,6 +5,50 @@ references to `.growing/research/` paths point at the maintainer-local
 (gitignored) copy; current decision summaries live in
 [docs/decisions.md](docs/decisions.md).
 
+## [1.10.1] - 2026-12-23
+
+Patch — internal structure, documentation and packaging hygiene only; no
+public API, build-option or behaviour change (SPRINT-004~006, TASK-331~342).
+
+### Changed
+
+- **internal**: the gui annotation-save path adopts the shared atomic-write
+  helper (`internal/oa_internal/atomic_write.hpp`), so the whole repo has
+  a single atomic-write implementation (TASK-334). `keys::` key codes move
+  from `annotation_editor.hpp` to `message.hpp` — they are part of the
+  `Message::key` contract, and no consumer needed to change (TASK-339);
+  the help-overlay height assertion flips to the legal editor→widget
+  direction, making the gui file-level dependency graph one-way
+  (TASK-340). No include changes are required for any consumer of either
+  move: both are header-internal relocations.
+- **annotation**: `textgrid.cpp` splits into a private
+  `textgrid_parser` translation unit (704 → 143 lines in the main file),
+  mirroring the json split; pure structural move, reviewer-verified
+  verbatim (TASK-336).
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  pins refresh to the v1.10.0 tarball, closing the lockstep window the
+  v1.10.0 release opened (TASK-331).
+- **test**: `test_gui.cpp` reorganises its anonymous main blocks into
+  twelve named `test_*()` sections with a file-top index; same
+  assertions, same order (TASK-341).
+
+### Added
+
+- **docs**: `docs/decisions.md` — the committed ledger of eight shipped
+  design decisions (decision / rejected alternative / cost / status), the
+  public substitute for the lost maintainer-local research records; every
+  dangling `research/` citation in ROADMAP, docs, source comments and
+  AGENTS.md now points there (TASK-332, TASK-337, TASK-338).
+- **docs**: admission rules for the repo-level `internal/` shared tree in
+  AGENTS.md — cross-module consumption, ≥2 converging implementations, no
+  public dependency (TASK-333).
+- **docs**: ROADMAP architecture-assessment ledger (A-1~A-8) recording
+  the post-v1.10.0 structure review; A-5 (gui module split) is ledgered
+  with four decidable upgrade criteria after git history refuted its
+  change-frequency premise (TASK-342). CI evidence for the first
+  v1.10.0 run is recorded there too (8/10 jobs green; the two reds are
+  ledgered as follow-ups) (TASK-335).
+
 ## [1.10.0] - 2026-12-23
 
 Semver minor — user-visible behavior changes and new options, no breaking
