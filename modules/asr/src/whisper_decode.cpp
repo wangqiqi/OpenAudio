@@ -39,7 +39,7 @@ double timestamp_seconds(int id) {
 }
 
 // whisper-tiny has 4 decoder layers; the with-past decoder caches one
-
+// self-attention key/value pair per layer (plus fixed encoder cross-attention
 // key/values). A different whisper size would need this adjusted.
 constexpr int kDecoderLayers = 4;
 
@@ -75,7 +75,10 @@ int argmaxLastToken(const dnn::Tensor& logits, bool suppress_first) {
   return best;
 }
 
-// whisper timestamp tokens.
+// Energy-valley snapping radius (route B refinement, TASK-280). Same value and
+// semantics as the annotator's --asr prefill (SPRINT-13): an internal word edge
+// may move to the nearest frame-energy valley within this radius, keeping word
+// order; the first/last edge of a segment stay anchored to the timestamp bounds.
 constexpr double kSnapRadiusSec = 0.15;
 
 /// Move a segment's internal word edges onto nearby frame-energy valleys
@@ -128,13 +131,6 @@ void snap_segment_words(Segment& seg, const analysis::VadResult& vad) {
     seg.words[i].end = b[i + 1];
   }
 }
-
-/// Build a Transcript from decoded tokens. Segment bounds come from whisper
-/// timestamp tokens ((id - 50314) * 0.02 s, clamped to the clip duration);
-/// when the model suppresses timestamps the whole clip is one segment. Words
-/// inside a segment split by whitespace with time distributed by character
-/// proportion, then nudged onto nearby frame-energy valleys when `vad` is
-/// provided (route B refinement, TASK-280). `total_seconds` bounds every
 
 }  // namespace
 
@@ -326,11 +322,13 @@ StatusOr<std::vector<int>> greedyDecodeKV(dnn::Session& decoder,
 // Transcript assembly: timestamp tokens → segments, char-proportioned words
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Energy-valley snapping radius (route B refinement, TASK-280). Same value
-// and semantics as the annotator's --asr prefill (SPRINT-13): an internal
-// word edge may move to the nearest frame-energy valley within this radius,
-// keeping word order; the first/last edge of a segment stay anchored to the
-
+/// Build a Transcript from decoded tokens. Segment bounds come from whisper
+/// timestamp tokens ((id - 50314) * 0.02 s, clamped to the clip duration);
+/// when the model suppresses timestamps the whole clip is one segment. Words
+/// inside a segment split by whitespace with time distributed by character
+/// proportion, then nudged onto nearby frame-energy valleys when `vad` is
+/// provided (route B refinement, TASK-280). `total_seconds` bounds every
+/// timestamp.
 Transcript build_transcript(const std::vector<int>& tokens, double total_seconds,
                             const BPETokenizer* tokenizer,
                             const analysis::VadResult* vad) {

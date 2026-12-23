@@ -31,8 +31,8 @@ inline std::string trim_ws(const std::string& s) {
 /// Split `seg.text` on spaces and distribute [start, end] across the words by
 /// character proportion (the transducer / whisper paths carry no per-word
 /// timing). Appends each word to both `seg.words` and the transcript-wide
-/// `all`. A segment shorter than 255… empty text contributes nothing. The last
-/// word's end is clamped to `end` so spans stay gapless.
+/// `all`. An empty-text segment contributes nothing. The last word's end is
+/// clamped to `end` so spans stay gapless.
 inline void append_proportioned_words(Segment& seg, std::vector<Word>& all, double start,
                                       double end) {
   if (seg.text.empty()) {
