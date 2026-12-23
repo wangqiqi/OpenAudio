@@ -273,10 +273,20 @@ StatusOr<Transcript> moonshine_transcribe(dnn::Session& encoder, dnn::Session& d
     enc_mask.shape = {1, len};
     enc_mask.i64_data.assign(static_cast<std::size_t>(len), 1);
 
-    // Newer exports declare an attention mask, older ones do not: try the
-    // two-input form first and fall back on the count mismatch.
-    auto enc_out = encoder.run({values, enc_mask});
-    if (!enc_out.ok() &&
+    // Newer exports declare an attention mask, older ones do not. Decide the
+    // run shape from the session's declared input count (inputInfo) rather than
+    // matching an error string, so a reworded backend diagnostic cannot silently
+    // break the fallback. When the backend cannot report input info (e.g. a
+    // minimal test backend), fall back to the two-input attempt + count-mismatch
+    // retry so behaviour is unchanged there.
+    auto enc_inputs = encoder.inputInfo();
+    auto enc_out = (enc_inputs.ok() && enc_inputs->size() == 1)
+                       ? encoder.run({values})
+                       : encoder.run({values, enc_mask});
+    if (!enc_out.ok() && enc_inputs.ok() && enc_inputs->size() == 2) {
+      enc_out = encoder.run({values});  // mask declared but rejected: try bare
+    }
+    if (!enc_out.ok() && !enc_inputs.ok() &&
         enc_out.status().message().find("input count mismatch") != std::string::npos) {
       enc_out = encoder.run({values});
     }
