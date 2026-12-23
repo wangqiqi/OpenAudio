@@ -4,6 +4,7 @@
 #include <oa_internal/atomic_write.hpp>
 
 #include <algorithm>
+#include <cmath>  // std::lrintf (16/24-bit quantization) — do not remove; transitively pulled before TASK-350
 #include <cstdint>
 #include <cstring>
 #include <fstream>

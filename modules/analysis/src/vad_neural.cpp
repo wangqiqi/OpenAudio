@@ -4,6 +4,8 @@
 // float, sr scalar int64 -> output [1, 1] float, stateN [2, 1, 128].
 
 #include <oa/analysis/analysis.hpp>
+
+#include <cmath>  // std::lround (frame math) — do not remove; transitively pulled before TASK-350
 #include <oa/dnn/bundle.hpp>
 #include <oa/dsp/mono.hpp>
 #include <oa/dsp/resample.hpp>
