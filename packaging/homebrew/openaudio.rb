@@ -2,17 +2,17 @@
 #
 # For a tap: create github.com/wangqiqi/homebrew-tap, copy this file to
 # Formula/openaudio.rb, and fill in the release tarball sha256
-# (`shasum -a 256 openaudio-1.9.0.tar.gz`). Bump url/sha256 with each
+# (`shasum -a 256 openaudio-1.10.0.tar.gz`). Bump url/sha256 with each
 # release; the version line tracks the tag. Since v1.8.0 the CMake
 # project() bump precedes the tag, so tarballs are version-consistent
 # (the v1.7.0 mismatch, review item S-13, is resolved).
 class Openaudio < Formula
   desc "OpenCV-style C++17 speech/audio library (in-tree dsp, stable C API)"
   homepage "https://github.com/wangqiqi/OpenAudio"
-  url "https://github.com/wangqiqi/OpenAudio/archive/refs/tags/v1.9.0.tar.gz"
-  sha256 "e85ef157f37fd8e7aeff5b732b0faadec97c2369f1f2b97bb32ef47fa47f1c9e"
+  url "https://github.com/wangqiqi/OpenAudio/archive/refs/tags/v1.10.0.tar.gz"
+  sha256 "686d7d2bf0245509383791f23d3296fbf2ba543d86eb6456f71fb5379f6f8ecf"
   license "MIT"
-  version "1.9.0"
+  version "1.10.0"
 
   depends_on "cmake" => :build
 
