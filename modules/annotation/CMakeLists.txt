@@ -7,6 +7,7 @@ oa_add_module(annotation
     src/formats/json_parser.cpp
     src/formats/json_schema.cpp
     src/formats/textgrid.cpp
+    src/formats/textgrid_parser.cpp
     src/formats/rttm.cpp
     src/formats/ctm.cpp
 )
