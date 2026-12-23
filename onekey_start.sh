@@ -19,10 +19,10 @@ TONE_DEFAULT="samples/testdata/synthetic/tone_440_16k_mono.wav"
 profile_build_list() {
   case "${1:-$PROFILE}" in
     default|core)
-      echo "core,dsp,audiocodecs,features,analysis,capi"
+      echo "core,annotation,dsp,audiocodecs,features,analysis,capi,gui"
       ;;
     speech)
-      echo "core,dsp,audiocodecs,features,analysis,capi"
+      echo "core,annotation,dsp,audiocodecs,features,analysis,capi,gui"
       ;;
     desktop)
       echo "core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,capi"
@@ -72,8 +72,8 @@ OpenAudio onekey_start.sh — 环境 / 依赖 / 构建 / 测试 / 样例
   0  help|-h           本帮助
 
 Profile（环境变量 OA_PROFILE 或 --profile=）:
-  default   core,dsp,audiocodecs,features,analysis,capi
-  speech    core,dsp,audiocodecs,features,analysis,capi（与 default 同集，样例组不同）
+  default   core,annotation,dsp,audiocodecs,features,analysis,capi,gui（与 CMake 默认集一致）
+  speech    core,annotation,dsp,audiocodecs,features,analysis,capi,gui（与 default 同集，样例组不同）
   desktop   core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,capi（可跑播放/标注样例）
   full      core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,dnn,asr,tts,generation,capi
 
