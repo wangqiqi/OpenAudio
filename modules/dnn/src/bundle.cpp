@@ -69,6 +69,35 @@ std::string BundleManifest::get(const std::string& key) const {
   return {};
 }
 
+StatusOr<std::string> BundleManifest::resolveInBundle(const std::string& bundle_dir,
+                                                      const std::string& key) const {
+  const std::string value = get(key);
+  if (value.empty()) {
+    return Status::error(StatusCode::InvalidArg,
+                         "bundle: MANIFEST key '" + key + "' is missing or empty");
+  }
+  // Reject anything that is not a plain file name: absolute paths, path
+  // separators, or a `..` component would let a crafted MANIFEST read or parse
+  // files outside the bundle directory (FB-5).
+  if (value.front() == '/' || value.front() == '\\') {
+    return Status::error(StatusCode::InvalidArg,
+                         "bundle: MANIFEST key '" + key + "' must be a file name, not an "
+                         "absolute path: " + value);
+  }
+  if (value.find('/') != std::string::npos || value.find('\\') != std::string::npos) {
+    return Status::error(StatusCode::InvalidArg,
+                         "bundle: MANIFEST key '" + key + "' must be a file name, not a path: " +
+                             value);
+  }
+  // A single "." component check: reject ".." whether it stands alone or as a
+  // full component (the separator check above already blocks "a/../b").
+  if (value == ".." || value == ".") {
+    return Status::error(StatusCode::InvalidArg,
+                         "bundle: MANIFEST key '" + key + "' is not a usable file name: " + value);
+  }
+  return StatusOr<std::string>(bundle_dir + "/" + value);
+}
+
 BundleLicensePolicy BundleLicensePolicy::defaultPolicy() {
   return BundleLicensePolicy(
       {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC-BY-4.0"});

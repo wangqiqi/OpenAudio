@@ -363,17 +363,32 @@ StatusOr<VoiceBundle> loadVoiceBundle(const VoiceOptions& options) {
                              manifest.value().get("architecture") + "'");
   }
   VoiceBundle bundle;
-  bundle.model_file = manifest.value().get("model");
-  bundle.config_file = manifest.value().get("voice_config");
-  bundle.lexicon_file = manifest.value().get("lexicon");
-  if (bundle.model_file.empty() || bundle.config_file.empty()) {
-    return Status::error(StatusCode::InvalidArg,
-                         "tts: MANIFEST must declare model and voice_config: " +
-                             options.model_path);
+  // Resolve each declared file against the bundle dir through the manifest's
+  // path check (FB-5) so a crafted MANIFEST cannot point at files outside the
+  // bundle. The fields hold bundle-relative-safe full paths from here on.
+  {
+    auto model = manifest.value().resolveInBundle(options.model_path, "model");
+    if (!model.ok()) {
+      return Status::error(StatusCode::InvalidArg, "tts: " + model.status().message());
+    }
+    bundle.model_file = model.value();
+    auto config = manifest.value().resolveInBundle(options.model_path, "voice_config");
+    if (!config.ok()) {
+      return Status::error(StatusCode::InvalidArg, "tts: " + config.status().message());
+    }
+    bundle.config_file = config.value();
+    // lexicon is optional: an absent key stays empty (no lexicon in the bundle).
+    const std::string lexicon_key = manifest.value().get("lexicon");
+    if (!lexicon_key.empty()) {
+      auto lexicon = manifest.value().resolveInBundle(options.model_path, "lexicon");
+      if (!lexicon.ok()) {
+        return Status::error(StatusCode::InvalidArg, "tts: " + lexicon.status().message());
+      }
+      bundle.lexicon_file = lexicon.value();
+    }
   }
 
-  const std::string config_text =
-      read_file_or_empty(options.model_path + "/" + bundle.config_file);
+  const std::string config_text = read_file_or_empty(bundle.config_file);
   if (config_text.empty()) {
     return Status::error(StatusCode::BackendError,
                          "tts: cannot read voice config: " + bundle.config_file);
@@ -393,7 +408,7 @@ StatusOr<dnn::Session> openVoiceSession(const VoiceOptions& options,
     return Status::error(StatusCode::BackendError, "tts: failed to create inference backend");
   }
   dnn::Session session(std::move(backend));
-  if (auto st = session.load(options.model_path + "/" + bundle.model_file); !st.ok()) {
+  if (auto st = session.load(bundle.model_file); !st.ok()) {
     return Status::error(StatusCode::BackendError,
                          "tts: failed to load voice model: " + bundle.model_file);
   }
@@ -512,7 +527,7 @@ StatusOr<AudioBuffer> synthesize(std::string_view text, const VoiceOptions& opti
   }
 
   Lexicon lexicon;
-  if (auto st = loadLexicon(options.model_path + "/" + bundle.value().lexicon_file,
+  if (auto st = loadLexicon(bundle.value().lexicon_file,
                             bundle.value().cfg.symbol_to_id, &lexicon);
       !st.ok()) {
     return st;

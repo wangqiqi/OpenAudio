@@ -371,21 +371,34 @@ StatusOr<StreamingRecognizer> StreamingRecognizer::create(const Options& options
                              manifest.value().get("architecture") + "'");
   }
   const auto& mf = manifest.value();
-  const std::string encoder_file = mf.get("encoder");
-  const std::string decoder_file = mf.get("decoder");
-  const std::string joiner_file = mf.get("joiner");
-  const std::string tokens_file = mf.get("tokens");
-  if (encoder_file.empty() || decoder_file.empty() || joiner_file.empty() ||
-      tokens_file.empty()) {
-    return Status::error(StatusCode::InvalidArg,
-                         "sherpa-stream: MANIFEST must declare encoder, decoder, "
-                         "joiner and tokens file names: " + options.model_path);
+  // Resolve each declared file against the bundle dir through the manifest's
+  // path check (FB-5) — a crafted MANIFEST must not escape the bundle dir.
+  auto resolve = [&](const char* key, std::string& out) -> Status {
+    auto path = mf.resolveInBundle(options.model_path, key);
+    if (!path.ok()) {
+      return Status::error(StatusCode::InvalidArg, "sherpa-stream: " + path.status().message());
+    }
+    out = path.value();
+    return Status::OK();
+  };
+  std::string encoder_file, decoder_file, joiner_file, tokens_file;
+  if (auto st = resolve("encoder", encoder_file); !st.ok()) {
+    return st;
+  }
+  if (auto st = resolve("decoder", decoder_file); !st.ok()) {
+    return st;
+  }
+  if (auto st = resolve("joiner", joiner_file); !st.ok()) {
+    return st;
+  }
+  if (auto st = resolve("tokens", tokens_file); !st.ok()) {
+    return st;
   }
 
   auto impl = std::make_unique<Impl>();
   impl->options = options;
 
-  auto load_session = [&](dnn::Session& session, const std::string& file,
+  auto load_session = [&](dnn::Session& session, const std::string& path,
                           const char* what) -> Status {
     auto backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!backend) {
@@ -393,10 +406,10 @@ StatusOr<StreamingRecognizer> StreamingRecognizer::create(const Options& options
                            std::string("sherpa-stream: failed to create backend (") + what + ")");
     }
     session = dnn::Session(std::move(backend));
-    auto st = session.load(options.model_path + "/" + file);
+    auto st = session.load(path);
     if (!st.ok()) {
       return Status::error(StatusCode::BackendError,
-                           std::string("sherpa-stream: failed to load ") + what + ": " + file);
+                           std::string("sherpa-stream: failed to load ") + what + ": " + path);
     }
     return Status::OK();
   };
@@ -409,7 +422,7 @@ StatusOr<StreamingRecognizer> StreamingRecognizer::create(const Options& options
   if (auto st = load_session(impl->joiner, joiner_file, "joiner"); !st.ok()) {
     return st;
   }
-  if (auto st = impl->tokenizer.load(options.model_path + "/" + tokens_file); !st.ok()) {
+  if (auto st = impl->tokenizer.load(tokens_file); !st.ok()) {
     return Status::error(StatusCode::BackendError, "sherpa-stream: " + st.message());
   }
   if (auto st = impl->initFromGraph(); !st.ok()) {

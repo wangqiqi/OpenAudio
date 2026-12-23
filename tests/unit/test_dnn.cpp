@@ -218,6 +218,48 @@ int main() {
       CHECK(good_m->license == "MIT");
       CHECK(good_m->get("quantization") == "q5_0");  // extra key preserved
       CHECK(oa::dnn::validateBundle(*good_m).ok());
+
+      // FB-5: resolveInBundle joins a plain file name onto the bundle dir, and
+      // rejects anything that would escape it (absolute path, separator, "..").
+      {
+        const auto with_files = make_bundle(
+            "resolve_ok",
+            "schema_version = 1\nname = w\nlicense = MIT\n"
+            "model = encoder_model.onnx\n");
+        auto m = oa::dnn::loadBundleManifest(with_files);
+        CHECK(m.ok());
+        if (m.ok()) {
+          auto ok_path = m->resolveInBundle(with_files, "model");
+          CHECK(ok_path.ok());
+          if (ok_path.ok()) {
+            CHECK(ok_path.value() == with_files + "/encoder_model.onnx");
+          }
+          // Absent key -> error, not an empty path.
+          CHECK(!m->resolveInBundle(with_files, "no_such_key").ok());
+        }
+      }
+      {
+        const auto traversal = make_bundle(
+            "resolve_traversal",
+            "schema_version = 1\nname = w\nlicense = MIT\n"
+            "model = ../../etc/passwd\n");
+        auto m = oa::dnn::loadBundleManifest(traversal);
+        CHECK(m.ok());
+        if (m.ok()) {
+          CHECK(!m->resolveInBundle(traversal, "model").ok());
+        }
+      }
+      {
+        const auto absolute = make_bundle(
+            "resolve_absolute",
+            "schema_version = 1\nname = w\nlicense = MIT\n"
+            "model = /etc/passwd\n");
+        auto m = oa::dnn::loadBundleManifest(absolute);
+        CHECK(m.ok());
+        if (m.ok()) {
+          CHECK(!m->resolveInBundle(absolute, "model").ok());
+        }
+      }
     }
 
     // Missing required key -> load error.

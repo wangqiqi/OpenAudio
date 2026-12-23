@@ -955,23 +955,36 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
                              "sherpa-zipformer-transducer";
   if (is_sherpa) {
     const auto& mf = manifest.value();
-    const std::string encoder_file = mf.get("encoder");
-    const std::string decoder_file = mf.get("decoder");
-    const std::string joiner_file = mf.get("joiner");
-    const std::string tokens_file = mf.get("tokens");
-    if (encoder_file.empty() || decoder_file.empty() || joiner_file.empty() ||
-        tokens_file.empty()) {
-      return Status::error(StatusCode::InvalidArg,
-                           "asr: sherpa bundle MANIFEST must declare encoder, "
-                           "decoder, joiner and tokens file names: " +
-                               options.model_path);
+    // Resolve each declared file against the bundle dir through the manifest's
+    // path check (FB-5) — a crafted MANIFEST must not be able to point at files
+    // outside the bundle via "../" or an absolute path.
+    auto resolve = [&](const char* key, std::string& out) -> Status {
+      auto path = mf.resolveInBundle(options.model_path, key);
+      if (!path.ok()) {
+        return Status::error(StatusCode::InvalidArg, "asr: " + path.status().message());
+      }
+      out = path.value();
+      return Status::OK();
+    };
+    std::string encoder_file, decoder_file, joiner_file, tokens_file;
+    if (auto st = resolve("encoder", encoder_file); !st.ok()) {
+      return st;
+    }
+    if (auto st = resolve("decoder", decoder_file); !st.ok()) {
+      return st;
+    }
+    if (auto st = resolve("joiner", joiner_file); !st.ok()) {
+      return st;
+    }
+    if (auto st = resolve("tokens", tokens_file); !st.ok()) {
+      return st;
     }
 
     auto impl = std::make_unique<Impl>();
     impl->options = options;
     impl->sherpa = true;
 
-    auto load_session = [&](dnn::Session& session, const std::string& file,
+    auto load_session = [&](dnn::Session& session, const std::string& path,
                             const char* what) -> Status {
       auto backend = dnn::createBackend("onnxruntime");
       if (!backend) {
@@ -980,11 +993,11 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
                                  what + ")");
       }
       session = dnn::Session(std::move(backend));
-      auto st = session.load(options.model_path + "/" + file);
+      auto st = session.load(path);
       if (!st.ok()) {
         return Status::error(StatusCode::BackendError,
                              std::string("asr: failed to load sherpa ") + what +
-                                 ": " + file);
+                                 ": " + path);
       }
       return Status::OK();
     };
@@ -997,8 +1010,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     if (auto st = load_session(impl->sh_joiner, joiner_file, "joiner"); !st.ok()) {
       return st;
     }
-    if (auto st = impl->sh_tokenizer.load(options.model_path + "/" + tokens_file);
-        !st.ok()) {
+    if (auto st = impl->sh_tokenizer.load(tokens_file); !st.ok()) {
       return Status::error(StatusCode::BackendError, "asr: " + st.message());
     }
 

@@ -23,6 +23,15 @@ struct BundleManifest {
 
   /// Lookup across known and extra keys; empty string when absent.
   std::string get(const std::string& key) const;
+
+  /// Resolve a MANIFEST-declared file (`key`) against `bundle_dir` as
+  /// `<bundle_dir>/<value>`, rejecting anything that escapes the bundle: an
+  /// empty value, an absolute path, a path separator (`/` or `\`), or a `..`
+  /// component. Returns an error Status when the value is unsafe or absent, so
+  /// callers never concatenate untrusted MANIFEST strings onto a filesystem path
+  /// (FB-5). A plain file name (e.g. `encoder_model.onnx`) resolves cleanly.
+  StatusOr<std::string> resolveInBundle(const std::string& bundle_dir,
+                                        const std::string& key) const;
 };
 
 /// License admission for model-weight bundles: default-reject with an
