@@ -10,6 +10,8 @@
 
 #include "codecs_internal.hpp"
 
+#include <oa_internal/atomic_write.hpp>
+
 #include <opus/opus.h>
 
 #include <algorithm>
@@ -443,26 +445,20 @@ Status write_opus_file(const std::string& path, const AudioBuffer& buffer, int b
     return Status::error(StatusCode::IoError, "write: opus: encode failed");
   }
 
-  // Atomic replace, same pattern as the WAV writer.
-  const std::string tmp = path + ".tmp";
-  {
-    std::ofstream ofs(tmp, std::ios::binary);
-    if (!ofs) {
-      return Status::error(StatusCode::IoError, "write: cannot open file");
-    }
-    ofs.write(reinterpret_cast<const char*>(ogg.data()),
-              static_cast<std::streamsize>(ogg.size()));
-    ofs.flush();
-    if (!ofs) {
-      std::remove(tmp.c_str());
-      return Status::error(StatusCode::IoError, "write: failed");
-    }
-  }
-  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-    std::remove(tmp.c_str());
-    return Status::error(StatusCode::IoError, "write: cannot replace file");
-  }
-  return Status::OK();
+  // Atomic replace via the shared helper — same pattern and wording as
+  // the WAV writer, which uses the same core call (TASK-343 folded this
+  // last inline copy into internal/oa_internal/atomic_write.hpp; the
+  // openmode intentionally keeps this path's historical `binary`-only
+  // flags).
+  return internal::atomic_write_with(
+      path, std::ios::binary,
+      internal::AtomicWriteMessages{"write: cannot open file",
+                                    "write: failed",
+                                    "write: cannot replace file"},
+      [&ogg](std::ostream& ofs) {
+        ofs.write(reinterpret_cast<const char*>(ogg.data()),
+                  static_cast<std::streamsize>(ogg.size()));
+      });
 }
 
 }  // namespace audiocodecs
