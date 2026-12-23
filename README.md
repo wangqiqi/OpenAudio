@@ -87,6 +87,66 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 
 ## Modules
 
+### Module graph
+
+Dependencies point downward; every module ultimately rests on `core`.
+Transitive edges (`core`, `dsp` where implied) are omitted for readability —
+the authoritative list is `OA_DEPS_*` in
+[cmake/OpenAudioOptions.cmake](cmake/OpenAudioOptions.cmake), kept honest by
+construction (no cycles, verified; `internal/` headers are PRIVATE and draw
+no edges).
+
+```mermaid
+graph TD
+    subgraph api["Task & interface"]
+        asr["asr"]
+        tts["tts"]
+        generation["generation (stub)"]
+        capi["capi"]
+    end
+    subgraph app["Analysis & display"]
+        analysis["analysis"]
+        gui["gui"]
+        highgui["highgui"]
+    end
+    subgraph cap["Capability & algorithms"]
+        dnn["dnn (compat layer)"]
+        features["features"]
+        audiocodecs["audiocodecs"]
+        audioio["audioio"]
+        annotation["annotation"]
+    end
+    core["core"]
+
+    asr --> analysis
+    asr --> dnn
+    tts --> dnn
+    capi --> analysis
+    capi --> audiocodecs
+    analysis --> dnn
+    analysis --> features
+    gui --> annotation
+    highgui --> audioio
+    highgui --> features
+    dnn --> core
+    features --> core
+    audiocodecs --> core
+    audioio --> core
+    annotation --> core
+    asr --> core
+    tts --> core
+    generation --> core
+    capi --> core
+    gui --> core
+    highgui --> core
+    analysis --> core
+```
+
+`opencv_bridge` (`-DWITH_OPENCV=ON`) depends on `core` only and is not part
+of the default build.
+
+### Module roles
+
 | Module | Role |
 |--------|------|
 | `core` | `AudioBuffer`, `Image`, `Status` |
