@@ -1,7 +1,6 @@
 #include <oa/core/types.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <stdexcept>
 
 namespace oa {

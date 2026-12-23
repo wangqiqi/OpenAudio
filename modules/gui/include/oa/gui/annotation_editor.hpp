@@ -43,23 +43,6 @@
 namespace oa {
 namespace gui {
 
-/// Platform-neutral key codes (ASCII-based; window backends map native
-/// keys onto these).
-namespace keys {
-inline constexpr int kBackspace = 8;
-inline constexpr int kTab = 9;
-inline constexpr int kEnter = 13;
-inline constexpr int kEscape = 27;
-inline constexpr int kSpace = 32;
-inline constexpr int kQuestion = 0x3F;  // '?' — key-help overlay toggle (samples)
-inline constexpr int kDelete = 127;  // ASCII DEL
-// C0 control codes: Ctrl+letter maps to letter-'A'+1 (terminal
-// convention). Window backends that see the Control mask emit these.
-inline constexpr int kCtrlS = 19;  // Ctrl+S — save (via set_on_save)
-inline constexpr int kCtrlY = 25;  // Ctrl+Y — redo
-inline constexpr int kCtrlZ = 26;  // Ctrl+Z — undo
-}  // namespace keys
-
 class AnnotationEditor : public Container {
  public:
   static constexpr std::size_t kNoSelection = TierLane::kNoSelection;

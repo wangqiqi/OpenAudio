@@ -4,6 +4,8 @@
 // float, sr scalar int64 -> output [1, 1] float, stateN [2, 1, 128].
 
 #include <oa/analysis/analysis.hpp>
+
+#include <cmath>  // std::lround (frame math) — do not remove; transitively pulled before TASK-350
 #include <oa/dnn/bundle.hpp>
 #include <oa/dsp/mono.hpp>
 #include <oa/dsp/resample.hpp>
@@ -11,7 +13,6 @@
 #include "internal.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace oa {
 namespace analysis {
@@ -92,7 +93,7 @@ StatusOr<float> NeuralVad::feed(const AudioBuffer& chunk) {
     return Status::error(StatusCode::BackendError,
                          "vad: empty handle (use NeuralVad::create/adopt)");
   }
-  if (chunk.num_samples() != opt_.chunk_samples) {
+  if (static_cast<std::int64_t>(chunk.num_samples()) != opt_.chunk_samples) {
     return Status::error(StatusCode::InvalidArg,
                          "vad: chunk must be exactly " + std::to_string(opt_.chunk_samples) +
                              " samples (got " + std::to_string(chunk.num_samples()) + ")");

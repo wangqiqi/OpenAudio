@@ -1,6 +1,6 @@
 #include "png_writer.hpp"
 
-#include "atomic_file.hpp"
+#include <oa_internal/atomic_write.hpp>
 #include "deflate.hpp"
 
 #include <algorithm>
@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -244,8 +243,8 @@ Status write_png_rgb8(const std::string& path, const std::uint8_t* rgb, int widt
   }
   append_chunk(out, "IEND", nullptr, 0);
 
-  // Atomic replace — see atomic_file.hpp.
-  return atomic_write_bytes(path, out.data(), out.size(), "png");
+  // Atomic replace — see internal/oa_internal/atomic_write.hpp.
+  return oa::internal::atomic_write_bytes(path, out.data(), out.size(), "png");
 }
 
 }  // namespace internal

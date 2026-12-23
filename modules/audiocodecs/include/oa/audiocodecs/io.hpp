@@ -21,6 +21,7 @@ struct EncodeParams {
 /// extension-first with a magic-byte sniffing fallback.
 enum class FileFormat {
   kWav,
+  kAiff,
   kMp3,
   kOggVorbis,
   kFlac,
@@ -32,16 +33,17 @@ enum class FileFormat {
 /// Returns kUnknown for unrecognized extensions.
 FileFormat format_from_extension(const std::string& path);
 
-/// Identify the format from leading magic bytes (RIFF/WAVE, OggS with an
-/// OpusHead or Vorbis first packet, fLaC, ID3 or a bare MPEG frame sync).
-/// Returns kUnknown for empty or foreign data.
+/// Identify the format from leading magic bytes (RIFF/WAVE, FORM with an
+/// AIFF/AIFC form type, OggS with an OpusHead or Vorbis first packet, fLaC,
+/// ID3 or a bare MPEG frame sync). Returns kUnknown for empty or foreign data.
 FileFormat sniff_format(const std::uint8_t* data, std::size_t size);
 
 /// Read audio file into float32 interleaved AudioBuffer.
-/// Supported: WAV, MP3, OGG Vorbis; FLAC (`WITH_FLAC`) and Opus
+/// Supported: WAV, AIFF, MP3, OGG Vorbis; FLAC (`WITH_FLAC`) and Opus
 /// (`WITH_OPUS`) when their options are enabled (otherwise
-/// StatusCode::NotImplemented). Unrecognized input returns
-/// StatusCode::InvalidArg, parse failures IoError.
+/// StatusCode::NotImplemented). AIFF-C files whose compressionType is not
+/// NONE/twos/sowt also report StatusCode::NotImplemented, naming the code.
+/// Unrecognized input returns StatusCode::InvalidArg, parse failures IoError.
 StatusOr<AudioBuffer> read(const std::string& filename);
 
 /// Decode audio bytes. The container is sniffed from magic bytes first and

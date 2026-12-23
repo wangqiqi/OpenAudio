@@ -4,7 +4,7 @@ MIT-licensed, OpenCV-style **C++17** speech/audio library. Prefer small, focused
 
 ## Hard rules
 
-1. **In-tree first.** Do not vendor a third-party for algorithms we can own (`dsp`, `features`, WAV I/O, ALSA via `dlopen`). See `3rdparty/README.md` and `.growing/research/comparisons/cpp_audio_libs_mit.md` (local-only).
+1. **In-tree first.** Do not vendor a third-party for algorithms we can own (`dsp`, `features`, WAV I/O, ALSA via `dlopen`). See `3rdparty/README.md`; library comparisons live in maintainer-local records, and shipped design decisions are summarized in `docs/decisions.md`.
 2. **License:** default stack must stay **public domain / MIT / MIT-0**. No GPL/LGPL in the default build. Test media: CC0 / public domain only (`samples/testdata/`).
 3. **Public ABI:** headers under `modules/*/include/oa/**` must **never** `#include` third-party headers or leak third-party types.
    **Exception:** optional `modules/opencv_bridge/include/oa/opencv_bridge/**` may include OpenCV (`WITH_OPENCV`); it must **not** be pulled into the generated `oa/oa.hpp` umbrella.
@@ -56,6 +56,8 @@ Default `OPENAUDIO_BUILD_LIST`: `core,annotation,dsp,audiocodecs,features,analys
 **Core data:** `oa::AudioBuffer` (PCM) is the Mat-analogue; `Spectrogram` for features; `Image` for viz only.
 
 **C API:** public headers under `modules/capi/include/oa/capi/` (pure C, opaque handles). Do not put C++ types in those `.h` files. Bindings go through `capi`, not `modules/*/include/**/*.hpp`.
+
+**internal/ shared tree:** repo-level `internal/oa_internal/` holds cross-module internal headers (e.g. `atomic_write.hpp`, `x11_dlopen.hpp`). Admission requires **all three**: consumed by ≥2 modules, converging ≥2 identical implementations, and no public/third-party dependency. Headers there are **not installed**, never surface under `modules/*/include/oa/**`, and are consumed only via each module's PRIVATE `target_include_directories` — no cross-module target links.
 
 **OpenCV:** default build has **no** OpenCV dependency. Opt in with `-DWITH_OPENCV=ON` (adds `opencv_bridge`).
 

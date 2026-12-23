@@ -13,7 +13,7 @@
 //
 // Defaults: samples/testdata/speech/sample-speech-short.wav and
 // $OPENAUDIO_ASR_MODEL_DIR. The model bundle is never shipped with the
-// library (see research/decisions/dnn-real-models.md); download whisper-tiny
+// library (see docs/decisions.md, "dnn real models"); download whisper-tiny
 // and export it to ONNX first.
 
 #include <oa/asr/asr.hpp>

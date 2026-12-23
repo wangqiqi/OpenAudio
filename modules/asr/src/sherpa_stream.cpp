@@ -17,6 +17,7 @@
 
 #include "kaldi_fbank.h"
 #include "sherpa.hpp"
+#include "transcript_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -40,13 +41,8 @@ constexpr int kSubsamplingFactor = 4;  // encoder frames per fbank frames
 constexpr double kOutFrameSeconds =
     kSubsamplingFactor * 0.01;         // 40 ms per encoder frame
 
-std::string trim_ws_stream(const std::string& s) {
-  const auto is_ws = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
-  std::size_t b = 0, e = s.size();
-  while (b < e && is_ws(s[b])) ++b;
-  while (e > b && is_ws(s[e - 1])) --e;
-  return s.substr(b, e - b);
-}
+// trim_ws comes from transcript_util.hpp (S-1); the stream path previously kept
+// a byte-identical local copy under the name trim_ws_stream.
 
 std::vector<float> prepare_waveform_stream(const AudioBuffer& audio) {
   AudioBuffer prepared;
@@ -68,7 +64,7 @@ std::vector<float> prepare_waveform_stream(const AudioBuffer& audio) {
 /// tokens → text; "▁" (U+2581) marks word starts and becomes a space.
 std::string decode_tokens_stream(const SherpaTokenizer& tokenizer,
                                  const std::vector<std::int64_t>& ids) {
-  return trim_ws_stream(tokenizer.decode(ids));
+  return trim_ws(tokenizer.decode(ids));
 }
 
 /// Emitted tokens + their encoder-frame stamps → Transcript (one full-clip
@@ -112,7 +108,7 @@ Transcript assemble_stream(const SherpaTokenizer& tokenizer,
     if (!text.empty() && static_cast<std::uint8_t>(text[0]) == 0xE2) {
       text.erase(0, 3);
     }
-    text = trim_ws_stream(text);
+    text = trim_ws(text);
     if (text.empty()) {
       continue;
     }
@@ -156,6 +152,11 @@ struct StreamingRecognizer::Impl {
   bool finished = false;
   Transcript final_result;
   bool final_valid = false;
+  // Set when reset() could not re-initialize the encoder state from the graph.
+  // reset() is void (a stable public signature), so a failed re-init is surfaced
+  // here and reported by the next acceptWaveform/partial/finish call rather
+  // than being silently swallowed (S-12).
+  Status reset_error;
 
   /// Window geometry and per-layer state shapes come from the loaded graph:
   /// chunk_size/chunk_shift from the ONNX custom metadata ("T",
@@ -371,21 +372,34 @@ StatusOr<StreamingRecognizer> StreamingRecognizer::create(const Options& options
                              manifest.value().get("architecture") + "'");
   }
   const auto& mf = manifest.value();
-  const std::string encoder_file = mf.get("encoder");
-  const std::string decoder_file = mf.get("decoder");
-  const std::string joiner_file = mf.get("joiner");
-  const std::string tokens_file = mf.get("tokens");
-  if (encoder_file.empty() || decoder_file.empty() || joiner_file.empty() ||
-      tokens_file.empty()) {
-    return Status::error(StatusCode::InvalidArg,
-                         "sherpa-stream: MANIFEST must declare encoder, decoder, "
-                         "joiner and tokens file names: " + options.model_path);
+  // Resolve each declared file against the bundle dir through the manifest's
+  // path check (FB-5) — a crafted MANIFEST must not escape the bundle dir.
+  auto resolve = [&](const char* key, std::string& out) -> Status {
+    auto path = mf.resolveInBundle(options.model_path, key);
+    if (!path.ok()) {
+      return Status::error(StatusCode::InvalidArg, "sherpa-stream: " + path.status().message());
+    }
+    out = path.value();
+    return Status::OK();
+  };
+  std::string encoder_file, decoder_file, joiner_file, tokens_file;
+  if (auto st = resolve("encoder", encoder_file); !st.ok()) {
+    return st;
+  }
+  if (auto st = resolve("decoder", decoder_file); !st.ok()) {
+    return st;
+  }
+  if (auto st = resolve("joiner", joiner_file); !st.ok()) {
+    return st;
+  }
+  if (auto st = resolve("tokens", tokens_file); !st.ok()) {
+    return st;
   }
 
   auto impl = std::make_unique<Impl>();
   impl->options = options;
 
-  auto load_session = [&](dnn::Session& session, const std::string& file,
+  auto load_session = [&](dnn::Session& session, const std::string& path,
                           const char* what) -> Status {
     auto backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!backend) {
@@ -393,10 +407,10 @@ StatusOr<StreamingRecognizer> StreamingRecognizer::create(const Options& options
                            std::string("sherpa-stream: failed to create backend (") + what + ")");
     }
     session = dnn::Session(std::move(backend));
-    auto st = session.load(options.model_path + "/" + file);
+    auto st = session.load(path);
     if (!st.ok()) {
       return Status::error(StatusCode::BackendError,
-                           std::string("sherpa-stream: failed to load ") + what + ": " + file);
+                           std::string("sherpa-stream: failed to load ") + what + ": " + path);
     }
     return Status::OK();
   };
@@ -409,7 +423,7 @@ StatusOr<StreamingRecognizer> StreamingRecognizer::create(const Options& options
   if (auto st = load_session(impl->joiner, joiner_file, "joiner"); !st.ok()) {
     return st;
   }
-  if (auto st = impl->tokenizer.load(options.model_path + "/" + tokens_file); !st.ok()) {
+  if (auto st = impl->tokenizer.load(tokens_file); !st.ok()) {
     return Status::error(StatusCode::BackendError, "sherpa-stream: " + st.message());
   }
   if (auto st = impl->initFromGraph(); !st.ok()) {
@@ -429,6 +443,9 @@ Status StreamingRecognizer::acceptWaveform(const AudioBuffer& chunk) {
   if (impl_->finished) {
     return Status::error(StatusCode::InvalidArg,
                          "sherpa-stream: recognizer is finished (call reset() first)");
+  }
+  if (!impl_->reset_error.ok()) {
+    return impl_->reset_error;
   }
   if (chunk.num_samples() == 0) {
     return Status::OK();
@@ -451,6 +468,9 @@ StatusOr<Transcript> StreamingRecognizer::partial() const {
     return Status::error(StatusCode::InvalidArg,
                          "sherpa-stream: recognizer is not initialized (use create)");
   }
+  if (!impl_->reset_error.ok()) {
+    return impl_->reset_error;
+  }
   const double total_seconds = static_cast<double>(impl_->features.framesEmitted()) *
                                0.01;
   return assemble_stream(impl_->tokenizer, impl_->tokens, impl_->token_frames,
@@ -461,6 +481,9 @@ StatusOr<Transcript> StreamingRecognizer::finish() {
   if (!impl_) {
     return Status::error(StatusCode::InvalidArg,
                          "sherpa-stream: recognizer is not initialized (use create)");
+  }
+  if (!impl_->reset_error.ok()) {
+    return impl_->reset_error;
   }
   if (impl_->final_valid) {
     return impl_->final_result;  // idempotent
@@ -501,7 +524,15 @@ void StreamingRecognizer::reset() {
   impl_->finished = false;
   impl_->final_valid = false;
   impl_->final_result = Transcript{};
-  (void)impl_->initFromGraph();  // re-zeros the encoder states
+  // Re-zero the encoder states; if this fails the recognizer is in an unknown
+  // state, so remember it and let the next call report it (reset() is void).
+  if (auto st = impl_->initFromGraph(); !st.ok()) {
+    impl_->reset_error = Status::error(StatusCode::BackendError,
+                                       "sherpa-stream: reset failed to re-init encoder state: " +
+                                           st.message());
+  } else {
+    impl_->reset_error = Status();
+  }
 }
 
 }  // namespace asr

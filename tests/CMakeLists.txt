@@ -26,7 +26,11 @@ if(BUILD_oa_core)
   oa_add_test(core SOURCES unit/test_core.cpp LIBS oa_core)
 endif()
 
-if(BUILD_oa_dsp)
+# test_dsp links oa_analysis/oa_features and includes oa/analysis/analysis.hpp
+# (the pitch-shift / time-stretch checks use oa::analysis::pitchF0), so it is
+# gated on the same set as the golden test below — otherwise a build list with
+# dsp but without analysis/features fails to configure.
+if(BUILD_oa_dsp AND BUILD_oa_features AND BUILD_oa_analysis)
   oa_add_test(dsp SOURCES unit/test_dsp.cpp LIBS oa_analysis oa_features oa_dsp oa_core)
 endif()
 
@@ -108,9 +112,12 @@ if(BUILD_oa_generation)
   oa_add_test(generation SOURCES unit/test_generation.cpp LIBS oa_generation)
 endif()
 if(BUILD_oa_asr)
-  oa_add_test(asr SOURCES unit/test_asr.cpp LIBS oa_asr oa_analysis oa_dnn oa_dsp oa_audiocodecs oa_core)
+  oa_add_test(asr SOURCES unit/test_asr.cpp LIBS oa_asr oa_analysis oa_dnn oa_dsp oa_audiocodecs oa_features oa_core)
   oa_add_test(moonshine SOURCES unit/test_moonshine.cpp LIBS oa_asr oa_dnn)
   target_include_directories(oa_test_moonshine PRIVATE "${PROJECT_SOURCE_DIR}/modules/asr/src")
+  # TASK-351 interop golden: the asr test reaches into the module-private
+  # kaldi_fbank.h the same way the moonshine suite does.
+  target_include_directories(oa_test_asr PRIVATE "${PROJECT_SOURCE_DIR}/modules/asr/src")
   if(WITH_ONNXRUNTIME)
     target_compile_definitions(oa_test_asr PRIVATE OA_WITH_ONNXRUNTIME=1)
     target_link_directories(oa_test_asr PRIVATE "${ONNXRUNTIME_ROOT}/lib")
@@ -157,6 +164,12 @@ if(OA_SHA256SUM_EXE)
   add_test(NAME oa_test_testdata_sha256
     COMMAND ${OA_SHA256SUM_EXE} -c samples/testdata/SHA256SUMS
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  # The fuzz corpus is pinned the same way (docs/testing.md): a silently
+  # modified seed would drift the regression set while looking intentional.
+  # Its SHA256SUMS paths are relative to the corpus dir, so run there.
+  add_test(NAME oa_test_fuzz_corpus_sha256
+    COMMAND ${OA_SHA256SUM_EXE} -c SHA256SUMS
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/fuzz/corpus)
 endif()
 
 # --- fuzz (libFuzzer SPIKE, adopted plan B) ---
@@ -183,7 +196,7 @@ if(BUILD_OA_FUZZ)
       "BUILD_OA_FUZZ=ON needs OPENAUDIO_BUILD_LIST to include annotation "
       "and audiocodecs; engine targets are skipped for this build list.")
   else()
-    foreach(_surface wav json textgrid ctm rttm)
+    foreach(_surface wav mp3 ogg opus json textgrid ctm rttm)
       add_executable(fuzz_${_surface} fuzz/fuzz_${_surface}.cpp)
       target_compile_options(fuzz_${_surface} PRIVATE -fsanitize=fuzzer)
       target_link_options(fuzz_${_surface} PRIVATE -fsanitize=fuzzer)

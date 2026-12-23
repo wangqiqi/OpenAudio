@@ -24,7 +24,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
-#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,7 +55,7 @@ class JsonParser {
   StatusOr<JsonValue> parse() {
     skip_ws();
     JsonValue v;
-    if (auto st = parseValue(&v); !st.ok()) {
+    if (auto st = parseValue(&v, 0); !st.ok()) {
       return st;
     }
     skip_ws();
@@ -69,6 +68,11 @@ class JsonParser {
   }
 
  private:
+  // FB-6: cap recursion depth the same way the annotation JSON parser does
+  // (formats/json.cpp kMaxDepth) — voice_config is an untrusted bundle file and
+  // parseValue <-> parseObject/parseArray mutually recurse without a bound.
+  static constexpr int kMaxDepth = 256;
+
   void skip_ws() {
     while (pos_ < text_.size() && std::isspace(static_cast<unsigned char>(text_[pos_]))) {
       ++pos_;
@@ -83,14 +87,18 @@ class JsonParser {
     return false;
   }
 
-  Status parseValue(JsonValue* out) {
+  Status parseValue(JsonValue* out, int depth) {
+    if (depth > kMaxDepth) {
+      return Status::error(StatusCode::InvalidArg,
+                           "tts: maximum nesting depth exceeded in voice config");
+    }
     skip_ws();
     if (pos_ >= text_.size()) {
       return Status::error(StatusCode::InvalidArg, "tts: unexpected end of voice config");
     }
     const char c = text_[pos_];
-    if (c == '{') return parseObject(out);
-    if (c == '[') return parseArray(out);
+    if (c == '{') return parseObject(out, depth);
+    if (c == '[') return parseArray(out, depth);
     if (c == '"') {
       out->type = JsonValue::Type::String;
       return parseString(&out->string_value);
@@ -100,7 +108,7 @@ class JsonParser {
     return parseNumber(out);
   }
 
-  Status parseObject(JsonValue* out) {
+  Status parseObject(JsonValue* out, int depth) {
     out->type = JsonValue::Type::Object;
     ++pos_;  // {
     skip_ws();
@@ -122,7 +130,7 @@ class JsonParser {
         return Status::error(StatusCode::InvalidArg, "tts: expected ':' in voice config");
       }
       JsonValue value;
-      if (auto st = parseValue(&value); !st.ok()) {
+      if (auto st = parseValue(&value, depth + 1); !st.ok()) {
         return st;
       }
       out->object[std::move(key)] = std::move(value);
@@ -137,7 +145,7 @@ class JsonParser {
     }
   }
 
-  Status parseArray(JsonValue* out) {
+  Status parseArray(JsonValue* out, int depth) {
     out->type = JsonValue::Type::Array;
     ++pos_;  // [
     skip_ws();
@@ -146,7 +154,7 @@ class JsonParser {
     }
     while (true) {
       JsonValue value;
-      if (auto st = parseValue(&value); !st.ok()) {
+      if (auto st = parseValue(&value, depth + 1); !st.ok()) {
         return st;
       }
       out->array.push_back(std::move(value));
@@ -186,6 +194,14 @@ class JsonParser {
             // \uXXXX: BMP code points as UTF-8 (enough for phoneme symbols).
             if (pos_ + 4 > text_.size()) {
               return Status::error(StatusCode::InvalidArg, "tts: truncated \\u escape");
+            }
+            // All four characters must be hex digits — otherwise a malformed
+            // escape like "\uXY1Z" would silently decode to a prefix value.
+            for (int k = 0; k < 4; ++k) {
+              if (!std::isxdigit(static_cast<unsigned char>(text_[pos_ + k]))) {
+                return Status::error(StatusCode::InvalidArg,
+                                     "tts: non-hex digit in \\u escape");
+              }
             }
             const unsigned cp = static_cast<unsigned>(std::strtoul(text_.c_str() + pos_, nullptr, 16));
             pos_ += 4;
@@ -237,6 +253,9 @@ class JsonParser {
   Status parseNumber(JsonValue* out) {
     out->type = JsonValue::Type::Number;
     const std::size_t start = pos_;
+    // Consume the candidate token, then require strtod to have consumed the
+    // whole thing — otherwise a malformed literal like "1.2.3" or "e5" would
+    // be silently truncated to a prefix value (FB S-13).
     while (pos_ < text_.size() &&
            (std::isdigit(static_cast<unsigned char>(text_[pos_])) || text_[pos_] == '-' ||
             text_[pos_] == '+' || text_[pos_] == '.' || text_[pos_] == 'e' ||
@@ -246,7 +265,13 @@ class JsonParser {
     if (pos_ == start) {
       return Status::error(StatusCode::InvalidArg, "tts: expected number in voice config");
     }
-    out->number_value = std::strtod(text_.c_str() + start, nullptr);
+    char* end = nullptr;
+    const double value = std::strtod(text_.c_str() + start, &end);
+    if (static_cast<std::size_t>(end - (text_.c_str() + start)) != pos_ - start) {
+      return Status::error(StatusCode::InvalidArg,
+                           "tts: malformed number in voice config");
+    }
+    out->number_value = value;
     return Status::OK();
   }
 
@@ -363,17 +388,32 @@ StatusOr<VoiceBundle> loadVoiceBundle(const VoiceOptions& options) {
                              manifest.value().get("architecture") + "'");
   }
   VoiceBundle bundle;
-  bundle.model_file = manifest.value().get("model");
-  bundle.config_file = manifest.value().get("voice_config");
-  bundle.lexicon_file = manifest.value().get("lexicon");
-  if (bundle.model_file.empty() || bundle.config_file.empty()) {
-    return Status::error(StatusCode::InvalidArg,
-                         "tts: MANIFEST must declare model and voice_config: " +
-                             options.model_path);
+  // Resolve each declared file against the bundle dir through the manifest's
+  // path check (FB-5) so a crafted MANIFEST cannot point at files outside the
+  // bundle. The fields hold bundle-relative-safe full paths from here on.
+  {
+    auto model = manifest.value().resolveInBundle(options.model_path, "model");
+    if (!model.ok()) {
+      return Status::error(StatusCode::InvalidArg, "tts: " + model.status().message());
+    }
+    bundle.model_file = model.value();
+    auto config = manifest.value().resolveInBundle(options.model_path, "voice_config");
+    if (!config.ok()) {
+      return Status::error(StatusCode::InvalidArg, "tts: " + config.status().message());
+    }
+    bundle.config_file = config.value();
+    // lexicon is optional: an absent key stays empty (no lexicon in the bundle).
+    const std::string lexicon_key = manifest.value().get("lexicon");
+    if (!lexicon_key.empty()) {
+      auto lexicon = manifest.value().resolveInBundle(options.model_path, "lexicon");
+      if (!lexicon.ok()) {
+        return Status::error(StatusCode::InvalidArg, "tts: " + lexicon.status().message());
+      }
+      bundle.lexicon_file = lexicon.value();
+    }
   }
 
-  const std::string config_text =
-      read_file_or_empty(options.model_path + "/" + bundle.config_file);
+  const std::string config_text = read_file_or_empty(bundle.config_file);
   if (config_text.empty()) {
     return Status::error(StatusCode::BackendError,
                          "tts: cannot read voice config: " + bundle.config_file);
@@ -393,7 +433,7 @@ StatusOr<dnn::Session> openVoiceSession(const VoiceOptions& options,
     return Status::error(StatusCode::BackendError, "tts: failed to create inference backend");
   }
   dnn::Session session(std::move(backend));
-  if (auto st = session.load(options.model_path + "/" + bundle.model_file); !st.ok()) {
+  if (auto st = session.load(bundle.model_file); !st.ok()) {
     return Status::error(StatusCode::BackendError,
                          "tts: failed to load voice model: " + bundle.model_file);
   }
@@ -512,7 +552,7 @@ StatusOr<AudioBuffer> synthesize(std::string_view text, const VoiceOptions& opti
   }
 
   Lexicon lexicon;
-  if (auto st = loadLexicon(options.model_path + "/" + bundle.value().lexicon_file,
+  if (auto st = loadLexicon(bundle.value().lexicon_file,
                             bundle.value().cfg.symbol_to_id, &lexicon);
       !st.ok()) {
     return st;

@@ -23,14 +23,14 @@ set(OA_DEPS_dsp "core")
 set(OA_DEPS_audiocodecs "core")
 set(OA_DEPS_audioio "core")
 set(OA_DEPS_features "dsp;core")
-set(OA_DEPS_highgui "audioio;features;dsp;core")
+set(OA_DEPS_highgui "audioio;features;dsp;core")  # dsp is transitive (via features' public headers), kept for direct-type visibility
 set(OA_DEPS_annotation "core")
 set(OA_DEPS_gui "annotation;core")
 set(OA_DEPS_analysis "dnn;features;dsp;core")
 set(OA_DEPS_dnn "core")
 set(OA_DEPS_asr "analysis;dnn;dsp;core")
-set(OA_DEPS_tts "dnn;dsp;core")
-set(OA_DEPS_generation "dnn;dsp;core")
+set(OA_DEPS_tts "dnn;core")
+set(OA_DEPS_generation "core")  # stub: only core today; dnn/dsp re-added when a real model backend lands
 set(OA_DEPS_capi "analysis;features;audiocodecs;dsp;core")
 set(OA_DEPS_opencv_bridge "core")
 

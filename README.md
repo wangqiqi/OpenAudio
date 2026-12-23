@@ -1,6 +1,6 @@
 # OpenAudio
 
-MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, headless GUI widgets, and ASR (TTS/generation in exploration).
+MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, analysis, playback, headless GUI widgets, ASR, and TTS (generation in exploration).
 
 **In-tree first, cross-platform audio I/O** — no vendored miniaudio.
 
@@ -13,7 +13,9 @@ MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, anal
 File codecs: WAV/MP3/OGG Vorbis in the default build; FLAC/Opus behind
 `WITH_FLAC`/`WITH_OPUS`.
 
-**Status**: v1.8.1 (2026-12) — the 1.x API freeze is cut; see the
+**Status**: v1.10.2 (2026-12) — the 1.x API freeze is cut; v1.10.0 closed
+the 2026-12-23 whole-repo health check, and v1.10.1/v1.10.2 are the
+post-review structure, documentation and hygiene patches; see the
 [changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
 ## Gallery
@@ -84,6 +86,74 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 
 ## Modules
 
+### Module graph
+
+Dependencies point downward; every module ultimately rests on `core`.
+The graph shows the complete set of direct dependencies from
+`OA_DEPS_*` in
+[cmake/OpenAudioOptions.cmake](cmake/OpenAudioOptions.cmake) — the
+authoritative list, kept honest by construction (no cycles, verified);
+`internal/` headers are PRIVATE and draw no edges.
+
+```mermaid
+graph TD
+    subgraph api["Task & interface"]
+        asr["asr"]
+        tts["tts"]
+        generation["generation (stub)"]
+        capi["capi"]
+    end
+    subgraph app["Analysis & display"]
+        analysis["analysis"]
+        gui["gui"]
+        highgui["highgui"]
+    end
+    subgraph cap["Capability & algorithms"]
+        dnn["dnn (compat layer)"]
+        features["features"]
+        dsp["dsp"]
+        audiocodecs["audiocodecs"]
+        audioio["audioio"]
+        annotation["annotation"]
+    end
+    core["core"]
+
+    asr --> analysis
+    asr --> dnn
+    asr --> dsp
+    tts --> dnn
+    capi --> analysis
+    capi --> features
+    capi --> audiocodecs
+    capi --> dsp
+    analysis --> dnn
+    analysis --> features
+    analysis --> dsp
+    gui --> annotation
+    highgui --> audioio
+    highgui --> features
+    highgui --> dsp
+    features --> dsp
+    dsp --> core
+    dnn --> core
+    features --> core
+    audiocodecs --> core
+    audioio --> core
+    annotation --> core
+    asr --> core
+    tts --> core
+    generation --> core
+    capi --> core
+    gui --> core
+    highgui --> core
+    analysis --> core
+```
+
+`opencv_bridge` (`-DWITH_OPENCV=ON`) depends on `core` only and is not part
+of the default build.
+
+### Module roles
+
 | Module | Role |
 |--------|------|
 | `core` | `AudioBuffer`, `Image`, `Status` |
@@ -97,7 +167,7 @@ cmake -S . -B build -DOPENAUDIO_SAMPLES_LIST=features,analysis
 | `annotation` | speech annotation model + JSON/TextGrid/RTTM/CTM I/O |
 | `dnn` | inference compat layer (ORT backend behind `-DWITH_ONNXRUNTIME`); bundle MANIFEST + license admission |
 | `asr` | whisper-tiny transcription with word/segment timestamps via `oa::dnn` |
-| `tts` / `generation` | task API stubs (await real models) |
+| `tts` / `generation` | `tts` synthesizes MANIFEST-bundled piper voices (`piper-vits-1`, in-tree G2P-lite); `generation` remains a task-API stub |
 | `capi` | C ABI (`#include <oa/capi/oa.h>`) for bindings |
 | `opencv_bridge` | optional `cv::Mat` convert (`-DWITH_OPENCV=ON`) |
 

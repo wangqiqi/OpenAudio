@@ -97,6 +97,9 @@ class Session {
 
   /// Graph-declared input/output descriptions (order = positional run() order).
   StatusOr<std::vector<TensorMeta>> inputInfo();
+  /// Graph-declared output descriptions. No in-tree consumer today (moonshine
+  /// probes input count via inputInfo()); kept because backends can supply it
+  /// and downstream users may need output shapes without a trial run.
   StatusOr<std::vector<TensorMeta>> outputInfo();
   /// Model-custom key/value metadata.
   StatusOr<std::vector<std::pair<std::string, std::string>>> metadata();

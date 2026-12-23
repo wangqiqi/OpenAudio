@@ -7,7 +7,7 @@ namespace dsp {
 
 // Time-scale modification: change the duration without moving the pitch
 // (WSOLA — waveform-similarity overlap-add). In-tree, time domain; see
-// research/decisions/time-stretch.md for why not a phase vocoder.
+// docs/decisions.md for why not a phase vocoder.
 
 struct TimeStretchOptions {
   int frame_length = 0;  // window in frames; 0 => 32 ms rounded to a power of two

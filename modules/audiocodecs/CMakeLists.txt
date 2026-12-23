@@ -2,10 +2,15 @@ oa_add_module(audiocodecs
   DEPENDS core
   SOURCES
     src/wav_io.cpp
+    src/aiff_io.cpp
     src/mp3_io.cpp
     src/ogg_io.cpp
     src/format.cpp
 )
+
+# Shared internal atomic-write helper (internal/oa_internal/) — PRIVATE,
+# never installed, never part of the public API.
+target_include_directories(oa_audiocodecs PRIVATE ${PROJECT_SOURCE_DIR}/internal)
 
 # Optional FLAC support: libFLAC (BSD-3) links privately and never surfaces
 # in public headers (AGENTS.md hard rule 3). Default build stays clean.

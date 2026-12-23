@@ -19,10 +19,10 @@ TONE_DEFAULT="samples/testdata/synthetic/tone_440_16k_mono.wav"
 profile_build_list() {
   case "${1:-$PROFILE}" in
     default|core)
-      echo "core,dsp,audiocodecs,features,analysis,capi"
+      echo "core,annotation,dsp,audiocodecs,features,analysis,capi,gui"
       ;;
     speech)
-      echo "core,dsp,audiocodecs,features,analysis,capi"
+      echo "core,annotation,dsp,audiocodecs,features,analysis,capi,gui"
       ;;
     desktop)
       echo "core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,capi"
@@ -72,8 +72,8 @@ OpenAudio onekey_start.sh — 环境 / 依赖 / 构建 / 测试 / 样例
   0  help|-h           本帮助
 
 Profile（环境变量 OA_PROFILE 或 --profile=）:
-  default   core,dsp,audiocodecs,features,analysis,capi
-  speech    core,dsp,audiocodecs,features,analysis,capi（与 default 同集，样例组不同）
+  default   core,annotation,dsp,audiocodecs,features,analysis,capi,gui（与 CMake 默认集一致）
+  speech    core,annotation,dsp,audiocodecs,features,analysis,capi,gui（与 default 同集，样例组不同）
   desktop   core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,capi（可跑播放/标注样例）
   full      core,dsp,audiocodecs,features,audioio,highgui,gui,analysis,dnn,asr,tts,generation,capi
 
@@ -322,15 +322,13 @@ cmd_samples_list() {
     return 1
   fi
   log "已构建样例:"
-  local names=(buffer_basics resample_stft wav_roundtrip read_mel mfcc_print
-               analyze_speech play_tone play_mel session_stub)
-  local n p
-  for n in "${names[@]}"; do
-    while IFS= read -r p; do
-      [[ -n "$p" ]] || continue
-      printf '  %s\n' "${p#"$BUILD_DIR/samples/"}"
-    done < <(find "$BUILD_DIR/samples" -mindepth 2 -type f -name "$n" 2>/dev/null | sort)
-  done
+  # Enumerate every built sample executable under build/samples/<group>/<name>
+  # rather than a hardcoded list, so new samples show up automatically.
+  local p
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    printf '  %s\n' "${p#"$BUILD_DIR/samples/"}"
+  done < <(find "$BUILD_DIR/samples" -mindepth 2 -type f -executable 2>/dev/null | sort)
 }
 
 default_wav_for_sample() {

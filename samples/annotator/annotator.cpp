@@ -18,7 +18,7 @@
 //          boundaries snapped to energy valleys (meta src=asr). oa::asr
 //          returns text without token timestamps, so this is a heuristic
 //          prefill for correction — forced alignment is out of scope here;
-//          see research/spikes/forced-alignment.md.
+//          see docs/decisions.md, "Char-level forced alignment".
 //
 // --demo runs the AnnotationEditor headlessly: every interaction is an
 // injected Message (gutter click, drag-create, drag-move, number keys, Tab,

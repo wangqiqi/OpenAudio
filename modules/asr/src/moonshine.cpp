@@ -5,6 +5,7 @@
 // binary tokenizer file. All model files are external bundle assets (MIT).
 
 #include "moonshine.hpp"
+#include "transcript_util.hpp"
 
 #include <oa/analysis/analysis.hpp>
 #include <oa/core/log.hpp>
@@ -40,13 +41,7 @@ std::uint32_t read_u32_le(const std::uint8_t* p) {
          (static_cast<std::uint32_t>(p[3]) << 24);
 }
 
-std::string trim_ws(const std::string& s) {
-  const auto is_ws = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
-  std::size_t b = 0, e = s.size();
-  while (b < e && is_ws(s[b])) ++b;
-  while (e > b && is_ws(s[e - 1])) --e;
-  return s.substr(b, e - b);
-}
+// trim_ws and append_proportioned_words come from transcript_util.hpp (S-1).
 
 // Mono float samples at 16 kHz (the frontend the moonshine encoder expects:
 // raw waveform, no mel).
@@ -67,47 +62,8 @@ std::vector<float> prepare_waveform(const AudioBuffer& audio) {
   return std::vector<float>(prepared.data(), prepared.data() + prepared.num_samples());
 }
 
-// Character-proportional word timing inside [start, end] (route B's spreading
-// half — energy-valley snapping is TASK-280). Appends into the segment and the
-// flattened word list.
-void append_proportioned_words(Segment& seg, std::vector<Word>& all, double start,
-                               double end) {
-  if (seg.text.empty()) {
-    return;
-  }
-  std::vector<std::string> words;
-  std::size_t i = 0;
-  while (i < seg.text.size()) {
-    while (i < seg.text.size() && seg.text[i] == ' ') ++i;
-    std::size_t b = i;
-    while (i < seg.text.size() && seg.text[i] != ' ') ++i;
-    if (i > b) {
-      words.push_back(seg.text.substr(b, i - b));
-    }
-  }
-  if (words.empty()) {
-    return;
-  }
-  std::size_t total_chars = 0;
-  for (const std::string& w : words) {
-    total_chars += w.size();
-  }
-  const double span = end - start;
-  double acc = 0.0;
-  for (std::size_t w = 0; w < words.size(); ++w) {
-    Word out_w;
-    out_w.text = words[w];
-    out_w.start =
-        start + span * (static_cast<double>(acc) / static_cast<double>(total_chars));
-    acc += words[w].size();
-    out_w.end = (w + 1 == words.size())
-                    ? end
-                    : start + span * (static_cast<double>(acc) /
-                                      static_cast<double>(total_chars));
-    seg.words.push_back(out_w);
-    all.push_back(out_w);
-  }
-}
+// Character-proportional word timing inside [start, end] comes from
+// transcript_util.hpp (S-1) — energy-valley snapping is TASK-280.
 
 }  // namespace
 
@@ -273,10 +229,20 @@ StatusOr<Transcript> moonshine_transcribe(dnn::Session& encoder, dnn::Session& d
     enc_mask.shape = {1, len};
     enc_mask.i64_data.assign(static_cast<std::size_t>(len), 1);
 
-    // Newer exports declare an attention mask, older ones do not: try the
-    // two-input form first and fall back on the count mismatch.
-    auto enc_out = encoder.run({values, enc_mask});
-    if (!enc_out.ok() &&
+    // Newer exports declare an attention mask, older ones do not. Decide the
+    // run shape from the session's declared input count (inputInfo) rather than
+    // matching an error string, so a reworded backend diagnostic cannot silently
+    // break the fallback. When the backend cannot report input info (e.g. a
+    // minimal test backend), fall back to the two-input attempt + count-mismatch
+    // retry so behaviour is unchanged there.
+    auto enc_inputs = encoder.inputInfo();
+    auto enc_out = (enc_inputs.ok() && enc_inputs->size() == 1)
+                       ? encoder.run({values})
+                       : encoder.run({values, enc_mask});
+    if (!enc_out.ok() && enc_inputs.ok() && enc_inputs->size() == 2) {
+      enc_out = encoder.run({values});  // mask declared but rejected: try bare
+    }
+    if (!enc_out.ok() && !enc_inputs.ok() &&
         enc_out.status().message().find("input count mismatch") != std::string::npos) {
       enc_out = encoder.run({values});
     }

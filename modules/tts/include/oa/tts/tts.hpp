@@ -29,13 +29,14 @@ struct VoiceOptions {
 /// BOS/EOS are wrapped around them here. Returns mono float PCM at the
 /// voice's sample rate (typically 22.05 kHz), values in [-1, 1].
 ///
-/// The text → phoneme front end is a separate decision (D1, TASK-278);
-/// until it lands, `synthesize()` below is the text-side answer.
+/// The text → phoneme front end runs through the bundle's lexicon plus the
+/// in-tree G2P-lite (decision D1, TASK-278); `synthesize()` below is the
+/// text-side answer.
 StatusOr<AudioBuffer> synthesizePhonemeIds(const std::vector<std::int64_t>& phoneme_ids,
                                            const VoiceOptions& options);
 
-/// Text entry point. The G2P front end is not wired yet (decision D1,
-/// TASK-278): this returns a NotImplemented Status whose message says so —
+/// Text entry point. Runs text → phoneme ids (bundle lexicon + in-tree
+/// G2P-lite) → audio. Out-of-vocabulary text is an explicit error Status —
 /// never a silent placeholder or a best-effort guess.
 StatusOr<AudioBuffer> synthesize(std::string_view text, const VoiceOptions& options = {});
 

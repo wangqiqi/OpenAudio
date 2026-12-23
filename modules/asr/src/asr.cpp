@@ -1,34 +1,23 @@
 #include <oa/asr/asr.hpp>
+#include <oa/analysis/analysis.hpp>
 #include <oa/dnn/bundle.hpp>
 #include <oa/dnn/dnn.hpp>
 #include <oa/core/log.hpp>
 
 #include "moonshine.hpp"
-#include "transcript.hpp"
-#include "whisper.hpp"
 #include "sherpa.hpp"
+#include "whisper_decode.hpp"
+#include "whisper_frontend.hpp"
 
+#include <algorithm>
+#include <cerrno>
 #include <limits>
+#include <optional>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace oa {
 namespace asr {
-namespace {
-
-// Family split (SPRINT-26 ADR): whisper inference lives in whisper.hpp /
-// whisper.cpp behind the whisper_transcribe facade; route B transcript
-// assembly lives in transcript.hpp / transcript.cpp; moonshine/sherpa keep
-// their own files. This shell owns MANIFEST admission, session loading and
-// family dispatch only.
-
-// The whisper token containers (kLanguageTokens, kBeginSuppressTokens)
-// moved into whisper.cpp with the family pipeline.
-
-
-
-// Transcript assembly (build_transcript, snap_segment_words) lives in
-// transcript.hpp / transcript.cpp.
-
-}  // namespace
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Recognizer: load the model once, transcribe many clips
@@ -73,13 +62,87 @@ struct Recognizer::Impl {
       // the moonshine MANIFEST doubles as the VAD bundle manifest (MIT).
       return moonshine_transcribe(ms_encoder, ms_decoder, ms_tokenizer, audio, options.model_path);
     }
-    // whisper family behind the facade: preprocess -> prefix -> greedy/KV
-    // decode -> route B assembly (transcript.cpp). A null decoder_past /
-    // tokenizer keeps the same fallbacks as before the split.
-    return whisper_transcribe(encoder, decoder,
-                              decoder_past_ready ? &decoder_past : nullptr,
-                              tokenizer_ready ? &tokenizer : nullptr,
-                              options.language, audio);
+    // preprocessAudio also hands back the mono 16 kHz clip so the energy-VAD
+    // refinement below reuses it instead of resampling the audio again (S-14).
+    AudioBuffer mono_16k;
+    auto mel_result = preprocessAudio(audio, &mono_16k);
+    if (!mel_result.ok()) {
+      return Status::error(StatusCode::InvalidArg, "asr: audio preprocessing failed");
+    }
+    const auto& mel = mel_result.value();
+
+    auto encoder_outputs = encoder.run({mel});
+    if (!encoder_outputs.ok()) {
+      return Status::error(StatusCode::BackendError,
+                           "asr: encoder run failed: " + encoder_outputs.status().message());
+    }
+    if (encoder_outputs->empty() || encoder_outputs->at(0).data.empty()) {
+      return Status::error(StatusCode::BackendError, "asr: encoder returned no hidden states");
+    }
+    const auto& encoder_hidden = encoder_outputs->front();
+
+    std::vector<int> prefix = {kStartOfTranscript};
+    const std::string lang = options.language.empty() ? "en" : options.language;
+    auto lang_it = kLanguageTokens.find(lang);
+    if (lang_it != kLanguageTokens.end()) {
+      prefix.push_back(lang_it->second);
+    } else {
+      // Silent "en" fallback made language typos unobservable (S-3);
+      // behaviour is unchanged, the degradation is now visible.
+      log_line(LogLevel::Warning,
+               "asr: unknown language '" + lang + "' — falling back to 'en'");
+      prefix.push_back(kLanguageTokens.at("en"));
+    }
+    prefix.push_back(kTranscribe);
+    // Timestamp tokens stay enabled (no kNoTimestamps in the prefix): the
+    // decode may emit timestamp boundaries, and build_transcript turns them
+    // into segment/word times. The model can still emit kNoTimestamps, which
+    // collapses the transcript into one full-clip segment.
+
+    // Opt-in KV-cache path: prefill + one-token-at-a-time with-past decode.
+    // Produces the identical token sequence as the default full-prefix decode.
+    auto tokens_result =
+        decoder_past_ready
+            ? greedyDecodeKV(decoder, decoder_past, encoder_hidden, prefix, 128)
+            : greedyDecode(decoder, encoder_hidden, prefix, 128);
+    if (!tokens_result.ok()) {
+      return Status::error(StatusCode::BackendError, "asr: decoding failed");
+    }
+    const auto& decoded_tokens = tokens_result.value();
+
+    const double total_seconds = static_cast<double>(audio.num_frames()) /
+                                 static_cast<double>(audio.sample_rate());
+
+    // Route B word-edge refinement (TASK-280): snap the character-weighted
+    // word edges onto nearby frame-energy valleys. A VAD/valley failure is
+    // a refinement gap, not a transcription failure — the transcript stays
+    // character-weighted and the degradation is visible in the log.
+    std::optional<analysis::VadResult> vad;
+    {
+      // mono_16k was produced by preprocessAudio above (S-14) — no second
+      // resample. It is already mono at 16 kHz, so vadEnergy runs on it directly.
+      if (mono_16k.num_samples() > 0) {
+        auto energy = analysis::vadEnergy(mono_16k);
+        if (energy.ok()) {
+          vad.emplace(std::move(energy.value()));
+        } else {
+          log_line(LogLevel::Info,
+                   "asr: energy VAD failed (" + energy.status().message() +
+                       ") — word edges stay character-weighted");
+        }
+      }
+    }
+
+    Transcript result = build_transcript(decoded_tokens, total_seconds,
+                                         tokenizer_ready ? &tokenizer : nullptr,
+                                         vad ? &vad.value() : nullptr);
+    if (!tokenizer_ready) {
+      // Tokenizer fallback: keep the old token-count placeholder, no times.
+      result.segments.clear();
+      result.words.clear();
+      result.text = "decoded " + std::to_string(decoded_tokens.size()) + " tokens";
+    }
+    return result;
   }
 };
 
@@ -101,17 +164,26 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     return Status::error(StatusCode::InvalidArg, "asr: model_path is empty");
   }
 
-  // MANIFEST admission (TASK-270/271): a present MANIFEST must pass the
-  // license policy (fail-closed); a missing MANIFEST keeps legacy bundle
-  // directories working, with the degradation visible in the log.
+  // MANIFEST admission (TASK-270/271, FB-3): fail-closed by default — a
+  // bundle directory without a MANIFEST is rejected, matching the admission of
+  // `analysis::NeuralVad`, `tts`, and `StreamingRecognizer`. Legacy whisper
+  // bundles that predate the scheme (e.g. whisper-tiny-timestamped) may opt in
+  // via `Options::allow_legacy`; the degradation is then made visible in the log.
   auto manifest = dnn::loadBundleManifest(options.model_path);
   if (manifest.ok()) {
     if (auto v = dnn::validateBundle(manifest.value()); !v.ok()) {
       return Status::error(StatusCode::InvalidArg, "asr: " + v.message());
     }
+  } else if (options.allow_legacy) {
+    log_line(LogLevel::Warning, "asr: no MANIFEST in " + options.model_path +
+                                   " — legacy bundle admitted via allow_legacy, "
+                                   "license validation skipped");
   } else {
-    log_line(LogLevel::Info, "asr: no MANIFEST in " + options.model_path +
-                                 " — legacy bundle, license validation skipped");
+    return Status::error(
+        StatusCode::InvalidArg,
+        "asr: no MANIFEST in " + options.model_path +
+            " — bundle needs a MANIFEST for license admission (set "
+            "Options::allow_legacy for a trusted pre-MANIFEST bundle)");
   }
 
   // Bundle architecture routing: `architecture = moonshine` selects the
@@ -128,7 +200,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     impl->options = options;
     impl->moonshine = true;
 
-    auto enc_backend = dnn::createBackend("onnxruntime");
+    auto enc_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!enc_backend) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to create ORT backend (moonshine encoder)");
@@ -138,7 +210,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to load moonshine encoder: " + options.model_path);
     }
-    auto dec_backend = dnn::createBackend("onnxruntime");
+    auto dec_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!dec_backend) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to create ORT backend (moonshine decoder)");
@@ -167,36 +239,49 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
                              "sherpa-zipformer-transducer";
   if (is_sherpa) {
     const auto& mf = manifest.value();
-    const std::string encoder_file = mf.get("encoder");
-    const std::string decoder_file = mf.get("decoder");
-    const std::string joiner_file = mf.get("joiner");
-    const std::string tokens_file = mf.get("tokens");
-    if (encoder_file.empty() || decoder_file.empty() || joiner_file.empty() ||
-        tokens_file.empty()) {
-      return Status::error(StatusCode::InvalidArg,
-                           "asr: sherpa bundle MANIFEST must declare encoder, "
-                           "decoder, joiner and tokens file names: " +
-                               options.model_path);
+    // Resolve each declared file against the bundle dir through the manifest's
+    // path check (FB-5) — a crafted MANIFEST must not be able to point at files
+    // outside the bundle via "../" or an absolute path.
+    auto resolve = [&](const char* key, std::string& out) -> Status {
+      auto path = mf.resolveInBundle(options.model_path, key);
+      if (!path.ok()) {
+        return Status::error(StatusCode::InvalidArg, "asr: " + path.status().message());
+      }
+      out = path.value();
+      return Status::OK();
+    };
+    std::string encoder_file, decoder_file, joiner_file, tokens_file;
+    if (auto st = resolve("encoder", encoder_file); !st.ok()) {
+      return st;
+    }
+    if (auto st = resolve("decoder", decoder_file); !st.ok()) {
+      return st;
+    }
+    if (auto st = resolve("joiner", joiner_file); !st.ok()) {
+      return st;
+    }
+    if (auto st = resolve("tokens", tokens_file); !st.ok()) {
+      return st;
     }
 
     auto impl = std::make_unique<Impl>();
     impl->options = options;
     impl->sherpa = true;
 
-    auto load_session = [&](dnn::Session& session, const std::string& file,
+    auto load_session = [&](dnn::Session& session, const std::string& path,
                             const char* what) -> Status {
-      auto backend = dnn::createBackend("onnxruntime");
+      auto backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
       if (!backend) {
         return Status::error(StatusCode::BackendError,
                              std::string("asr: failed to create ORT backend (sherpa ") +
                                  what + ")");
       }
       session = dnn::Session(std::move(backend));
-      auto st = session.load(options.model_path + "/" + file);
+      auto st = session.load(path);
       if (!st.ok()) {
         return Status::error(StatusCode::BackendError,
                              std::string("asr: failed to load sherpa ") + what +
-                                 ": " + file);
+                                 ": " + path);
       }
       return Status::OK();
     };
@@ -209,8 +294,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     if (auto st = load_session(impl->sh_joiner, joiner_file, "joiner"); !st.ok()) {
       return st;
     }
-    if (auto st = impl->sh_tokenizer.load(options.model_path + "/" + tokens_file);
-        !st.ok()) {
+    if (auto st = impl->sh_tokenizer.load(tokens_file); !st.ok()) {
       return Status::error(StatusCode::BackendError, "asr: " + st.message());
     }
 
@@ -222,7 +306,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
   auto impl = std::make_unique<Impl>();
   impl->options = options;
 
-  auto encoder_backend = dnn::createBackend("onnxruntime");
+  auto encoder_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
   if (!encoder_backend) {
     return Status::error(StatusCode::BackendError, "asr: failed to create ORT backend");
   }
@@ -233,7 +317,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     return Status::error(StatusCode::BackendError, "asr: failed to load encoder: " + encoder_path);
   }
 
-  auto decoder_backend = dnn::createBackend("onnxruntime");
+  auto decoder_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
   if (!decoder_backend) {
     return Status::error(StatusCode::BackendError, "asr: failed to create decoder backend");
   }
@@ -248,7 +332,7 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
   // costs extra model-load time, so it is only loaded when the caller sets
   // Options.kv_cache — avoiding a regression for one-shot use.
   if (options.kv_cache) {
-    auto past_backend = dnn::createBackend("onnxruntime");
+    auto past_backend = dnn::createBackend(options.backend.empty() ? "onnxruntime" : options.backend);
     if (!past_backend) {
       return Status::error(StatusCode::BackendError,
                            "asr: failed to create decoder_with_past backend");

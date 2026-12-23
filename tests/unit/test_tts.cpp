@@ -1,9 +1,9 @@
-// oa::tts tests (TASK-276): the text entry point must stay an explicit
-// NotImplemented (G2P is decision D1 / TASK-278); the phoneme-id pipeline
-// is exercised end to end against a registered fake voice backend — output
-// shape, sample rate, error paths — with no real model anywhere. The real
-// piper voice (zh_CN-chaowen-medium) rides the OPENAUDIO_TTS_MODEL_DIR env
-// (verify_real_models.py --suite tts).
+// oa::tts tests (TASK-276/278): the text entry point runs the full chain
+// (bundle lexicon + in-tree G2P-lite → phoneme ids → audio), with OOV text an
+// explicit error; the phoneme-id pipeline is exercised end to end against a
+// registered fake voice backend — output shape, sample rate, error paths — with
+// no real model anywhere. The real piper voice (zh_CN-chaowen-medium) rides the
+// OPENAUDIO_TTS_MODEL_DIR env (verify_real_models.py --suite tts).
 #include <oa/tts/tts.hpp>
 #include <oa/dnn/dnn.hpp>
 
@@ -245,6 +245,54 @@ int main() {
       CHECK(!rejected.ok());
       CHECK(rejected.status().message().find("voice config") != std::string::npos);
       std::filesystem::remove_all(no_cfg);
+    }
+    {
+      // FB-6: a deeply nested voice_config must be rejected with an error Status,
+      // not crash the process (parseValue <-> parseArray mutual recursion is
+      // bounded at kMaxDepth, mirroring the annotation JSON parser).
+      const std::string deep = make_fake_voice_bundle("oa_test_tts_deep");
+      {
+        std::ofstream ofs(deep + "/voice.json");
+        ofs << std::string(1000, '[') << std::string(1000, ']');
+      }
+      oa::tts::VoiceOptions bad;
+      bad.model_path = deep;
+      bad.backend = "oa_fake_tts";
+      auto rejected = oa::tts::synthesizePhonemeIds({3}, bad);
+      CHECK(!rejected.ok());
+      CHECK(rejected.status().message().find("depth") != std::string::npos);
+      std::filesystem::remove_all(deep);
+    }
+    {
+      // S-13: a malformed number in voice_config is rejected, not silently
+      // truncated to a prefix value (strtod endptr must consume the whole token).
+      const std::string bad_num = make_fake_voice_bundle("oa_test_tts_bad_num");
+      {
+        std::ofstream ofs(bad_num + "/voice.json");
+        ofs << "{\"audio\": {\"sample_rate\": 1.2.3}}";  // two dots: malformed
+      }
+      oa::tts::VoiceOptions bad;
+      bad.model_path = bad_num;
+      bad.backend = "oa_fake_tts";
+      auto rejected = oa::tts::synthesizePhonemeIds({3}, bad);
+      CHECK(!rejected.ok());
+      CHECK(rejected.status().message().find("number") != std::string::npos);
+      std::filesystem::remove_all(bad_num);
+    }
+    {
+      // S-13: a \u escape with a non-hex digit is rejected, not decoded from a prefix.
+      const std::string bad_esc = make_fake_voice_bundle("oa_test_tts_bad_esc");
+      {
+        std::ofstream ofs(bad_esc + "/voice.json");
+        ofs << "{\"phoneme_id_map\": {\"\\uXY1Z\": [0]}}";  // X/Y/Z are not hex
+      }
+      oa::tts::VoiceOptions bad;
+      bad.model_path = bad_esc;
+      bad.backend = "oa_fake_tts";
+      auto rejected = oa::tts::synthesizePhonemeIds({3}, bad);
+      CHECK(!rejected.ok());
+      CHECK(rejected.status().message().find("hex") != std::string::npos);
+      std::filesystem::remove_all(bad_esc);
     }
 
     std::filesystem::remove_all(bundle);

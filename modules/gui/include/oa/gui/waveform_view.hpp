@@ -38,6 +38,8 @@ class WaveformView : public Widget {
   void set_cursor_frame(int frame) { cursor_frame_ = frame; }
   int cursor_frame() const { return cursor_frame_; }
 
+  /// Waveform/cursor tint overrides. No in-tree consumer yet — kept on the
+  /// public API surface for hosts that theme their rendering (ROADMAP A-10).
   void set_waveform_color(Color c) { wave_color_ = c; }
   Color waveform_color() const { return wave_color_; }
   void set_cursor_color(Color c) { cursor_color_ = c; }

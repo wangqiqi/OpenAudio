@@ -6,6 +6,21 @@
 // the App runtime (message pump, deterministic repaint, quit semantics),
 // and TASK-005: annotation persistence (oa-gui-annotations v1).
 // Style mirrors the other tests: hand-rolled CHECK, no framework.
+//
+// Section index (main() only calls these, in this order):
+//   test_geometry             Rect contains/intersect/intersection + Point arithmetic.
+//   test_raster_surface       fill / fill_rect / set_pixel readback + clip stack.
+//   test_message_queue        FIFO order, clear.
+//   test_widget_tree          Ownership, parents, hit-test visibility/enabled rules.
+//   test_message_dispatch     Positional routing, topmost-first, fall-through.
+//   test_paint_tree           Children paint clipped to parent; order; hidden subtrees.
+//   test_task002_widgets      Built-in font, Label, Button, TASK-288 hover states,
+//                             Slider, StackContainer.
+//   test_help_overlay         Bottom key-help strip (SPRINT-19 TASK-244).
+//   test_task003_waveform     WaveformView peak envelopes + cursor (shares buf).
+//   test_task003_annotations  AnnotationLayer markers/clicks over the same buf.
+//   test_task004_app          App runtime: pump, deterministic repaint, quit.
+//   test_task005_persistence  save/load oa-gui-annotations v1 round-trip + errors.
 
 #include <oa/gui/gui.hpp>
 
@@ -81,26 +96,25 @@ class RecordingWidget : public Widget {
 
 }  // namespace
 
-int main() {
-  // --- geometry ---
-  {
-    const Rect r{10, 20, 30, 40};  // [10,40) x [20,60)
-    CHECK(r.contains(Point{10, 20}));
-    CHECK(r.contains(Point{39, 59}));
-    CHECK(!r.contains(Point{40, 20}));  // half-open
-    CHECK(!r.contains(Point{9, 20}));
-    CHECK(r.right() == 40 && r.bottom() == 60);
+static void test_geometry() {
+  const Rect r{10, 20, 30, 40};  // [10,40) x [20,60)
+  CHECK(r.contains(Point{10, 20}));
+  CHECK(r.contains(Point{39, 59}));
+  CHECK(!r.contains(Point{40, 20}));  // half-open
+  CHECK(!r.contains(Point{9, 20}));
+  CHECK(r.right() == 40 && r.bottom() == 60);
 
-    const Rect o{30, 50, 100, 100};
-    CHECK(r.intersects(o));
-    CHECK(r.intersection(o) == Rect(30, 50, 10, 10));
-    CHECK(!Rect{0, 0, 10, 10}.intersects(Rect{20, 20, 5, 5}));
-    CHECK(Rect{0, 0, 10, 10}.intersection(Rect{20, 20, 5, 5}) == Rect{});
+  const Rect o{30, 50, 100, 100};
+  CHECK(r.intersects(o));
+  CHECK(r.intersection(o) == Rect(30, 50, 10, 10));
+  CHECK(!Rect{0, 0, 10, 10}.intersects(Rect{20, 20, 5, 5}));
+  CHECK(Rect{0, 0, 10, 10}.intersection(Rect{20, 20, 5, 5}) == Rect{});
 
-    CHECK(Point{1, 2} + Point{3, 4} == Point(4, 6));
-    CHECK(Point{5, 5} - Point{1, 2} == Point(4, 3));
-  }
+  CHECK(Point{1, 2} + Point{3, 4} == Point(4, 6));
+  CHECK(Point{5, 5} - Point{1, 2} == Point(4, 3));
+}
 
+static void test_raster_surface() {
   // --- RasterSurface: fill / rects / pixel readback ---
   {
     RasterSurface s(64, 48);
@@ -157,7 +171,9 @@ int main() {
     CHECK(s.pixel_at(Point{2, 2}) == colors::green);
     CHECK(s.pixel_at(Point{20, 20}) == colors::white);  // never touched
   }
+}
 
+static void test_message_queue() {
   // --- MessageQueue: FIFO order ---
   {
     MessageQueue q;
@@ -184,7 +200,9 @@ int main() {
     q.clear();
     CHECK(q.empty());
   }
+}
 
+static void test_widget_tree() {
   // --- widget tree: ownership, parents, hit-test rules ---
   {
     Container root;
@@ -209,7 +227,9 @@ int main() {
     CHECK(!a->hit_test(Point{10, 10}));  // disabled passes through
     a->set_enabled(true);
   }
+}
 
+static void test_message_dispatch() {
   // --- dispatch: positional routing, topmost first, fall-through ---
   {
     Container root;
@@ -258,7 +278,9 @@ int main() {
     CHECK(upper->received.size() == 3);
     CHECK(lower->received.size() == 2);
   }
+}
 
+static void test_paint_tree() {
   // --- paint_tree: children paint, clipped to parent bounds ---
   {
     RasterSurface s(100, 100);
@@ -307,7 +329,9 @@ int main() {
     CHECK(s4.pixel_at(Point{19, 19}) == colors::red);
     CHECK(s4.pixel_at(Point{20, 15}) == colors::transparent);  // clipped by outer
   }
+}
 
+static void test_task002_widgets() {
   // --- TASK-002: font, Label, Button, Slider, StackContainer ---
   {
     // Font metrics.
@@ -544,7 +568,9 @@ int main() {
     CHECK(v0->bounds() == (Rect{5, 5, 5, 30}));
     CHECK(v1->bounds() == (Rect{10, 5, 5, 30}));
   }
+}
 
+static void test_help_overlay() {
   // --- help overlay: bottom key-help strip (SPRINT-19 TASK-244) ---
   {
     // Strip geometry: exactly kHelpOverlayHeight tall, dark backdrop, key
@@ -579,13 +605,11 @@ int main() {
     draw_help_overlay(tiny, entries, 2);
     CHECK(tiny.pixel_at(Point{1, 9}) == colors::white);
   }
+}
 
-  // --- TASK-003: WaveformView + AnnotationLayer ---
+static void test_task003_waveform(AudioBuffer& buf) {
+  // --- TASK-003: WaveformView ---
   {
-    // A 100-frame mono buffer (zero-filled) used across the subtests.
-    const AudioFormat fmt{16000, 1};
-    AudioBuffer buf(100, fmt);
-
     // Null / empty waveform paints nothing.
     WaveformView wv0;
     wv0.set_bounds(Rect{0, 0, 10, 10});
@@ -672,8 +696,13 @@ int main() {
     RasterSurface s7(50, 10);
     wv3.paint_tree(s7);
     CHECK(s7.pixel_at(Point{49, 5}) == colors::blue);  // mid = 5
+  }
+}
 
-    // --- AnnotationLayer ---
+static void test_task003_annotations(AudioBuffer& buf) {
+  // --- AnnotationLayer ---
+  {
+    const AudioFormat fmt{16000, 1};
 
     // Markers render as ticks from the top at the mapped column.
     AnnotationLayer al(&buf);
@@ -769,7 +798,9 @@ int main() {
     CHECK(sc.pixel_at(Point{50, 10}) == colors::blue);   // waveform below marker zone
     CHECK(sc.pixel_at(Point{0, 10}) == colors::blue);    // other columns unaffected
   }
+}
 
+static void test_task004_app() {
   // --- TASK-004: App runtime (message pump, deterministic repaint, quit) ---
   {
     /// Records messages, counts paints, and posts one extra message back
@@ -908,7 +939,9 @@ int main() {
       CHECK(s.pixel_at(Point{60, 40}) == colors::transparent);  // untouched
     }
   }
+}
 
+static void test_task005_persistence() {
   // --- TASK-005: annotation persistence (oa-gui-annotations v1) ---
   {
     using oa::gui::load_annotations;
@@ -1008,6 +1041,24 @@ int main() {
 
     std::remove(path.c_str());
   }
+}
+
+int main() {
+  test_geometry();
+  test_raster_surface();
+  test_message_queue();
+  test_widget_tree();
+  test_message_dispatch();
+  test_paint_tree();
+  test_task002_widgets();
+  test_help_overlay();
+  // TASK-003 shares one buffer between the waveform and annotation sections.
+  const AudioFormat fmt{16000, 1};
+  AudioBuffer buf(100, fmt);
+  test_task003_waveform(buf);
+  test_task003_annotations(buf);
+  test_task004_app();
+  test_task005_persistence();
 
   if (g_failures) {
     std::cerr << g_failures << " failure(s)\n";

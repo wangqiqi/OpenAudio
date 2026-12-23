@@ -43,6 +43,9 @@ class AnnotationLayer : public Widget {
 
   explicit AnnotationLayer(const oa::AudioBuffer* timeline = nullptr);
 
+  /// Timeline buffer to paint beneath the markers. No in-tree consumer yet
+  /// (the constructor takes it directly) — kept on the public API surface
+  /// for hosts that swap the timeline after construction (ROADMAP A-10).
   void set_timeline(const oa::AudioBuffer* t) { timeline_ = t; }
   const oa::AudioBuffer* timeline() const { return timeline_; }
 

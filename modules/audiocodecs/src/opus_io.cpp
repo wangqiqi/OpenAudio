@@ -10,6 +10,8 @@
 
 #include "codecs_internal.hpp"
 
+#include <oa_internal/atomic_write.hpp>
+
 #include <opus/opus.h>
 
 #include <algorithm>
@@ -32,6 +34,10 @@ constexpr int kMaxPacketSamples = 5760;  // 120 ms at 48 kHz (opus_decode max)
 constexpr std::size_t kOpusHeadSize = 19;
 constexpr int kOpusPreSkip = 312;        // libopus encoder lookahead @ 48 kHz
 constexpr int kEncodeFrameSamples = 960; // 20 ms @ 48 kHz
+// Ceiling for a single logical packet accumulated across ogg pages. A legal
+// Opus packet is at most a few kB; 1 MiB is far above any real packet and
+// bounds the memory a hostile 255-byte-segment chain can drive (S-6).
+constexpr std::size_t kMaxPendingBytes = 1u << 20;
 
 std::uint32_t ogg_crc32(const std::uint8_t* data, std::size_t n) {
   // Ogg CRC-32: poly 0x04c11db7, MSB-first, init 0, no final XOR.
@@ -184,6 +190,14 @@ bool ogg_walk_packets(const std::uint8_t* data, std::size_t size, OpusStream& st
       }
       pending.insert(pending.end(), data + payload, data + payload + seg_len);
       payload += seg_len;
+      // A packet continues across pages only until a segment < 255 bytes
+      // terminates it; a hostile file can chain 255-byte segments forever to
+      // grow `pending` without bound (OOM). Cap it well above any legal Opus
+      // packet (max 1276 bytes/frame) and reject the stream when exceeded.
+      if (pending.size() > kMaxPendingBytes) {
+        stream.error = "opus: ogg packet exceeds pending cap";
+        return false;
+      }
       if (seg_len < 255) {
         // A segment shorter than 255 bytes terminates the packet.
         if (!stream.decode_packet(pending.data(), pending.size())) {
@@ -431,26 +445,20 @@ Status write_opus_file(const std::string& path, const AudioBuffer& buffer, int b
     return Status::error(StatusCode::IoError, "write: opus: encode failed");
   }
 
-  // Atomic replace, same pattern as the WAV writer.
-  const std::string tmp = path + ".tmp";
-  {
-    std::ofstream ofs(tmp, std::ios::binary);
-    if (!ofs) {
-      return Status::error(StatusCode::IoError, "write: cannot open file");
-    }
-    ofs.write(reinterpret_cast<const char*>(ogg.data()),
-              static_cast<std::streamsize>(ogg.size()));
-    ofs.flush();
-    if (!ofs) {
-      std::remove(tmp.c_str());
-      return Status::error(StatusCode::IoError, "write: failed");
-    }
-  }
-  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-    std::remove(tmp.c_str());
-    return Status::error(StatusCode::IoError, "write: cannot replace file");
-  }
-  return Status::OK();
+  // Atomic replace via the shared helper — same pattern and wording as
+  // the WAV writer, which uses the same core call (TASK-343 folded this
+  // last inline copy into internal/oa_internal/atomic_write.hpp; the
+  // openmode intentionally keeps this path's historical `binary`-only
+  // flags).
+  return internal::atomic_write_with(
+      path, std::ios::binary,
+      internal::AtomicWriteMessages{"write: cannot open file",
+                                    "write: failed",
+                                    "write: cannot replace file"},
+      [&ogg](std::ostream& ofs) {
+        ofs.write(reinterpret_cast<const char*>(ogg.data()),
+                  static_cast<std::streamsize>(ogg.size()));
+      });
 }
 
 }  // namespace audiocodecs

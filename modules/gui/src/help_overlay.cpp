@@ -1,16 +1,9 @@
 #include "oa/gui/help_overlay.hpp"
 
-#include "oa/gui/annotation_editor.hpp"
 #include "oa/gui/font.hpp"
 
 namespace oa {
 namespace gui {
-
-// The strip is sized to cover the editor's status line exactly while
-// shown; pin the equality so a kStatusHeight change cannot silently
-// break the overlay's coverage (SPRINT-19 review follow-up).
-static_assert(kHelpOverlayHeight == AnnotationEditor::kStatusHeight,
-              "help strip must cover the editor status line");
 
 void draw_help_overlay(Surface& s, const HelpEntry* entries, std::size_t count) {
   const int h = s.height();

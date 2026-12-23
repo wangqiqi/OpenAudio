@@ -1,6 +1,243 @@
 # Changelog
 
-All notable changes to OpenAudio are documented in this file.
+All notable changes to OpenAudio are documented in this file. Older
+references to `.growing/research/` paths point at the maintainer-local
+(gitignored) copy; current decision summaries live in
+[docs/decisions.md](docs/decisions.md).
+
+## [Unreleased]
+
+### Added
+
+- **audiocodecs**: an in-tree AIFF / AIFF-C reader (`aiff_io.cpp`, no
+  third-party code). `FORM`/`AIFF`/`AIFC` chunk walking, `COMM` parsing with
+  the 80-bit IEEE extended sample rate decoded from its sign/exponent/fraction
+  fields (never routed through a host float), and `SSND` big-endian PCM
+  8/16/24/32-bit → float32. AIFF-C is accepted only for the uncompressed
+  `compressionType` codes `NONE`/`twos`/`sowt`; anything else reports
+  `NotImplemented` naming the code. Wired into the two-level dispatch
+  (`.aiff`/`.aif` extensions + `FORM`+`AIFF`/`AIFC` magic sniffing) and the
+  public `FileFormat` enum as `kAiff`. No AIFF writer in this batch —
+  `write()` to `.aiff` reports `NotImplemented` (TASK-352).
+- **tests**: deterministic AIFF fixtures generated in-tree by
+  `tests/unit/gen_aiff_fixtures.py` (a hand-rolled big-endian writer —
+  Python's `aifc` module is gone in 3.12): 440 Hz sine at 16 kHz mono in
+  8/16/24-bit PCM plus an `fl32` AIFF-C rejection fixture. Round-trip tests
+  assert the analytic source parameters (sample rate, channels, frame count,
+  peak/mean within one quantization step, 440 Hz ±10% via zero crossings),
+  the extension and magic-sniff dispatch hits, the `NotImplemented` and
+  `IoError` rejection paths, and the absence of an AIFF writer (TASK-352).
+- **features**: the mel/mfcc public headers now state the front-end contract
+  outright — HTK mel scale (`2595·log10(1 + f/700)`), unnormalized triangles,
+  no pre-emphasis and no per-frame DC removal, symmetric-Hann window and
+  `n_fft/2` two-sided center padding, `fmin` default 0 (the kaldi convention
+  is 20 Hz), plus a table of the known systematic differences against
+  librosa / torchaudio (Slaney scale + area normalization) and the in-tree
+  kaldi front end (same HTK scale, but pre-emphasis 0.97, DC removal, povey
+  window, `FLT_EPSILON` log floor). `docs/modules.md` carries the same note
+  on the `features` row (TASK-351).
+- **tests**: an interop golden pins the shared subset of the two mel front
+  ends — the `features` and the ASR-private `kaldi_fbank` filterbanks are
+  compared band-for-bin against frozen HTK references, and the same kaldi
+  weights are summed + logged through both paths. The tolerances are tight
+  enough that switching either side to a Slaney scale fails the test
+  (TASK-351). No numerical behaviour changed.
+
+## [1.10.2] - 2026-12-23
+
+Patch — internal convergence and a documentation/code hygiene sweep
+(SPRINT-007~008, TASK-343~350); no public API, build-option or behaviour
+change. A from-scratch full build is warning-free for the first time.
+
+### Changed
+
+- **audiocodecs**: `write_opus_file` folds its inline tmp+rename into the
+  shared `internal/oa_internal/atomic_write.hpp` helper — the fifth copy
+  of the pattern, which hid behind `WITH_OPUS` and was verified with a
+  real `WITH_OPUS=ON` build (TASK-343). The repo now has exactly one
+  atomic-write implementation.
+- **dsp / analysis**: the last two `-Wall -Wextra` warnings are closed —
+  `fft.cpp` drops a write-only thread-local, `vad_neural.cpp` compares
+  chunk sizes as `int64` (TASK-349).
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  pins refresh to the v1.10.1 tarball, closing the lockstep window that
+  release opened.
+- **internal**: 17 verified-unused includes removed across 11 files and
+  one zero-reference constant dropped (TASK-350; two transitively-needed
+  `<cmath>` includes were restored by the clean-rebuild gate and are now
+  marked do-not-remove).
+
+### Added
+
+- **docs**: the README gains a Mermaid module dependency graph — a
+  complete direct-dependency view, two-way machine-checked against
+  `OA_DEPS_*` (29 edges, zero unfaithful, zero missing).
+- **docs**: the CHANGELOG `[Unreleased]` gate is open; the ROADMAP ledgers
+  carry their close-out annotations, the FB/S tables are banner-marked as
+  fully landed, and the gui module's zero-call public setters are ledgered
+  (A-10, kept by decision).
+- **docs**: `StatusOr` documents its contract (value precondition, failure
+  form), the three `opencv_bridge` converter throws join the
+  `api-conventions.md` exemption list with matching header comments, and
+  the architecture layers tree now mirrors `OA_DEPS_*`.
+
+## [1.10.1] - 2026-12-23
+
+Patch — internal structure, documentation and packaging hygiene only; no
+public API, build-option or behaviour change (SPRINT-004~006, TASK-331~342).
+
+### Changed
+
+- **internal**: the gui annotation-save path adopts the shared atomic-write
+  helper (`internal/oa_internal/atomic_write.hpp`), so the whole repo has
+  a single atomic-write implementation (TASK-334). `keys::` key codes move
+  from `annotation_editor.hpp` to `message.hpp` — they are part of the
+  `Message::key` contract, and no consumer needed to change (TASK-339);
+  the help-overlay height assertion flips to the legal editor→widget
+  direction, making the gui file-level dependency graph one-way
+  (TASK-340). No include changes are required for any consumer of either
+  move: both are header-internal relocations.
+- **annotation**: `textgrid.cpp` splits into a private
+  `textgrid_parser` translation unit (704 → 143 lines in the main file),
+  mirroring the json split; pure structural move, reviewer-verified
+  verbatim (TASK-336).
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  pins refresh to the v1.10.0 tarball, closing the lockstep window the
+  v1.10.0 release opened (TASK-331).
+- **test**: `test_gui.cpp` reorganises its anonymous main blocks into
+  twelve named `test_*()` sections with a file-top index; same
+  assertions, same order (TASK-341).
+
+### Added
+
+- **docs**: `docs/decisions.md` — the committed ledger of eight shipped
+  design decisions (decision / rejected alternative / cost / status), the
+  public substitute for the lost maintainer-local research records; every
+  dangling `research/` citation in ROADMAP, docs, source comments and
+  AGENTS.md now points there (TASK-332, TASK-337, TASK-338).
+- **docs**: admission rules for the repo-level `internal/` shared tree in
+  AGENTS.md — cross-module consumption, ≥2 converging implementations, no
+  public dependency (TASK-333).
+- **docs**: ROADMAP architecture-assessment ledger (A-1~A-8) recording
+  the post-v1.10.0 structure review; A-5 (gui module split) is ledgered
+  with four decidable upgrade criteria after git history refuted its
+  change-frequency premise (TASK-342). CI evidence for the first
+  v1.10.0 run is recorded there too (8/10 jobs green; the two reds are
+  ledgered as follow-ups) (TASK-335).
+
+## [1.10.0] - 2026-12-23
+
+Semver minor — user-visible behavior changes and new options, no breaking
+changes. Closes the 2026-12-23 whole-repo health check: the pre-check
+hardening batch (TASK-282~292) plus SPRINT-001~003 (TASK-301~330, the
+FB-1~8 / S-1~17 ledgers). The CMake `project(VERSION)` bump precedes the
+tag, so the v1.10.0 tarball is version-consistent.
+
+### Added
+
+- **fuzz**: in-tree fuzzing infrastructure (TASK-284~286, 304, 318) —
+  five parser surfaces (WAV `decodeMemory`, JSON v2, TextGrid, CTM, RTTM)
+  get feed-function fuzz entries over a committed seed corpus pinned by
+  `SHA256SUMS` (the SPRINT-22 hostile `sample_rate` regression is kept as
+  a permanent replay case). Dual stack: a plain-main replay driver
+  (`oa_test_fuzz_replay`) feeds the corpus through ctest on every
+  toolchain, and clang-only libFuzzer engine targets sit behind
+  `BUILD_OA_FUZZ` (default OFF) driven by a dedicated CI job — corpus
+  replay runs first as the regression gate on every push, then each
+  engine target gets a 120 s timebox with crash artifacts uploaded on
+  failure (grown corpus lives only in the job cache; committed seeds
+  stay byte-stable, and their checksums are verified in ctest, TASK-319).
+  MP3/OGG decode surfaces join as fuzz targets (TASK-304), and the Opus
+  decoder gains a fuzz surface with its pending buffer capped at 1 MB
+  (TASK-318). `docs/testing.md` gains the fuzzing policy: crash workflow,
+  corpus rules, and a pre-registered degradation trigger. No public API
+  changed.
+- **asr**: bundle MANIFEST admission is fail-closed with a new
+  `allow_legacy` opt-in (TASK-303): a bundle whose MANIFEST does not pass
+  license admission is rejected at load unless the caller explicitly sets
+  `allow_legacy` — the option defaults to off.
+- **ci**: `tts` and `generation` join the default CI build job (TASK-302)
+  — previously neither was built there; `oa_test_dsp` is gated on
+  `analysis`+`features` like the golden suites (TASK-301) and prints
+  per-section progress markers, so a wedge on a slow runner pinpoints its
+  section instead of staying silent (TASK-292).
+- **ci**: the MemorySanitizer job is stabilized end to end (TASK-282,
+  287, 290, 291, 317): the MSan libc++ runtimes build pins clang and
+  links the system unwinder (LLVM 19's runtimes build rejects the
+  libunwind-runtime combination); the job runs RelWithDebInfo instead of
+  Debug — SPIKE-289 root-caused the "intermittent hangs" to slow runner
+  VMs (3.8–7.6× slowdown), not a tree bug — restoring full `oa_test_dsp`
+  / `oa_itest_wav_tsm` coverage; `oa_test_audioio` is excluded at the
+  ctest level (uninstrumented system libasound false positive; TSan and
+  ASan+UBSan keep exercising it); a watchdog dumps thread stacks on
+  wedges; and `scripts/check_msan_job.py` runs as a structure-check step.
+- **gui**: buttons gain hover and disabled visual states (TASK-288): idle
+  light-gray, hover white, pressed gray, disabled dark-gray with muted
+  text; hover tracks routed mouse moves and never consumes them, and the
+  states are pixel-tested in `oa_test_gui`.
+
+### Changed
+
+- **docs**: the tts/version facade docs and README describe the shipped
+  piper-vits-1 reality instead of the old "stub" wording (TASK-313); the
+  C API docs record `oa_read_wav` as format-dispatched, not WAV-only
+  (TASK-312); `StreamingFbank`'s buffer memory boundary is documented
+  (TASK-323); the ROADMAP technical-debt ledger is closed out after
+  SPRINT-003 (TASK-325~330) and the 2026-12-23 health-check ledger
+  recorded.
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  `FetchContent` pin refresh to the **v1.9.0** tarball (TASK-308, FB-8) —
+  the v1.9.0 tag itself shipped with the pins still at v1.8.1 (the S-13
+  lockstep debt recurring); they refresh again for v1.10.0 once its
+  tarball exists.
+- **build**: `OA_DEPS_tts` / `OA_DEPS_generation` drop the unused
+  `dsp`/`dnn` declarations (TASK-314, ledger S-2) — dependency-graph
+  honesty.
+- **dnn**: the ONNX Runtime version announcement goes through the log
+  policy instead of a direct write (TASK-315).
+- **asr**: the whisper energy-VAD reuses the already-resampled mono 16k
+  clip instead of resampling a second time (TASK-322) — one resample per
+  utterance now.
+- **asr**: the `asr.cpp` god file splits into `whisper_frontend`
+  (log-mel front end), `whisper_decode` (decode + transcript) and
+  `transcript_util.hpp` — pure structural moves (TASK-324); the moonshine
+  encoder shape is read from `Session::inputInfo` instead of parsed out
+  of error text (TASK-320).
+- **internal**: the SPRINT-003 structural convergences — three
+  atomic-write implementations collapse into `internal/oa_internal/
+  atomic_write.hpp` (TASK-327), the X11 dlopen loader is shared between
+  `gui` and `highgui` (TASK-329), `annotation`'s `json.cpp` splits into
+  parser/schema translation units (TASK-328), `run_x11` routes through a
+  module-private `WindowBackend` interface (TASK-330), and
+  `Session::outputInfo` is documented as having no in-tree consumer
+  (TASK-326). No public surface or behavior change.
+
+### Fixed
+
+- **asr**: sherpa offline transducer `<unk>` frames no longer leak into
+  the transcript (TASK-325, SPIKE-309) — user-visible behavior change.
+  Upstream sherpa-onnx treats `unk` like blank in the offline decoder;
+  the in-tree greedy search only skipped `kBlankId`, so `unk` tokens
+  could surface in the output (a fake-backend regression test pins
+  `w5<unk>w6` → `w5w6`).
+- **audiocodecs**: a WAV `sample_rate` above `INT_MAX` — narrowing from
+  `uint32` to a negative `int` and slipping past the `== 0` guard into
+  buffer construction — is now rejected (TASK-283); `read()` and
+  `decodeMemory()` both return the "bad format fields" status. Found by
+  the fuzz spike that seeded TASK-284.
+- **dnn**: MANIFEST-declared bundle file paths go through
+  `resolveInBundle`, which rejects `../` traversal and absolute paths
+  (TASK-305) — a MANIFEST can no longer point a declared file outside
+  the bundle directory.
+- **tts**: the voice-config JSON reader bounds recursion depth at 256
+  (TASK-306) and rejects malformed numbers and `\u` escapes (TASK-316).
+- **asr**: `Recognizer::create` honors `Options.backend` on all creation
+  paths (TASK-307) — the requested backend can no longer be silently
+  ignored; `reset()` surfaces a re-initialization failure instead of
+  swallowing it (TASK-321).
+- **onekey**: `onekey_start.sh` enumerates the built samples dynamically
+  instead of a hardcoded list, and the `default`/`speech` profile aligns
+  with the CMake default build set (TASK-310, TASK-311).
 
 ## [1.9.0] - 2026-12-20
 
@@ -125,6 +362,10 @@ All notable changes to OpenAudio are documented in this file.
   (review-2026-12.md P2). The envelope algorithms stay per-renderer by
   contract, now documented on `highgui.hpp` and `waveform_view.hpp`; both
   test suites pin the aligned color.
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  `FetchContent` pin all track **v1.9.0** (url + recomputed tarball sha256 +
+  version + `GIT_TAG`); the previous release left them at v1.8.1 (the S-13
+  lockstep pattern, closed here). No public API or behaviour delta.
 
 ### Fixed
 

@@ -3,7 +3,7 @@
 #include "x11_window.hpp"
 #include <oa/audioio/audioio.hpp>
 
-#include "atomic_file.hpp"
+#include <oa_internal/atomic_write.hpp>
 #include "png_writer.hpp"
 
 #include <algorithm>
@@ -11,7 +11,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -314,15 +313,16 @@ Status imwrite(const std::string& path, const Image& image) {
     return internal::write_png_rgb8(path, image.data(), image.width(), image.height());
   }
   // Write binary PPM (P6) — portable, no deps. Atomic replace: the previous
-  // file survives a crash or full disk mid-write (internal/atomic_file.hpp).
+  // file survives a crash or full disk mid-write
+  // (internal/oa_internal/atomic_write.hpp).
   std::string bytes = "P6\n" + std::to_string(image.width()) + " " +
                       std::to_string(image.height()) + "\n255\n";
   const std::size_t pixels =
       static_cast<std::size_t>(image.width()) * image.height() * 3;
   bytes.reserve(bytes.size() + pixels);
   bytes.append(reinterpret_cast<const char*>(image.data()), pixels);
-  return internal::atomic_write_bytes(path, bytes.data(), bytes.size(),
-                                      "imwrite");
+  return oa::internal::atomic_write_bytes(path, bytes.data(), bytes.size(),
+                                          "imwrite");
 }
 
 }  // namespace highgui

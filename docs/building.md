@@ -60,6 +60,10 @@ cmake -S . -B build \
   the ORT stack (pinned 1.26.0, cached under `~/.cache/openaudio`) and runs the
   real-model suites against bundles under `OPENAUDIO_ASR_MODEL_DIR` /
   `OPENAUDIO_VAD_MODEL_DIR` (default `/data/models`).
+- `python3 scripts/check_msan_job.py` — structural check that `ci.yml` still
+  carries the MSan job with both `-fsanitize=memory` and the MSan-instrumented
+  libc++ acquisition step (a plain MSan build false-positives wholesale without
+  the instrumented libc++). Runs as a CI step in the default job; needs `pyyaml`.
 
 On Linux, building `highgui` needs the X11 development headers (`libx11-dev`) for the `imshow` backend; the library still loads `libX11.so.6` with `dlopen` at runtime.
 
