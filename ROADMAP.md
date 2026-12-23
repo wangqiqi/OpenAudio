@@ -5,8 +5,8 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.9.0 released** — the API freeze is cut, and
-v1.0.1 through v1.8.1 have shipped on top of it. v1.8.1 (2026-12-13) is a
+Status reference point: **v1.10.0 released** — the API freeze is cut, and
+v1.0.1 through v1.9.0 have shipped on top of it. v1.8.1 (2026-12-13) is a
 research/docs-only close-out on top of v1.8.0's unified release: the
 forced-alignment route A question is adjudicated (SPRINT-16) — route A3
 stands (the whisper-tiny_timestamped bundle exposes cross-attentions
@@ -20,6 +20,10 @@ whisper timestamp tokens + character proportioning (route B's spreading
 half) feed `Transcript.segments` / `Transcript.words`; energy-valley
 snapping in the ASR path is TASK-280 (landed). Post-v1.8.1 sprints
 (SPRINT-17~21) are merged on main and shipped in v1.9.0 (2026-12-20).
+**2026-12-23 release (v1.10.0)**: the whole-repo health check closes —
+fuzzing infrastructure, MSan CI stabilization, fail-closed bundle
+admission and the SPRINT-001~003 structural convergences ship in
+v1.10.0; the technical-debt ledger below is closed out.
 The CMake `project(VERSION)` bump still precedes the tag, so the tarball
 is version-consistent. The v0.8 and v0.9 themes
 (performance, streaming, primitives, runtime ergonomics), the v1.0

@@ -2,6 +2,120 @@
 
 All notable changes to OpenAudio are documented in this file.
 
+## [1.10.0] - 2026-12-23
+
+Semver minor — user-visible behavior changes and new options, no breaking
+changes. Closes the 2026-12-23 whole-repo health check: the pre-check
+hardening batch (TASK-282~292) plus SPRINT-001~003 (TASK-301~330, the
+FB-1~8 / S-1~17 ledgers). The CMake `project(VERSION)` bump precedes the
+tag, so the v1.10.0 tarball is version-consistent.
+
+### Added
+
+- **fuzz**: in-tree fuzzing infrastructure (TASK-284~286, 304, 318) —
+  five parser surfaces (WAV `decodeMemory`, JSON v2, TextGrid, CTM, RTTM)
+  get feed-function fuzz entries over a committed seed corpus pinned by
+  `SHA256SUMS` (the SPRINT-22 hostile `sample_rate` regression is kept as
+  a permanent replay case). Dual stack: a plain-main replay driver
+  (`oa_test_fuzz_replay`) feeds the corpus through ctest on every
+  toolchain, and clang-only libFuzzer engine targets sit behind
+  `BUILD_OA_FUZZ` (default OFF) driven by a dedicated CI job — corpus
+  replay runs first as the regression gate on every push, then each
+  engine target gets a 120 s timebox with crash artifacts uploaded on
+  failure (grown corpus lives only in the job cache; committed seeds
+  stay byte-stable, and their checksums are verified in ctest, TASK-319).
+  MP3/OGG decode surfaces join as fuzz targets (TASK-304), and the Opus
+  decoder gains a fuzz surface with its pending buffer capped at 1 MB
+  (TASK-318). `docs/testing.md` gains the fuzzing policy: crash workflow,
+  corpus rules, and a pre-registered degradation trigger. No public API
+  changed.
+- **asr**: bundle MANIFEST admission is fail-closed with a new
+  `allow_legacy` opt-in (TASK-303): a bundle whose MANIFEST does not pass
+  license admission is rejected at load unless the caller explicitly sets
+  `allow_legacy` — the option defaults to off.
+- **ci**: `tts` and `generation` join the default CI build job (TASK-302)
+  — previously neither was built there; `oa_test_dsp` is gated on
+  `analysis`+`features` like the golden suites (TASK-301) and prints
+  per-section progress markers, so a wedge on a slow runner pinpoints its
+  section instead of staying silent (TASK-292).
+- **ci**: the MemorySanitizer job is stabilized end to end (TASK-282,
+  287, 290, 291, 317): the MSan libc++ runtimes build pins clang and
+  links the system unwinder (LLVM 19's runtimes build rejects the
+  libunwind-runtime combination); the job runs RelWithDebInfo instead of
+  Debug — SPIKE-289 root-caused the "intermittent hangs" to slow runner
+  VMs (3.8–7.6× slowdown), not a tree bug — restoring full `oa_test_dsp`
+  / `oa_itest_wav_tsm` coverage; `oa_test_audioio` is excluded at the
+  ctest level (uninstrumented system libasound false positive; TSan and
+  ASan+UBSan keep exercising it); a watchdog dumps thread stacks on
+  wedges; and `scripts/check_msan_job.py` runs as a structure-check step.
+- **gui**: buttons gain hover and disabled visual states (TASK-288): idle
+  light-gray, hover white, pressed gray, disabled dark-gray with muted
+  text; hover tracks routed mouse moves and never consumes them, and the
+  states are pixel-tested in `oa_test_gui`.
+
+### Changed
+
+- **docs**: the tts/version facade docs and README describe the shipped
+  piper-vits-1 reality instead of the old "stub" wording (TASK-313); the
+  C API docs record `oa_read_wav` as format-dispatched, not WAV-only
+  (TASK-312); `StreamingFbank`'s buffer memory boundary is documented
+  (TASK-323); the ROADMAP technical-debt ledger is closed out after
+  SPRINT-003 (TASK-325~330) and the 2026-12-23 health-check ledger
+  recorded.
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  `FetchContent` pin refresh to the **v1.9.0** tarball (TASK-308, FB-8) —
+  the v1.9.0 tag itself shipped with the pins still at v1.8.1 (the S-13
+  lockstep debt recurring); they refresh again for v1.10.0 once its
+  tarball exists.
+- **build**: `OA_DEPS_tts` / `OA_DEPS_generation` drop the unused
+  `dsp`/`dnn` declarations (TASK-314, ledger S-2) — dependency-graph
+  honesty.
+- **dnn**: the ONNX Runtime version announcement goes through the log
+  policy instead of a direct write (TASK-315).
+- **asr**: the whisper energy-VAD reuses the already-resampled mono 16k
+  clip instead of resampling a second time (TASK-322) — one resample per
+  utterance now.
+- **asr**: the `asr.cpp` god file splits into `whisper_frontend`
+  (log-mel front end), `whisper_decode` (decode + transcript) and
+  `transcript_util.hpp` — pure structural moves (TASK-324); the moonshine
+  encoder shape is read from `Session::inputInfo` instead of parsed out
+  of error text (TASK-320).
+- **internal**: the SPRINT-003 structural convergences — three
+  atomic-write implementations collapse into `internal/oa_internal/
+  atomic_write.hpp` (TASK-327), the X11 dlopen loader is shared between
+  `gui` and `highgui` (TASK-329), `annotation`'s `json.cpp` splits into
+  parser/schema translation units (TASK-328), `run_x11` routes through a
+  module-private `WindowBackend` interface (TASK-330), and
+  `Session::outputInfo` is documented as having no in-tree consumer
+  (TASK-326). No public surface or behavior change.
+
+### Fixed
+
+- **asr**: sherpa offline transducer `<unk>` frames no longer leak into
+  the transcript (TASK-325, SPIKE-309) — user-visible behavior change.
+  Upstream sherpa-onnx treats `unk` like blank in the offline decoder;
+  the in-tree greedy search only skipped `kBlankId`, so `unk` tokens
+  could surface in the output (a fake-backend regression test pins
+  `w5<unk>w6` → `w5w6`).
+- **audiocodecs**: a WAV `sample_rate` above `INT_MAX` — narrowing from
+  `uint32` to a negative `int` and slipping past the `== 0` guard into
+  buffer construction — is now rejected (TASK-283); `read()` and
+  `decodeMemory()` both return the "bad format fields" status. Found by
+  the fuzz spike that seeded TASK-284.
+- **dnn**: MANIFEST-declared bundle file paths go through
+  `resolveInBundle`, which rejects `../` traversal and absolute paths
+  (TASK-305) — a MANIFEST can no longer point a declared file outside
+  the bundle directory.
+- **tts**: the voice-config JSON reader bounds recursion depth at 256
+  (TASK-306) and rejects malformed numbers and `\u` escapes (TASK-316).
+- **asr**: `Recognizer::create` honors `Options.backend` on all creation
+  paths (TASK-307) — the requested backend can no longer be silently
+  ignored; `reset()` surfaces a re-initialization failure instead of
+  swallowing it (TASK-321).
+- **onekey**: `onekey_start.sh` enumerates the built samples dynamically
+  instead of a hardcoded list, and the `default`/`speech` profile aligns
+  with the CMake default build set (TASK-310, TASK-311).
+
 ## [1.9.0] - 2026-12-20
 
 ### Added
