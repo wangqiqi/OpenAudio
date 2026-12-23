@@ -5,4 +5,5 @@ oa_add_module(asr
     src/moonshine.cpp
     src/sherpa.cpp
     src/sherpa_stream.cpp
+    src/whisper_frontend.cpp
 )
