@@ -156,6 +156,11 @@ struct StreamingRecognizer::Impl {
   bool finished = false;
   Transcript final_result;
   bool final_valid = false;
+  // Set when reset() could not re-initialize the encoder state from the graph.
+  // reset() is void (a stable public signature), so a failed re-init is surfaced
+  // here and reported by the next acceptWaveform/partial/finish call rather
+  // than being silently swallowed (S-12).
+  Status reset_error;
 
   /// Window geometry and per-layer state shapes come from the loaded graph:
   /// chunk_size/chunk_shift from the ONNX custom metadata ("T",
@@ -443,6 +448,9 @@ Status StreamingRecognizer::acceptWaveform(const AudioBuffer& chunk) {
     return Status::error(StatusCode::InvalidArg,
                          "sherpa-stream: recognizer is finished (call reset() first)");
   }
+  if (!impl_->reset_error.ok()) {
+    return impl_->reset_error;
+  }
   if (chunk.num_samples() == 0) {
     return Status::OK();
   }
@@ -464,6 +472,9 @@ StatusOr<Transcript> StreamingRecognizer::partial() const {
     return Status::error(StatusCode::InvalidArg,
                          "sherpa-stream: recognizer is not initialized (use create)");
   }
+  if (!impl_->reset_error.ok()) {
+    return impl_->reset_error;
+  }
   const double total_seconds = static_cast<double>(impl_->features.framesEmitted()) *
                                0.01;
   return assemble_stream(impl_->tokenizer, impl_->tokens, impl_->token_frames,
@@ -474,6 +485,9 @@ StatusOr<Transcript> StreamingRecognizer::finish() {
   if (!impl_) {
     return Status::error(StatusCode::InvalidArg,
                          "sherpa-stream: recognizer is not initialized (use create)");
+  }
+  if (!impl_->reset_error.ok()) {
+    return impl_->reset_error;
   }
   if (impl_->final_valid) {
     return impl_->final_result;  // idempotent
@@ -514,7 +528,15 @@ void StreamingRecognizer::reset() {
   impl_->finished = false;
   impl_->final_valid = false;
   impl_->final_result = Transcript{};
-  (void)impl_->initFromGraph();  // re-zeros the encoder states
+  // Re-zero the encoder states; if this fails the recognizer is in an unknown
+  // state, so remember it and let the next call report it (reset() is void).
+  if (auto st = impl_->initFromGraph(); !st.ok()) {
+    impl_->reset_error = Status::error(StatusCode::BackendError,
+                                       "sherpa-stream: reset failed to re-init encoder state: " +
+                                           st.message());
+  } else {
+    impl_->reset_error = Status();
+  }
 }
 
 }  // namespace asr
