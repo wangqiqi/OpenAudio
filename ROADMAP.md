@@ -195,12 +195,12 @@ decision docs, not here.
   slow-down side, monotonic analysis position, transient-aware window
   switching; clean to 0.25x~3x (goldberg integration test), `pitch_shift`
   spot-checked ±2 octaves. Base WSOLA landed in v0.9.0; the phase vocoder
-  lost on timbre (`.growing/research/decisions/time-stretch.md`; CHANGELOG 0.9.0 +
+  lost on timbre ([`docs/decisions.md` § WSOLA](docs/decisions.md#time-stretch--pitch-shift--wsola-not-a-phase-vocoder); CHANGELOG 0.9.0 +
   1.0.1).
 - **First AVX2 kernels** — runtime-dispatched FIR and the FFT magnitude
   loop, scalar fallback via `OA_DISABLE_SIMD=1` (CHANGELOG 1.0.1).
 - **`imshow` X11 backend** — Xlib via `dlopen`, headless reports
-  `NotImplemented` (`.growing/research/decisions/imshow-backend.md`; CHANGELOG 1.0.1).
+  `NotImplemented` ([`docs/decisions.md` § imshow backend](docs/decisions.md#imshow-x11-backend--dlopen-in-tree-headless--notimplemented); CHANGELOG 1.0.1).
 - **dnn ORT backend** — ONNX Runtime behind `WITH_ONNXRUNTIME` (private
   `.cpp`, never the default build); `Session` loads and runs ONNX models,
   pinned by a 1x3 identity-model test. **asr now runs whisper-tiny end-to-end
@@ -235,7 +235,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
   asr runs whisper-tiny end-to-end through `oa::dnn` — ORT integration, Tensor
   int64 extension, whisper log-mel preprocessing, greedy decode, soft-skip
   test. On the CC0 clip whisper-tiny transcribes exactly. See
-  `.growing/research/decisions/dnn-real-models.md` for full findings. TTS deferred
+  [`docs/decisions.md` § dnn real models](docs/decisions.md#dnn-real-models--whisper-tiny-through-oadnn) for the decision summary. TTS deferred
   (G2P/espeak-ng frontend is GPL/LGPL-class); generation recorded as finding
   (no small permissive ONNX candidate). **SPRINT-05**: the non-pow2 DFT
   preprocess bottleneck behind it was cut ~12× (twiddle-cached `dft_magnitude`),
@@ -255,7 +255,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
   pinned by the test). **SPRINT-09**: the Bluestein chirp-z DFT landed for
   non-power-of-two sizes ≥ 128 (O(n log n); whisper's `n_fft=400` magnitude DFT
   ~7.5× faster, transcript unchanged), while the matching `complex_from_mono`
-  fallback remains deferred (`.growing/research/decisions/dnn-real-models.md`).
+  fallback remains deferred ([`docs/decisions.md` § dnn real models](docs/decisions.md#dnn-real-models--whisper-tiny-through-oadnn)).
 - **`oa::gui` — message-driven widget foundation + annotated player (landed,
   SPRINT-09, released in v1.3.0).** In-tree GUI absorbing GuiLite's design
   ideas (posted-message loop, widget tree, surface abstraction) with zero code
@@ -267,7 +267,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
   `dlopen` (`run_x11` event loop, keysym→ASCII, resize, WM close; headless →
   `NotImplemented`), plus `annotator --window` / `player --window`
   interactive sessions. See `docs/gui.md` and
-  `.growing/research/decisions/gui-x11-backend.md`.
+  [`docs/decisions.md` § gui window backend](docs/decisions.md#oa-gui-window-backend--private-x11-run_x11).
 - **`oa::annotation` — built-in speech annotation (landed, SPRINT-10).**
   Pure data model (tiers: span / speaker / transcription / point; per-tier
   label sets) + four interchange formats (JSON v2 source of truth, Praat
@@ -276,7 +276,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
   flow, headless pixel-tested), and the `annotator` sample wiring WAV →
   VAD/ASR pre-label → correction → export. Ideas from Praat/ELAN/Label
   Studio/CVAT/stable-ts absorbed, zero code imported — see
-  `.growing/research/decisions/annotation-formats.md` and `docs/annotation.md`.
+  [`docs/decisions.md` § annotation formats](docs/decisions.md#annotation-formats--json-v2-source-of-truth--textgrid--rttm--ctm) and `docs/annotation.md`.
   **SPRINT-11**: the gui window backend landed, so the editor is interactive
   (`annotator --window`). **SPRINT-12**: editor undo/redo landed (`Ctrl+Z` /
   `Ctrl+Y`, command stacks — see `docs/gui.md`). **SPRINT-13**: ASR prefill
@@ -293,7 +293,7 @@ what remains is the deferred vocoder and one piece of housekeeping.
   0.25x~3x; a vocoder stays an option behind the same signature only if
   rates outside that range ever need to sound clean. The measured loss on
   timbre and polyphonic material is on record
-  (`.growing/research/decisions/time-stretch.md`) — a second engine would have to
+  ([`docs/decisions.md` § WSOLA](docs/decisions.md#time-stretch--pitch-shift--wsola-not-a-phase-vocoder)) — a second engine would have to
   beat that result, not repeat it.
 - **Packaging ports follow-through — closed (SPRINT-18, 2026-12-13): all
   three copies pin v1.8.1.** CHANGELOG 1.0.0's "submitted upstream" is confirmed: the
@@ -458,14 +458,14 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 
 | Question | Status / Options | Blocks |
 |----------|------------------|--------|
-| PNG encoder | **Resolved**: in-tree deflate encoder with two whole-image filter strategies (`highgui/deflate.cpp`, `.growing/research/decisions/png-filter-selection.md`); palette PNGs shipped in v1.0.1 | — |
+| PNG encoder | **Resolved**: in-tree deflate encoder with two whole-image filter strategies (`highgui/deflate.cpp`, [`docs/decisions.md` § PNG deflate](docs/decisions.md#png-in-tree-deflate--two-whole-image-filter-strategies--palette)); palette PNGs shipped in v1.0.1 | — |
 | Thread pool vs fork-join | **Resolved**: persistent pool shipped; default serial, nested parallel degenerates gracefully | — |
-| GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see `.growing/research/decisions/imshow-backend.md` | — |
-| GUI window backend for `oa::gui` | **Resolved (SPRINT-11)**: private X11 backend in `modules/gui` (`run_x11` event loop, keysym→ASCII, `on_tick` timer hook, headless → `NotImplemented`); no code shared with highgui (different event models) — see `.growing/research/decisions/gui-x11-backend.md` | — |
-| Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see `.growing/research/decisions/multichannel-stft.md` | — |
-| Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see `.growing/research/decisions/time-stretch.md` and `.growing/research/spikes/time_stretch.py` | — |
-| dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see `.growing/research/decisions/dnn-real-models.md` | — |
-| Char-level forced alignment | **Resolved — route A adjudicated no-production (SPRINT-16); route B landed (SPRINT-13)**: the whisper-tiny_timestamped bundle exposes `cross_attentions` in-graph (A3, zero torch), yet the prototype scored **201.8 ms** overall word-start MAE (110 ms continuous speech, 294 ms pause-dense — tiny-model attention smears into pauses) — the frozen 200–500 ms band means archive, not production. Annotator `--asr` prefill keeps snapping word boundaries to energy valleys (`oa::analysis::energyValleys`); a restart would try whisper-base/small on the same pipeline — see `.growing/research/spikes/forced-alignment.md` | annotation prefill quality |
+| GUI backend for `imshow` | **Resolved**: X11 via `dlopen` (in-tree, no link dependency); headless reports `NotImplemented` — see [`docs/decisions.md` § imshow backend](docs/decisions.md#imshow-x11-backend--dlopen-in-tree-headless--notimplemented) | — |
+| GUI window backend for `oa::gui` | **Resolved (SPRINT-11)**: private X11 backend in `modules/gui` (`run_x11` event loop, keysym→ASCII, `on_tick` timer hook, headless → `NotImplemented`); no code shared with highgui (different event models) — see [`docs/decisions.md` § gui window backend](docs/decisions.md#oa-gui-window-backend--private-x11-run_x11) | — |
+| Multi-channel STFT | **Resolved**: per-channel `stft_channels` / `stft_complex_channels` / `istft_channels` (vector of spectra; mono path untouched) — see [`docs/decisions.md` § multichannel STFT](docs/decisions.md#multichannel-stft--per-channel-api-mono-path-untouched) | — |
+| Time-stretch / pitch-shift | **Resolved**: WSOLA shipped as `time_stretch` / `pitch_shift`; the phase vocoder lost on timbre and on polyphonic material — see [`docs/decisions.md` § WSOLA](docs/decisions.md#time-stretch--pitch-shift--wsola-not-a-phase-vocoder) (prototype data was maintainer-local, not committed) | — |
+| dnn real models | **Resolved (SPRINT-04)**: asr runs whisper-tiny end-to-end with an exact-match log-mel frontend — see [`docs/decisions.md` § dnn real models](docs/decisions.md#dnn-real-models--whisper-tiny-through-oadnn) | — |
+| Char-level forced alignment | **Resolved — route A adjudicated no-production (SPRINT-16); route B landed (SPRINT-13)**: the whisper-tiny_timestamped bundle exposes `cross_attentions` in-graph (A3, zero torch), yet the prototype scored **201.8 ms** overall word-start MAE (110 ms continuous speech, 294 ms pause-dense — tiny-model attention smears into pauses) — the frozen 200–500 ms band means archive, not production. Annotator `--asr` prefill keeps snapping word boundaries to energy valleys (`oa::analysis::energyValleys`); a restart would try whisper-base/small on the same pipeline — see [`docs/decisions.md` § forced alignment](docs/decisions.md#char-level-forced-alignment--route-a-no-production-route-b-only-in-tree) | annotation prefill quality |
 | Annotation undo/redo | **Resolved (SPRINT-12)**: command-stack undo/redo in the annotation editor (`Ctrl+Z` / `Ctrl+Y`, 256-deep, value-match inverse) — see `docs/gui.md` | — |
 | TTS G2P frontend route (D1) | **Decided (2026-12-19, SPIKE-277 maintainer-local)**: pre-phonemized bundle lexicon + in-tree G2P-lite is the main route; espeak-ng CLI demoted to opt-in external enhancement (data files are GPL-3.0 — never embed data or library); misaki/Open JTalk offline toolchain only | tts TASK-276/278 |
 | whisper.cpp ggml second backend (D3) | **Investigated (SPIKE-279 maintainer-local)**: tensor-level backend vs ggml pipeline API is a structural mismatch; recommendation = stay single-ONNX, take quantization via ORT-native int4 weight-only behind a WER ≤0.3 % gate | reopen criteria in the spike doc |

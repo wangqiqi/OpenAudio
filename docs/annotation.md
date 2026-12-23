@@ -120,10 +120,10 @@ annotator [wav] [--vad] [--asr] [--model dir]
   boundary is snapped to the nearest energy valley (`oa::analysis::energyValleys`)
   within 0.15 s (`meta["src"]="asr"`). `oa::asr` returns text without token
   timestamps, so this is a *correction aid*, not an alignment; word-level
-  forced alignment is researched in the maintainer-local
-  `.growing/research/spikes/forced-alignment.md`
-  (route A awaits an offline cross-attention re-export prototype, deferred by
-  decision). Without an asr-enabled build (or a model bundle) `--asr`
+  forced alignment is adjudicated in
+  [`docs/decisions.md` § forced alignment](decisions.md#char-level-forced-alignment--route-a-no-production-route-b-only-in-tree)
+  (route A measured inside the frozen no-production band — archived; route B
+  energy-valley snapping is the only in-tree path). Without an asr-enabled build (or a model bundle) `--asr`
   soft-skips with a note — same guard pattern as the `player` sample's
   `audioio`. An asr build that *fails at runtime* (model load or
   inference error) is not soft: `annotator` reports the message and
