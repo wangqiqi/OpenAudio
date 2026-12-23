@@ -33,7 +33,7 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DOPENAUDIO_CAPI_SHARED=ON \
-            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,annotation,gui \
+            -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,annotation,gui,tts,generation \
             -DOPENAUDIO_SAMPLES_LIST=capi,features \
             -DBUILD_OA_TESTS=ON
 
