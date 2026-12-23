@@ -15,7 +15,7 @@ namespace gui {
 namespace x11_detail {
 
 // X keysyms for the control keys the editor consumes (keys:: constants in
-// annotation_editor.hpp are ASCII by contract).
+// message.hpp are ASCII by contract).
 constexpr unsigned long kXKBackSpace = 0xff08ul;
 constexpr unsigned long kXKTab = 0xff09ul;
 constexpr unsigned long kXKReturn = 0xff0dul;
