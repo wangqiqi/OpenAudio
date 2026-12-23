@@ -64,6 +64,23 @@ inline void feed_wav(const std::uint8_t* data, std::size_t size) {
   });
 }
 
+/// MP3 decode (vendored dr_mp3, default build). decodeMemory sniffs the
+/// container from magic bytes and routes to the MP3 decoder; the extension
+/// hint keeps the dispatch deterministic for the harness.
+inline void feed_mp3(const std::uint8_t* data, std::size_t size) {
+  feed_guard([&] {
+    (void)oa::audiocodecs::decodeMemory(data, size, ".mp3");
+  });
+}
+
+/// Ogg Vorbis decode (vendored stb_vorbis, default build). Same in-memory
+/// decode path as feed_wav, routed to the Ogg container decoder.
+inline void feed_ogg(const std::uint8_t* data, std::size_t size) {
+  feed_guard([&] {
+    (void)oa::audiocodecs::decodeMemory(data, size, ".ogg");
+  });
+}
+
 /// JSON v2 (and its legacy v1 compatibility branch, reached by content).
 inline void feed_json(const std::uint8_t* data, std::size_t size) {
   feed_guard([&] {
