@@ -187,7 +187,7 @@ if(BUILD_OA_FUZZ)
       "BUILD_OA_FUZZ=ON needs OPENAUDIO_BUILD_LIST to include annotation "
       "and audiocodecs; engine targets are skipped for this build list.")
   else()
-    foreach(_surface wav mp3 ogg json textgrid ctm rttm)
+    foreach(_surface wav mp3 ogg opus json textgrid ctm rttm)
       add_executable(fuzz_${_surface} fuzz/fuzz_${_surface}.cpp)
       target_compile_options(fuzz_${_surface} PRIVATE -fsanitize=fuzzer)
       target_link_options(fuzz_${_surface} PRIVATE -fsanitize=fuzzer)

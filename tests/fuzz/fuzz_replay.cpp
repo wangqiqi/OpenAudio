@@ -4,7 +4,7 @@
 // functions the libFuzzer engine uses, so historical crash regressions and
 // the seed corpus are shared regression coverage on all stacks.
 //
-// The corpus layout is fixed: corpus/<json|textgrid|wav|mp3|ogg|ctm|rttm>/<file>.
+// The corpus layout is fixed: corpus/<json|textgrid|wav|mp3|ogg|opus|ctm|rttm>/<file>.
 
 #include "fuzz_targets.h"
 
@@ -24,9 +24,9 @@ struct Surface {
 
 const Surface kSurfaces[] = {
     {"wav", oa::fuzz::feed_wav},         {"mp3", oa::fuzz::feed_mp3},
-    {"ogg", oa::fuzz::feed_ogg},         {"json", oa::fuzz::feed_json},
-    {"textgrid", oa::fuzz::feed_textgrid}, {"ctm", oa::fuzz::feed_ctm},
-    {"rttm", oa::fuzz::feed_rttm},
+    {"ogg", oa::fuzz::feed_ogg},         {"opus", oa::fuzz::feed_opus},
+    {"json", oa::fuzz::feed_json},       {"textgrid", oa::fuzz::feed_textgrid},
+    {"ctm", oa::fuzz::feed_ctm},         {"rttm", oa::fuzz::feed_rttm},
 };
 
 }  // namespace

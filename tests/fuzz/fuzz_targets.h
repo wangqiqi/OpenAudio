@@ -81,6 +81,16 @@ inline void feed_ogg(const std::uint8_t* data, std::size_t size) {
   });
 }
 
+/// Opus decode (in-tree Ogg demux + libopus, behind WITH_OPUS). Without
+/// WITH_OPUS the dispatch layer reports NotImplemented and the bytes are not
+/// parsed, so the feed is safe to call unconditionally; with it, this exercises
+/// the self-written Ogg-Opus demuxer (S-6).
+inline void feed_opus(const std::uint8_t* data, std::size_t size) {
+  feed_guard([&] {
+    (void)oa::audiocodecs::decodeMemory(data, size, ".opus");
+  });
+}
+
 /// JSON v2 (and its legacy v1 compatibility branch, reached by content).
 inline void feed_json(const std::uint8_t* data, std::size_t size) {
   feed_guard([&] {

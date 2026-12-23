@@ -328,7 +328,7 @@ jobs:
           setarch x86_64 -R bash -c '
           set -e
           mkdir -p "$PWD/artifacts" corpus-run
-          for surface in wav mp3 ogg json textgrid ctm rttm; do
+          for surface in wav mp3 ogg opus json textgrid ctm rttm; do
             rm -rf corpus-run
             cp -r tests/fuzz/corpus/$surface corpus-run
             ./build/tests/fuzz_$surface corpus-run \
