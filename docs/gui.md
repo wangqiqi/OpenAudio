@@ -119,7 +119,13 @@ Since SPRINT-11 the gui module ships a real window backend for Linux, in the
 same `dlopen` shape as `highgui::imshow` and the ALSA path in `audioio`:
 `libX11.so.6` is resolved at runtime, so the default build has **no
 link-time X11 dependency** and no X11 type ever reaches `include/oa/**`
-(hard rule 3). The implementation lives in `modules/gui/src/x11_backend.cpp`;
+(hard rule 3). Since v1.10.0 (SPRINT-003) the `dlopen`/`dlsym` mechanics
+are shared with highgui through `internal/oa_internal/x11_dlopen.hpp`, and
+`run_x11` dispatches through a module-private `WindowBackend` interface
+(`src/window_backend.hpp`) — a future second backend implements that
+interface (ADR first, see [decisions.md](decisions.md)); the loop and the
+input mapping stay per-backend. The implementation lives in
+`modules/gui/src/x11_backend.cpp`;
 the public face is `include/oa/gui/x11.hpp`:
 
 - `bool x11_available()` — true when a window can be opened (Linux, loadable
@@ -215,7 +221,8 @@ courtesy for the ideas, which are the interesting part. If that ever changes
 ## Future work
 
 - Window backends beyond X11 (SDL/Windows/macOS), touch & multi-point input,
-  HiDPI per-screen scaling — the X11 backend is the pattern to extend.
+  HiDPI per-screen scaling — a second backend implements the private
+  `WindowBackend` interface (ADR first, see [decisions.md](decisions.md)).
 - Themes / skins.
 - Richer annotation editing (region drawing, multi-track annotations);
   undo/redo landed in SPRINT-12 (see above).

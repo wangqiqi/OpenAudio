@@ -9,15 +9,15 @@ core                     AudioBuffer, Image, Status
   ├─ audiocodecs         file I/O (WAV/MP3/OGG; FLAC/Opus via WITH_*)
   ├─ audioio             device I/O (ALSA via dlopen, WASAPI, CoreAudio)
   ├─ dsp                 resample, STFT, filters, time-stretch
+  │    └─ features       Mel, MFCC, descriptors
   ├─ dnn                 inference compat layer (optional ORT backend)
   │    ├─ analysis       VAD (energy/spectral/neural), F0, segments, onsets
-  │    ├─ features       Mel, MFCC, descriptors
-  │    ├─ asr            whisper pipeline + word/segment timestamps
+  │    │    └─ asr       whisper pipeline + word/segment timestamps
   │    └─ tts            piper voice synthesis (piper-vits-1 + G2P-lite); generation stub
-  ├─ highgui             play + waveform/Mel images
+  ├─ highgui             play + waveform/Mel images (also on audioio/features/dsp)
   ├─ annotation          annotation model + JSON/TextGrid/RTTM/CTM
-  ├─ gui                 message-driven widgets + App runtime
-  └─ capi                C ABI (opaque handles) → bindings/
+  │    └─ gui            message-driven widgets + App runtime
+  └─ capi                C ABI (opaque handles); also on analysis/features/audiocodecs/dsp → bindings/
 ```
 
 (Each line reads "module — depends on `core` plus the parents shown"; the
@@ -37,12 +37,15 @@ authoritative per-module list lives in `AGENTS.md` and
 3. **DNN runtimes** (ONNX Runtime, …) are the main justified third-party class; hide behind `oa::dnn`.
 4. Public headers never expose third-party types.
 
-Details: maintainer-local `.growing/research/comparisons/` (not part of this repository).
+Details: shipped design decisions are summarized in
+[decisions.md](decisions.md); the historical comparison records were
+maintainer-local and are no longer available.
 
 ## Repository layout
 
 ```text
 modules/<name>/     OpenCV-style module (include/, src/)
+internal/           Cross-module internal headers (admission rules: AGENTS.md); not installed
 tests/unit/         Per-module unit tests
 tests/integration/  Cross-module pipelines
 docs/               User & design docs
