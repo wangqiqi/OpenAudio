@@ -427,6 +427,31 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 4. **S-16 .gitignore**：`.trae/`、`.agents/` 是否入库？影响 SOP 是否初始化。
 5. **S-17 onekey profile**：default profile 是否对齐 CMake 默认集（加 annotation,gui）？
 
+> 以上 5 条已全部裁决并落地（SPRINT-001~003）：FB 照单全收、unk 走 SPIKE-309 实证后修码、pin 已刷 v1.9.0、`.agents/` 入库忽略、profile 已对齐。本节留档。
+
+---
+
+## 2026-12-23 架构评估账本（v1.10.0 发布后）
+
+> 依据：发布后架构评估（依赖表/公开头泄漏/core 方向/拓扑验环/ADR 引用核查，全部带实证）。
+> 结构面总判：**优等生**——15 模块 DAG 零环、`OA_DEPS_*` 与实含一致、公开头零第三方泄漏、
+> core 零上层依赖、债账机制连续三个 sprint 运转。真正的短板是「设计理由的持久化」（A-1）。
+> 本节是诊断账本非规划载体；实施一律经 plan.md + 四闸。
+
+| # | 事项 | 位置 | 严重度 | 改动量 | 建议 / 触发条件 |
+|---|------|------|--------|--------|----------------|
+| A-1 | **ADR 引用悬空**：ROADMAP/AGENTS 引用 `.growing/research/decisions/*.md` 十余处（WSOLA 选型、imshow 后端、gui-x11、multichannel-stft、time-stretch、dnn-real-models 等），但该目录在本工作副本不存在——设计理由不可恢复，只剩 CHANGELOG 部分补偿。这是 local-only ADR 政策的固有张力：零仓库噪声 ↔ 单点故障 | `ROADMAP.md`（10+ 处引用）、`AGENTS.md` | **Medium** | S | 关键决策以一段摘要回写 `docs/`（不重建 research 树，守硬规则 6）；CHANGELOG 已覆盖部分决策的可接受现状则明确记账销项 |
+| A-2 | **`internal/` 共享树无准入标准**：仅 2 个头（atomic_write、x11_dlopen，均为 SPRINT-003 收敛产物），没有「什么能进」的判据；再有几个「顺手的公共 helper」就长成 util 垃圾桶（反模式第 4 条） | `internal/oa_internal/`、`AGENTS.md` | Medium | S | AGENTS.md 加一行准入判据：跨模块 + 同构 ≥2 份 + 不引公开依赖，三者缺一不可 |
+| A-3 | **packaging 三处 pin 停在 v1.9.0**：v1.10.0 tarball 已随 tag 生成，`vcpkg.json`/`portfile.cmake`/`openaudio.rb`/`examples/consumer` 未刷——S-13 同款债第四次滚动窗口已打开 | `packaging/vcpkg/*`、`packaging/homebrew/openaudio.rb:12,15`、`examples/consumer/CMakeLists.txt:8` | **High**（流程债） | S | 下载 v1.10.0 tarball 算 sha256/sha512 后四处刷至 1.10.0；CHANGELOG 1.10.0 已预告此动作 |
+| A-4 | **CI 真实运行留证缺失**：v1.10.0 推送后 Actions 首次带 `tts,generation`（FB-2）、`gui,highgui`（SPRINT-003 VERIFY 扩容）、fuzz 引擎 target、`check_msan_job.py` step 实跑，本地无法验证 CI 侧行为 | `.github/workflows/ci.yml` 各 job | Medium | S | 查 v1.10.0 push 触发的 run 结果，绿了记证据；红了按 Workflow D 修 |
+| A-5 | **gui 模块双重身份**：通用 widget 库 + annotation 编辑器共模块共测试目标，两类改动节奏差一个数量级（边界四看之「变化频率」）；当前规模（x11_backend 491 行 + annotation_editor 478 行）未成瓶颈 | `modules/gui/`、`OA_DEPS_gui` | Low | L | 记账不动手。触发条件：编辑器功能超出 widget 库本身时拆模块 |
+| A-6 | **`gui/annotation_layer.cpp` 第 4 份原子写本地副本**：技术债表已记为可选跟进；共享头现已对所有模块可见，接入是纯收益 | `modules/gui/src/annotation_layer.cpp:90` | Low | S | 接入 `internal/oa_internal/atomic_write.hpp`（消息文案保持 `save_annotations:` 前缀原语义） |
+| A-7 | **`textgrid.cpp` 704 行为新的最大源文件**：json.cpp 799 行时在 SPRINT-003 已拆，textgrid 尚未越过临界点 | `modules/annotation/src/formats/textgrid.cpp` | Low | M | 只记账。触发条件：下一个 TextGrid 特性进来时拆 parser/writer |
+| A-8 | **generation 空壳模块**：仅 core 依赖、无实现；占位模块易被当杂物间（已在依赖表注释记账） | `cmake/OpenAudioOptions.cmake:33` | Low | — | 保持现状；实装时按账本二选一（删或补实现） |
+
+**建议 SPRINT-004（最基础批）**：A-3 + A-1 + A-2 + A-6——全是 S 改动量、零业务行为变化的地基项：
+把发布闭环补完整（pin）、把设计理由钉进仓库（ADR 摘要）、把共享树的规矩写死（准入判据）、把最后一份原子写副本收编。A-4 依赖 CI 跑完，随批检查。A-5/A-7/A-8 纯记账不排期。
+
 ---
 
 ## Spikes (research before committing to a design)
