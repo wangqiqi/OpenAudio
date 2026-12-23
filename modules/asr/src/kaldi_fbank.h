@@ -209,6 +209,16 @@ inline void fbank_frame(const float* frame, const KaldiFbank& fbank,
 /// accept() emits frames that fit entirely inside the received samples;
 /// flush() emits the remaining frames (tail reflection over the full
 /// buffer), after which no more samples may be accepted.
+///
+/// Memory (S-9): `buffer_` retains every accepted sample for the lifetime of
+/// the utterance — it is not drained as frames are emitted, because snip_edges
+/// reflection reads both ends of the accepted range (frame 0 reflects over the
+/// head, the flush tail reflects over the end), so a consumed prefix can still
+/// be referenced by a later reflected index. At 16 kHz mono that is ~64 KB/s,
+/// so a very long single utterance grows linearly (~230 MB/hour). Callers that
+/// run for a long time should reset per utterance (StreamingRecognizer::reset /
+/// clear()), which releases the buffer; this front end targets utterance-scale
+/// clips, not unbounded live streams.
 class StreamingFbank {
  public:
   explicit StreamingFbank(const KaldiFbank& fbank) : fbank_(fbank) {}
@@ -286,7 +296,7 @@ class StreamingFbank {
   }
 
   const KaldiFbank& fbank_;
-  std::vector<float> buffer_;   // accepted samples (kept whole: clips are small)
+  std::vector<float> buffer_;   // accepted samples, retained for the utterance (see Memory note above — reflection reads both ends, so no prefix drain)
   std::int64_t total_in_ = 0;
   std::int64_t frames_emitted_ = 0;
   bool flushed_ = false;
