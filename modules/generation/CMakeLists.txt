@@ -1,5 +1,5 @@
 oa_add_module(generation
-  DEPENDS dnn dsp core
+  DEPENDS core
   SOURCES
     src/generation.cpp
 )
