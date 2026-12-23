@@ -433,6 +433,25 @@ int main() {
       CHECK(rejected.status().message().find("allowlist") != std::string::npos);
       std::filesystem::remove_all(bad_dir);
     }
+    // FB-3: a bundle directory with no MANIFEST is rejected fail-closed unless
+    // Options::allow_legacy is set (matches analysis/tts/StreamingRecognizer).
+    {
+      const std::string no_manifest_dir = "oa_test_asr_bundle_no_manifest";
+      std::filesystem::create_directories(no_manifest_dir);
+      oa::asr::Options no_manifest;
+      no_manifest.model_path = no_manifest_dir;
+      auto rejected = oa::asr::Recognizer::create(no_manifest);
+      CHECK(!rejected.ok());
+      std::cout << "no-manifest reject msg: " << rejected.status().message() << std::endl;
+      CHECK(rejected.status().message().find("MANIFEST") != std::string::npos);
+      // The explicit opt-in changes the outcome: admitted past the admission
+      // gate (it then fails later on the missing model files, not on MANIFEST).
+      no_manifest.allow_legacy = true;
+      auto admitted = oa::asr::Recognizer::create(no_manifest);
+      CHECK(!admitted.ok());
+      CHECK(admitted.status().message().find("MANIFEST") == std::string::npos);
+      std::filesystem::remove_all(no_manifest_dir);
+    }
     std::cout << "test_asr: OPENAUDIO_ASR_MODEL_DIR not set, skipping" << std::endl;
     return 0;
   }
@@ -548,6 +567,9 @@ int main() {
   oa::asr::Options options;
   options.model_path = model_path;
   options.language = "en";
+  // whisper-tiny-timestamped predates the MANIFEST scheme; admit it explicitly
+  // (FB-3) so the fail-closed default does not break the legacy real-model suite.
+  options.allow_legacy = true;
 
   auto result = oa::asr::transcribe(audio, options);
   if (!result.ok()) {

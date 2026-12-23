@@ -880,17 +880,26 @@ StatusOr<Recognizer> Recognizer::create(const Options& options) {
     return Status::error(StatusCode::InvalidArg, "asr: model_path is empty");
   }
 
-  // MANIFEST admission (TASK-270/271): a present MANIFEST must pass the
-  // license policy (fail-closed); a missing MANIFEST keeps legacy bundle
-  // directories working, with the degradation visible in the log.
+  // MANIFEST admission (TASK-270/271, FB-3): fail-closed by default — a
+  // bundle directory without a MANIFEST is rejected, matching the admission of
+  // `analysis::NeuralVad`, `tts`, and `StreamingRecognizer`. Legacy whisper
+  // bundles that predate the scheme (e.g. whisper-tiny-timestamped) may opt in
+  // via `Options::allow_legacy`; the degradation is then made visible in the log.
   auto manifest = dnn::loadBundleManifest(options.model_path);
   if (manifest.ok()) {
     if (auto v = dnn::validateBundle(manifest.value()); !v.ok()) {
       return Status::error(StatusCode::InvalidArg, "asr: " + v.message());
     }
+  } else if (options.allow_legacy) {
+    log_line(LogLevel::Warning, "asr: no MANIFEST in " + options.model_path +
+                                   " — legacy bundle admitted via allow_legacy, "
+                                   "license validation skipped");
   } else {
-    log_line(LogLevel::Info, "asr: no MANIFEST in " + options.model_path +
-                                 " — legacy bundle, license validation skipped");
+    return Status::error(
+        StatusCode::InvalidArg,
+        "asr: no MANIFEST in " + options.model_path +
+            " — bundle needs a MANIFEST for license admission (set "
+            "Options::allow_legacy for a trusted pre-MANIFEST bundle)");
   }
 
   // Bundle architecture routing: `architecture = moonshine` selects the

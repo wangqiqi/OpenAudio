@@ -22,6 +22,12 @@ struct Options {
   /// default). Exposed for tests and hosts that register extra backends via
   /// dnn::registerBackend; most callers never touch it.
   std::string backend = "onnxruntime";
+  /// Opt-in escape hatch for legacy whisper bundles that predate the MANIFEST
+  /// license-admission scheme (e.g. whisper-tiny-timestamped). When `false`
+  /// (the default) a bundle directory without a MANIFEST is rejected, matching
+  /// the fail-closed admission of `analysis`/`tts`/`StreamingRecognizer`. Set
+  /// `true` only for trusted pre-MANIFEST bundles; the degradation is logged.
+  bool allow_legacy = false;
 };
 
 /// A word with its time span (seconds from clip start). Bounds come from
