@@ -36,16 +36,23 @@ class Status {
   std::string message_;
 };
 
+/// Result-or-error carrier: either a `T` value with an OK status, or a
+/// failed `Status` with no value. Construct from a `T` (success) or a
+/// `Status` (failure); the failure form leaves the value default-constructed
+/// and unreachable through the accessors below.
 template <typename T>
 class StatusOr {
  public:
   StatusOr(T value) : status_(Status::OK()), value_(std::move(value)), has_value_(true) {}
   StatusOr(Status status) : status_(std::move(status)), has_value_(false) {}
 
+  /// True only for the success form: an OK status *and* a held value.
   bool ok() const { return status_.ok() && has_value_; }
   explicit operator bool() const { return ok(); }
 
   const Status& status() const { return status_; }
+  /// Precondition: `ok()` (check first — reading the value of a failed
+  /// StatusOr yields the default-constructed T, never an error).
   const T& value() const { return value_; }
   T& value() { return value_; }
 

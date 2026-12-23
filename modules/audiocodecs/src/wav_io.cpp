@@ -4,9 +4,7 @@
 #include <oa_internal/atomic_write.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <limits>

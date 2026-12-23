@@ -1,7 +1,6 @@
 #include <oa/features/features.hpp>
 
 #include <cmath>
-#include <cstdlib>
 #include <iostream>
 
 namespace {

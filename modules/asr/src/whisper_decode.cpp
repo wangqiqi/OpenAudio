@@ -14,7 +14,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
 #include <limits>
 #include <numeric>
 #include <string>
@@ -27,8 +26,6 @@ namespace asr {
 namespace {
 
 // --- decode-internal helpers (single TU; not in the header) ---
-
-constexpr int kVocabSize = 51865;
 
 bool is_timestamp_token(int id) {
   return id >= kTimestampBegin && id <= kTimestampEnd && id != kNoTimestamps;

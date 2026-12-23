@@ -10,10 +10,7 @@
 #include "whisper_frontend.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdint>
 #include <cerrno>
-#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <unordered_map>

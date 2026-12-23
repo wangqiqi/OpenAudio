@@ -11,7 +11,6 @@
 #include "internal.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace oa {
 namespace analysis {
