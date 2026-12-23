@@ -2,6 +2,8 @@
 
 #include "oa/gui/sample_map.hpp"
 
+#include <oa_internal/atomic_write.hpp>
+
 #include <algorithm>
 #include <climits>
 #include <cstdio>
@@ -82,34 +84,6 @@ namespace {
 
 constexpr const char kAnnotationFileHeader[] = "# oa-gui-annotations v1";
 
-// Atomic replace: write "<path>.tmp", flush, then rename over the target so
-// a crash mid-save cannot destroy a previously saved annotation file. The
-// shared helper lives in internal/oa_internal/atomic_write.hpp; this local
-// copy predates it and keeps oa::gui decoupled from the internal/ tree.
-Status atomic_write_text(const std::string& path, const std::string& content) {
-  const std::string tmp = path + ".tmp";
-  {
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    if (!out) {
-      return Status::error(StatusCode::IoError,
-                           "save_annotations: cannot open '" + path + "'");
-    }
-    out << content;
-    out.flush();
-    if (!out) {
-      std::remove(tmp.c_str());
-      return Status::error(StatusCode::IoError,
-                           "save_annotations: write failed for '" + path + "'");
-    }
-  }
-  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-    std::remove(tmp.c_str());
-    return Status::error(StatusCode::IoError,
-                         "save_annotations: cannot replace '" + path + "'");
-  }
-  return Status::OK();
-}
-
 }  // namespace
 
 Status save_annotations(const std::string& path, const AnnotationLayer& layer) {
@@ -128,7 +102,9 @@ Status save_annotations(const std::string& path, const AnnotationLayer& layer) {
     }
     out += "\n";
   }
-  return atomic_write_text(path, out);
+  // Shared atomic-replace helper (internal/oa_internal/atomic_write.hpp);
+  // the "save_annotations" prefix keeps this file's historical messages.
+  return internal::atomic_write_text(path, out, "save_annotations");
 }
 
 Status load_annotations(const std::string& path, AnnotationLayer& layer) {
