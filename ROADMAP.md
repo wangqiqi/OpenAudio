@@ -5,8 +5,9 @@ types + highgui) for speech/audio. This file lays out where the project goes
 next. Versions are **themes, not dates**; items move between versions as
 reality dictates.
 
-Status reference point: **v1.10.0 released** — the API freeze is cut, and
-v1.0.1 through v1.9.0 have shipped on top of it. v1.8.1 (2026-12-13) is a
+Status reference point: **v1.10.1 released** — the API freeze is cut, and
+v1.0.1 through v1.10.0 have shipped on top of it; v1.10.1 is the
+post-review structure-and-docs patch. v1.8.1 (2026-12-13) is a
 research/docs-only close-out on top of v1.8.0's unified release: the
 forced-alignment route A question is adjudicated (SPRINT-16) — route A3
 stands (the whisper-tiny_timestamped bundle exposes cross-attentions
@@ -366,12 +367,15 @@ what remains is the deferred vocoder and one piece of housekeeping.
 ### 现状快照
 
 - **结构健康**：15 模块依赖图零漂移（无循环、无反向），公开头零第三方泄漏，Non-goals 零侵蚀，
-  `throw` 全仓 7 处全在 `docs/api-conventions.md` 明文豁免内，`TODO/FIXME` 0 处。
+  `throw` 全仓 7 处（体检时点 opencv_bridge 三处尚未入 `docs/api-conventions.md` 豁免清单，
+  SPRINT-008 TASK-348 已对账闭合），`TODO/FIXME` 0 处。
 - **整洁健康**：`git status` 干净，333 tracked 文件，最大 1.7MB CC0 wav，build-*/.scratch/.growing 全 gitignored。
 - **短板不在结构，在纵深防御与门面一致性**：默认构建的 MP3/OGG 解码面零 fuzz、asr MANIFEST fail-open、
   AGENTS.md 快速开始命令构建即失败、tts/generation 测试从未进 CI、packaging 停在 1.8.1。
 
 ### First Batch（S/M 改动 + 高收益 + 低风险，建议优先）
+
+> ✅ **已全部落地**（SPRINT-001，TASK-301~308；见 CHANGELOG 1.10.0）——本表留档为历史记录，非待办。
 
 | # | 事项 | 位置 | 严重度 | 改动量 | 收益 | 验证方式 |
 |---|------|------|--------|--------|------|----------|
@@ -385,6 +389,8 @@ what remains is the deferred vocoder and one piece of housekeeping.
 | FB-8 | **packaging/consumer 停在 1.8.1，v1.9.0 已发**：最新 tag v1.9.0 但三处 pin 未刷新，S-13 同款债复发 | `packaging/vcpkg/vcpkg.json:3`、`packaging/homebrew/openaudio.rb:12,15`、`examples/consumer/CMakeLists.txt:8` | Medium | S | 防 S-13 债滚第三次 | 重算 v1.9.0 tarball sha256，三处刷到 1.9.0 + CHANGELOG 补 housekeeping（**需拍板**是否随下个 tag） |
 
 ### 第二批（Medium/Low，可排期）
+
+> ✅ **已全部落地**（SPRINT-002~005，TASK-309~324 与 336~338；见 CHANGELOG 1.10.0/1.10.1）——本表留档为历史记录，非待办。
 
 | # | 事项 | 位置 | 严重度 | 改动量 | 备注 |
 |---|------|------|--------|--------|------|
@@ -414,7 +420,7 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 |----|------|----------|-------------------|
 | X11 双加载器同构重复 ~40 行 | **已收敛（SPRINT-003 TASK-329）**：共享 `internal/oa_internal/x11_dlopen.hpp`（模板加载器 + 成员指针符号绑定） | — | 第三个 X11 消费者直接复用共享头 |
 | generation dnn 依赖声明未用 | **已处理（SPRINT-002 TASK-314）** | — | — |
-| 原子写 helper 两份 | **已收敛（SPRINT-003 TASK-327）**：共享 `internal/oa_internal/atomic_write.hpp`（text/bytes 双入口）；注意 `gui/src/annotation_layer.cpp` 仍留一份本地 text 副本（模块边界故意保留，可作第四个消费者接入共享头） | — | gui 副本接入共享头（可选跟进，非债） |
+| 原子写 helper 两份 | **已收敛（SPRINT-003 TASK-327）**：共享 `internal/oa_internal/atomic_write.hpp`（text/bytes 双入口）；gui 本地副本亦已收编（SPRINT-006 TASK-334），opus 写路径为最后一份、SPRINT-007 TASK-343 收敛——全仓唯一实现 | — | 新写路径一律走共享头（AGENTS.md internal/ 准入） |
 | `Session::outputInfo` 零 in-tree 消费者 | **已记账（SPRINT-003 TASK-326）**：`dnn.hpp` 已加「暂无消费者」注释 | — | 出现真实消费者时更新注释 |
 | json.cpp 799 行 | **已拆（SPRINT-003 TASK-328）**：主文件 190 行 + 私有 `json_parser` / `json_schema` 两个 TU | — | — |
 | gui 窗口后端无接口（自由函数 run_x11） | **已抽象（SPRINT-003 TASK-330）**：私有 `WindowBackend` 接口，`run_x11` 变分派入口；公开面零扩 | — | Wayland/Win32 第二后端出现时实现该接口（先写 ADR） |
@@ -440,15 +446,16 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 
 | # | 事项 | 位置 | 严重度 | 改动量 | 建议 / 触发条件 |
 |---|------|------|--------|--------|----------------|
-| A-1 | **ADR 引用悬空**：ROADMAP/AGENTS 引用 `.growing/research/decisions/*.md` 十余处（WSOLA 选型、imshow 后端、gui-x11、multichannel-stft、time-stretch、dnn-real-models 等），但该目录在本工作副本不存在——设计理由不可恢复，只剩 CHANGELOG 部分补偿。这是 local-only ADR 政策的固有张力：零仓库噪声 ↔ 单点故障 | `ROADMAP.md`（10+ 处引用）、`AGENTS.md` | **Medium** | S | 关键决策以一段摘要回写 `docs/`（不重建 research 树，守硬规则 6）；CHANGELOG 已覆盖部分决策的可接受现状则明确记账销项 |
-| A-2 | **`internal/` 共享树无准入标准**：仅 2 个头（atomic_write、x11_dlopen，均为 SPRINT-003 收敛产物），没有「什么能进」的判据；再有几个「顺手的公共 helper」就长成 util 垃圾桶（反模式第 4 条） | `internal/oa_internal/`、`AGENTS.md` | Medium | S | AGENTS.md 加一行准入判据：跨模块 + 同构 ≥2 份 + 不引公开依赖，三者缺一不可 |
-| A-3 | **packaging 三处 pin 停在 v1.9.0**：v1.10.0 tarball 已随 tag 生成，`vcpkg.json`/`portfile.cmake`/`openaudio.rb`/`examples/consumer` 未刷——S-13 同款债第四次滚动窗口已打开 | `packaging/vcpkg/*`、`packaging/homebrew/openaudio.rb:12,15`、`examples/consumer/CMakeLists.txt:8` | **High**（流程债） | S | 下载 v1.10.0 tarball 算 sha256/sha512 后四处刷至 1.10.0；CHANGELOG 1.10.0 已预告此动作 |
+| A-1 | **ADR 引用悬空**：ROADMAP/AGENTS 引用 `.growing/research/decisions/*.md` 十余处（WSOLA 选型、imshow 后端、gui-x11、multichannel-stft、time-stretch、dnn-real-models 等），但该目录在本工作副本不存在——设计理由不可恢复，只剩 CHANGELOG 部分补偿。这是 local-only ADR 政策的固有张力：零仓库噪声 ↔ 单点故障 | `ROADMAP.md`（10+ 处引用）、`AGENTS.md` | **Medium** | S | 关键决策以一段摘要回写 `docs/`（不重建 research 树，守硬规则 6）；CHANGELOG 已覆盖部分决策的可接受现状则明确记账销项。**已销账（SPRINT-004 TASK-332/337/338）**：`docs/decisions.md` 已建（8 条决策摘要），全部悬空引用改指 |
+| A-2 | **`internal/` 共享树无准入标准**：仅 2 个头（atomic_write、x11_dlopen，均为 SPRINT-003 收敛产物），没有「什么能进」的判据；再有几个「顺手的公共 helper」就长成 util 垃圾桶（反模式第 4 条） | `internal/oa_internal/`、`AGENTS.md` | Medium | S | AGENTS.md 加一行准入判据：跨模块 + 同构 ≥2 份 + 不引公开依赖，三者缺一不可。**已落地（SPRINT-004 TASK-333）**：判据已入 AGENTS.md「internal/ shared tree」条 |
+| A-3 | **packaging 三处 pin 停在 v1.9.0**：v1.10.0 tarball 已随 tag 生成，`vcpkg.json`/`portfile.cmake`/`openaudio.rb`/`examples/consumer` 未刷——S-13 同款债第四次滚动窗口已打开 | `packaging/vcpkg/*`、`packaging/homebrew/openaudio.rb:12,15`、`examples/consumer/CMakeLists.txt:8` | **High**（流程债） | S | 下载 v1.10.0 tarball 算 sha256/sha512 后四处刷至 1.10.0；CHANGELOG 1.10.0 已预告此动作。**已销账（TASK-331 刷至 v1.10.0；v1.10.1 发布后随发版刷新至 v1.10.1，lockstep 窗口当轮关闭）** |
 | A-4 | **CI 真实运行留证缺失**：v1.10.0 推送后 Actions 首次带 `tts,generation`（FB-2）、`gui,highgui`（SPRINT-003 VERIFY 扩容）、fuzz 引擎 target、`check_msan_job.py` step 实跑，本地无法验证 CI 侧行为 | `.github/workflows/ci.yml` 各 job | Medium | S | **已留证（SPRINT-004 TASK-335，run 51238133879）**：8/10 job 绿（含 MSan/ASan/TSan/fuzz/ORT/default+tts+generation）；Windows 红=fuzz corpus SHA256 CRLF（`.gitattributes` 漏钉 `tests/fuzz/corpus/** -text`，一行修，转 FOLLOWUP-CI-1）；macOS 红=arm64 runner 容量（转 FOLLOWUP-CI-2） |
 | A-5 | **gui 模块双重身份**：通用 widget 库 + annotation 编辑器共模块。**2026-12-23 架构评审改判**：原「两类改动节奏差一个数量级」前提被 git 历史推翻——变化热点是 X11 后端（`x11_backend.cpp` 12 commits）而非编辑器（annotation_editor hpp+cpp 共 5 commits）；且编辑器只消费既有 widget 原语，未超出 widget 库。评审结论：**暂不拆模块，修反向耦合**（SPRINT-006 TASK-339/340 已落地：keys:: 归位 message.hpp、help_overlay 断言反转） | `modules/gui/`、`OA_DEPS_gui` | Low | L | 升级拆模块（gui + gui_annotation，含公开头破坏性变更）的四条可判定判据，任一命中即动：① 编辑器需要自己的非 core/非 widget 依赖；② 出现第二套窗口/事件模型或独立线程模型；③ 出现第 3 个「编辑器私有且外部不用」的域文件；④ 出现只想链 widget 不想链 annotation 的真实外部消费者 |
-| A-6 | **`gui/annotation_layer.cpp` 第 4 份原子写本地副本**：技术债表已记为可选跟进；共享头现已对所有模块可见，接入是纯收益 | `modules/gui/src/annotation_layer.cpp:90` | Low | S | 接入 `internal/oa_internal/atomic_write.hpp`（消息文案保持 `save_annotations:` 前缀原语义） |
-| A-7 | **`textgrid.cpp` 704 行为新的最大源文件**：json.cpp 799 行时在 SPRINT-003 已拆，textgrid 尚未越过临界点 | `modules/annotation/src/formats/textgrid.cpp` | Low | M | 只记账。触发条件：下一个 TextGrid 特性进来时拆 parser/writer |
+| A-6 | **`gui/annotation_layer.cpp` 第 4 份原子写本地副本**：技术债表已记为可选跟进；共享头现已对所有模块可见，接入是纯收益 | `modules/gui/src/annotation_layer.cpp:90` | Low | S | 接入 `internal/oa_internal/atomic_write.hpp`（消息文案保持 `save_annotations:` 前缀原语义）。**已收编（SPRINT-006 TASK-334）** |
+| A-7 | **`textgrid.cpp` 704 行为新的最大源文件**：json.cpp 799 行时在 SPRINT-003 已拆，textgrid 尚未越过临界点 | `modules/annotation/src/formats/textgrid.cpp` | Low | M | **已拆（SPRINT-005 TASK-336）**：主文件 143 行 + 私有 `textgrid_parser.hpp/.cpp`（json 拆分同款模式，reviewer byte-diff 放行） |
 | A-8 | **generation 空壳模块**：仅 core 依赖、无实现；占位模块易被当杂物间（已在依赖表注释记账） | `cmake/OpenAudioOptions.cmake:33` | Low | — | 保持现状；实装时按账本二选一（删或补实现） |
 | A-9 | **opus_io 第 5 份原子写实现（2026-12-23 销账审计新发现）**：`write_opus_file` 尾部内联 tmp+rename，与 wav_io 原实现同构（错误文案同款）；TASK-327 收敛时漏网——藏在 `WITH_OPUS` 可选构建后，默认构建不编译，两轮排查（技术债表 + 架构评审）均未覆盖 | `modules/audiocodecs/src/opus_io.cpp:446-465` | Medium | S | **已收敛（SPRINT-007 TASK-343）**：改调共享 `internal/oa_internal/atomic_write.hpp`，WITH_OPUS=ON 真实编译验证（libopus-dev 本地解包）零新增警告；全仓原子写终归唯一实现（grep 实证） |
+| A-10 | **gui 三个零调用公开 setter**：`set_waveform_color` / `set_cursor_color`（`waveform_view.hpp`）、`set_timeline`（`annotation_layer.hpp`）仓内零引用——公开 API 面（v1.x 冻结），用户拍板保留 | `modules/gui/include/oa/gui/waveform_view.hpp:41,43`、`annotation_layer.hpp:46` | Low | S | 保留+头注释标注「No in-tree consumer」（SPRINT-008 TASK-350 落地）；触发条件：真实消费者出现时补文档示例，或下下个 minor 议删（breaking，需 CHANGELOG Removed） |
 
 **建议 SPRINT-004（最基础批）**：A-3 + A-1 + A-2 + A-6——全是 S 改动量、零业务行为变化的地基项：
 把发布闭环补完整（pin）、把设计理由钉进仓库（ADR 摘要）、把共享树的规矩写死（准入判据）、把最后一份原子写副本收编。A-4 依赖 CI 跑完，随批检查。A-5/A-7/A-8 纯记账不排期。
