@@ -5,6 +5,9 @@
 namespace oa {
 namespace features {
 
+// MFCC inherits the mel conventions documented in mel.hpp (HTK mel scale,
+// no pre-emphasis, no band normalization); the DCT stage does not rescale.
+
 struct MfccOptions {
   MelOptions mel;
   int n_mfcc = 13;

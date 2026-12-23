@@ -112,9 +112,12 @@ if(BUILD_oa_generation)
   oa_add_test(generation SOURCES unit/test_generation.cpp LIBS oa_generation)
 endif()
 if(BUILD_oa_asr)
-  oa_add_test(asr SOURCES unit/test_asr.cpp LIBS oa_asr oa_analysis oa_dnn oa_dsp oa_audiocodecs oa_core)
+  oa_add_test(asr SOURCES unit/test_asr.cpp LIBS oa_asr oa_analysis oa_dnn oa_dsp oa_audiocodecs oa_features oa_core)
   oa_add_test(moonshine SOURCES unit/test_moonshine.cpp LIBS oa_asr oa_dnn)
   target_include_directories(oa_test_moonshine PRIVATE "${PROJECT_SOURCE_DIR}/modules/asr/src")
+  # TASK-351 interop golden: the asr test reaches into the module-private
+  # kaldi_fbank.h the same way the moonshine suite does.
+  target_include_directories(oa_test_asr PRIVATE "${PROJECT_SOURCE_DIR}/modules/asr/src")
   if(WITH_ONNXRUNTIME)
     target_compile_definitions(oa_test_asr PRIVATE OA_WITH_ONNXRUNTIME=1)
     target_link_directories(oa_test_asr PRIVATE "${ONNXRUNTIME_ROOT}/lib")

@@ -7,6 +7,24 @@ references to `.growing/research/` paths point at the maintainer-local
 
 ## [Unreleased]
 
+### Added
+
+- **features**: the mel/mfcc public headers now state the front-end contract
+  outright — HTK mel scale (`2595·log10(1 + f/700)`), unnormalized triangles,
+  no pre-emphasis and no per-frame DC removal, symmetric-Hann window and
+  `n_fft/2` two-sided center padding, `fmin` default 0 (the kaldi convention
+  is 20 Hz), plus a table of the known systematic differences against
+  librosa / torchaudio (Slaney scale + area normalization) and the in-tree
+  kaldi front end (same HTK scale, but pre-emphasis 0.97, DC removal, povey
+  window, `FLT_EPSILON` log floor). `docs/modules.md` carries the same note
+  on the `features` row (TASK-351).
+- **tests**: an interop golden pins the shared subset of the two mel front
+  ends — the `features` and the ASR-private `kaldi_fbank` filterbanks are
+  compared band-for-bin against frozen HTK references, and the same kaldi
+  weights are summed + logged through both paths. The tolerances are tight
+  enough that switching either side to a Slaney scale fails the test
+  (TASK-351). No numerical behaviour changed.
+
 ## [1.10.2] - 2026-12-23
 
 Patch — internal convergence and a documentation/code hygiene sweep

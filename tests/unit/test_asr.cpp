@@ -1,13 +1,18 @@
 #include <oa/asr/asr.hpp>
 #include <oa/audiocodecs/io.hpp>
 #include <oa/dnn/dnn.hpp>
+#include <oa/features/mel.hpp>
+
+#include "kaldi_fbank.h"  // module-private (modules/asr/src on the include path)
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -292,10 +297,221 @@ std::string get_test_audio_path() {
   return std::string(OA_TESTDATA_DIR) + "/speech/sample-speech-short.wav";
 }
 
+// ── TASK-351: HTK mel-scale interop golden — frozen references ──────────────
+// The HTK scale in its two canonical float spellings: 2595·log10(1+f/700)
+// (features side) and the equivalent 1127·ln(1+f/700) (kaldi side). These
+// are FROZEN copies of the current conventions, transcribed independently of
+// the implementations under test so that swapping either side to a Slaney
+// scale (librosa / torchaudio style) moves every band edge and fails the
+// guards below. The float expressions deliberately mirror the production
+// ones so bin floors land bit-identically on the same libm.
+float ref_htk_hz_to_mel(float hz) { return 2595.f * std::log10(1.f + hz / 700.f); }
+float ref_htk_mel_to_hz(float mel) { return 700.f * (std::pow(10.f, mel / 2595.f) - 1.f); }
+float ref_kaldi_hz_to_mel(float hz) { return 1127.0f * std::log(1.0f + hz / 700.0f); }
+
+// Dense 80 x 257 replica of the features filterbank geometry (makeMelFilterbank
+// over n_fft=512 @ 16 kHz, fmin=20, fmax=7600): bin mapping floor((n_fft+1)·f/sr),
+// frequency-linear triangles over the clamped edge bins.
+std::vector<std::vector<float>> ref_features_filterbank() {
+  constexpr int n_mels = 80, n_fft = 512, sr = 16000;
+  const int n_bins = n_fft / 2 + 1;
+  const float mel_min = ref_htk_hz_to_mel(20.f);
+  const float mel_max = ref_htk_hz_to_mel(7600.f);
+  std::vector<int> bins(static_cast<std::size_t>(n_mels + 2));
+  for (int i = 0; i < n_mels + 2; ++i) {
+    const float m = mel_min + (mel_max - mel_min) * static_cast<float>(i) / static_cast<float>(n_mels + 1);
+    const float hz = ref_htk_mel_to_hz(m);
+    const int b = static_cast<int>(std::floor(static_cast<float>(n_fft + 1) * hz / static_cast<float>(sr)));
+    bins[static_cast<std::size_t>(i)] = std::min(std::max(b, 0), n_bins - 1);
+  }
+  std::vector<std::vector<float>> rows(static_cast<std::size_t>(n_mels),
+                                       std::vector<float>(static_cast<std::size_t>(n_bins), 0.f));
+  for (int m = 0; m < n_mels; ++m) {
+    const int left = bins[static_cast<std::size_t>(m)];
+    const int center = bins[static_cast<std::size_t>(m + 1)];
+    const int right = bins[static_cast<std::size_t>(m + 2)];
+    std::vector<float>& row = rows[static_cast<std::size_t>(m)];
+    for (int k = left; k < center; ++k) {
+      if (center != left) {
+        row[static_cast<std::size_t>(k)] = static_cast<float>(k - left) / static_cast<float>(center - left);
+      }
+    }
+    for (int k = center; k < right; ++k) {
+      if (right != center) {
+        row[static_cast<std::size_t>(k)] = static_cast<float>(right - k) / static_cast<float>(right - center);
+      }
+    }
+  }
+  return rows;
+}
+
+// Dense 80 x 257 replica of kaldi's make_kaldi_mel_filterbank: strict-interior
+// triangles (mel > left && mel < right), weights linear in the mel domain,
+// bins at sample_rate/512 spacing over the first 256 FFT bins (the nyquist
+// bin never participates), HTK scale.
+std::vector<std::vector<float>> ref_kaldi_filterbank() {
+  constexpr int feat = 80, n_fft_bins = 256, sr = 16000;
+  const float bin_width = static_cast<float>(sr) / 512.f;
+  const float mel_low = ref_kaldi_hz_to_mel(20.f);
+  const float mel_high = ref_kaldi_hz_to_mel(7600.f);
+  const float delta = (mel_high - mel_low) / (feat + 1);
+  std::vector<std::vector<float>> rows(static_cast<std::size_t>(feat),
+                                       std::vector<float>(257, 0.f));
+  for (int b = 0; b < feat; ++b) {
+    const float left = mel_low + b * delta;
+    const float center = mel_low + (b + 1) * delta;
+    const float right = mel_low + (b + 2) * delta;
+    for (int i = 0; i < n_fft_bins; ++i) {
+      const float mel = ref_kaldi_hz_to_mel(bin_width * static_cast<float>(i));
+      if (mel > left && mel < right) {
+        rows[static_cast<std::size_t>(b)][static_cast<std::size_t>(i)] =
+            (mel <= center) ? (mel - left) / (center - left)
+                            : (right - mel) / (right - center);
+      }
+    }
+  }
+  return rows;
+}
+
 }  // namespace
 
 int main() {
   std::cout << "test_asr: starting" << std::endl;
+
+  // ── TASK-351: HTK mel-scale interop golden — kaldi fbank vs features ──────
+  // Deliberately NOT end-to-end: the kaldi front end (kaldi_fbank.h) adds
+  // pre-emphasis 0.97, per-frame DC removal, a povey window, exclusion of the
+  // nyquist bin, strict-interior triangle edges and a FLT_EPSILON log floor —
+  // none of which exist in oa::features. What both code bases share is the
+  // "mel-filterbank weighted sum + natural log over the SAME power spectrum"
+  // subset, which is what this golden pins:
+  //   1. scale guards — both filterbank constructions are pinned band-for-bin
+  //      against the frozen HTK references above. A switch to the Slaney scale
+  //      on either side moves every band edge by ≥1e-2 in weight and fails.
+  //   2. application-subset equivalence — the SAME kaldi weights are summed +
+  //      logged both by a mirror of fbank_frame's last step and by
+  //      features::melFromSpectrogram(power=false, log_mel=true); the log
+  //      bases (both natural) and the weighting must agree per value.
+  //   3. a frozen summary vector (frame 0, selected bands).
+  // features::fbankFromSpectrogram is the linear-Hz, no-log sibling — not the
+  // same object as a mel fbank, so no cross-implementation assertion applies
+  // there (see spectral.hpp).
+  {
+    constexpr int kSr = 16000, kNfft = 512, kBins = kNfft / 2 + 1, kMels = 80, kFrames = 3;
+    // Guard tolerances: 1e-5 on filter weights absorbs float/FMA wobble but
+    // sits ~1000x below any Slaney-induced weight change; 1e-3 in the log
+    // domain absorbs float32-vs-double accumulation (~1e-5) while staying
+    // ~25x below the smallest HTK→Slaney value shift (≥0.017, median 0.25).
+    constexpr float kTolWeight = 1e-5f;
+    constexpr float kTolLog = 1e-3f;
+
+    // Fixed power spectrogram: deterministic, strictly positive, no randomness.
+    oa::Spectrogram power;
+    power.n_frames = kFrames;
+    power.n_bins = kBins;
+    power.n_fft = kNfft;
+    power.hop_length = 160;
+    power.source_format = oa::AudioFormat{kSr, 1};
+    power.data.assign(static_cast<std::size_t>(kFrames) * static_cast<std::size_t>(kBins), 0.f);
+    for (int t = 0; t < kFrames; ++t) {
+      for (int k = 0; k < kBins; ++k) {
+        power.at(t, k) = std::exp(-static_cast<float>(k) / 85.f) *
+                             (1.f + 0.25f * std::cos(0.37f * static_cast<float>(k) +
+                                                     1.3f * static_cast<float>(t))) +
+                         1e-3f;
+      }
+    }
+
+    // 1a. features filterbank == frozen HTK reference (dense compare).
+    auto fb_feat = oa::features::makeMelFilterbank(kMels, kNfft, kSr, 20.f, 7600.f);
+    CHECK(fb_feat.ok());
+    const auto ref_feat = ref_features_filterbank();
+    for (int m = 0; m < kMels; ++m) {
+      std::vector<float> row(static_cast<std::size_t>(kBins), 0.f);
+      for (int k = fb_feat->start[static_cast<std::size_t>(m)];
+           k < fb_feat->stop[static_cast<std::size_t>(m)]; ++k) {
+        row[static_cast<std::size_t>(k)] =
+            fb_feat->weights[static_cast<std::size_t>(fb_feat->offset[static_cast<std::size_t>(m)] +
+                                                      (k - fb_feat->start[static_cast<std::size_t>(m)]))];
+      }
+      for (int k = 0; k < kBins; ++k) {
+        CHECK(std::fabs(row[static_cast<std::size_t>(k)] -
+                        ref_feat[static_cast<std::size_t>(m)][static_cast<std::size_t>(k)]) <= kTolWeight);
+      }
+    }
+
+    // 1b. kaldi filterbank == frozen HTK reference (strict-interior, mel-linear).
+    const oa::asr::kaldi_fbank::KaldiMelFilterbank& kfb =
+        oa::asr::kaldi_fbank::make_kaldi_mel_filterbank();
+    const auto ref_kaldi = ref_kaldi_filterbank();
+    for (int b = 0; b < kMels; ++b) {
+      const std::size_t off = static_cast<std::size_t>(kfb.offset[static_cast<std::size_t>(b)]);
+      const std::vector<float>& w = kfb.weights[static_cast<std::size_t>(b)];
+      CHECK(off + w.size() <= static_cast<std::size_t>(kBins));
+      for (int k = 0; k < kBins; ++k) {
+        const float impl =
+            (static_cast<std::size_t>(k) >= off && static_cast<std::size_t>(k) < off + w.size())
+                ? w[static_cast<std::size_t>(k) - off]
+                : 0.f;
+        CHECK(std::fabs(impl - ref_kaldi[static_cast<std::size_t>(b)][static_cast<std::size_t>(k)]) <=
+              kTolWeight);
+      }
+    }
+
+    // 2. Application subset: same kaldi weights, two "weighted sum + log" paths.
+    // 2a. Mirror of fbank_frame's last step (float32 accumulation, ln with the
+    //     kaldi FLT_EPSILON floor).
+    std::vector<std::vector<float>> kaldi_log(static_cast<std::size_t>(kFrames),
+                                              std::vector<float>(static_cast<std::size_t>(kMels), 0.f));
+    for (int t = 0; t < kFrames; ++t) {
+      for (int b = 0; b < kMels; ++b) {
+        float energy = 0.f;
+        const std::size_t off = static_cast<std::size_t>(kfb.offset[static_cast<std::size_t>(b)]);
+        const std::vector<float>& w = kfb.weights[static_cast<std::size_t>(b)];
+        for (std::size_t j = 0; j < w.size(); ++j) {
+          energy += w[j] * power.at(t, static_cast<int>(off + j));
+        }
+        kaldi_log[static_cast<std::size_t>(t)][static_cast<std::size_t>(b)] =
+            std::log(std::max(energy, std::numeric_limits<float>::epsilon()));
+      }
+    }
+    // 2b. The same weights through features::melFromSpectrogram (power=false:
+    //     the input is already power; log_mel=true: natural log, 1e-10 floor).
+    oa::features::MelFilterbank adapted;
+    adapted.n_mels = kMels;
+    adapted.n_fft = kNfft;
+    adapted.sample_rate = kSr;
+    for (int b = 0; b < kMels; ++b) {
+      const std::size_t off = static_cast<std::size_t>(kfb.offset[static_cast<std::size_t>(b)]);
+      const std::vector<float>& w = kfb.weights[static_cast<std::size_t>(b)];
+      adapted.start.push_back(w.empty() ? 0 : static_cast<int>(off));
+      adapted.stop.push_back(w.empty() ? 0 : static_cast<int>(off + w.size()));
+      adapted.offset.push_back(static_cast<int>(adapted.weights.size()));
+      adapted.weights.insert(adapted.weights.end(), w.begin(), w.end());
+    }
+    auto mel = oa::features::melFromSpectrogram(power, adapted, false, true);
+    CHECK(mel.ok());
+    for (int t = 0; t < kFrames; ++t) {
+      for (int b = 0; b < kMels; ++b) {
+        CHECK(std::fabs(mel->at(t, b) -
+                        kaldi_log[static_cast<std::size_t>(t)][static_cast<std::size_t>(b)]) <= kTolLog);
+      }
+    }
+
+    // 3. Frozen summary vector: frame 0, bands {0, 1, 7, 40, 79} of the
+    //    kaldi-weighted log-fbank, printed from the implementation above
+    //    (both paths agreed to the last printed digit). A scale swap shifts
+    //    these by ≥0.017 (median 0.25), far outside kTolLog.
+    static constexpr int kSummaryBands[5] = {0, 1, 7, 40, 79};
+    static constexpr float kSummary[5] = {-0.298229f,   0.0415792689f, -0.399847806f,
+                                          0.0849469304f, -0.634741247f};
+    for (int i = 0; i < 5; ++i) {
+      CHECK(std::fabs(kaldi_log[0][static_cast<std::size_t>(kSummaryBands[i])] - kSummary[i]) <= kTolLog);
+      CHECK(std::fabs(mel->at(0, kSummaryBands[i]) - kSummary[i]) <= kTolLog);
+    }
+
+    std::cout << "test_asr: kaldi/features HTK mel interop golden OK" << std::endl;
+  }
 
   // ── Streaming state machine (TASK-275, fake backend — runs everywhere) ───
   // Window scheduling, chunk-boundary independence, finalize idempotence and

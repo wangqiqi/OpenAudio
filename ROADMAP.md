@@ -476,7 +476,7 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 | 领域 | 最优先吸收项 | 具体吸收物 | 代价 |
 |------|------------|-----------|------|
 | audio IO | AIFF 读取器 in-tree 自研 | 照 `wav_io.cpp` 模式加 `aiff_io.cpp`（FORM/COMM/SSND chunk、80-bit IEEE extended、大端 PCM）+ magic 分发；自研 = PD | S |
-| 特征 | mel 互操作声明 + kaldi 对齐 golden | `mel.hpp`/`mfcc.hpp` 公开头与 docs 明示 HTK scale 及与 librosa（Slaney+norm）/torchaudio 的已知差异表；`fbankFromSpectrogram` vs kaldi-native-fbank 逐值对照测试 + 参考向量 fixture（只借测试向量，不引代码） | S |
+| 特征 | mel 互操作声明 + kaldi 对齐 golden — **已落地（SPRINT-009 TASK-351）**：`mel.hpp`/`mfcc.hpp`/`docs/modules.md` 明示 HTK scale 与 librosa/torchaudio/kaldi 差异表；golden 落在 `tests/unit/test_asr.cpp`（features filterbank 与 kaldi filterbank 各自对冻结 HTK 参考逐 bin 比对 + 同一 kaldi 权重经两侧「加权 + 自然对数」逐值比对），容差紧到任一侧换 Slaney 必 fail；定稿未借外部参考向量 fixture（in-tree 冻结参考即可，零行为变化） | `mel.hpp`/`mfcc.hpp` 公开头与 docs 明示 HTK scale 及与 librosa（Slaney+norm）/torchaudio 的已知差异表；`fbankFromSpectrogram` vs kaldi-native-fbank 逐值对照测试 + 参考向量 fixture（只借测试向量，不引代码） | S |
 | 相关应用 | 麦克风实时流式 ASR demo | `samples/asr/live_transcribe`：组合既有 `AudioCapture` + `NeuralVad` + `StreamingRecognizer`（sherpa-onnx 官方 demo 交互形态，零新算法）——「能力已齐、展示未齐」的最大空档 | M |
 | 标注工具 | Praat TextGrid 互操作语料 + 嵌套 tier 行为声明 | Praat 产的真实 fixture（嵌套 interval tier、空 tier、Point tier、非常规刻度）入 corpus，钉住解析容错；嵌套层先声明「读时拍平/拒读」明确行为（现数据模型是扁平 Tier，`types.hpp:66-72`）；顺带 MFA（MIT）/stable-ts（MIT）/whisperX（BSD-2）导出兼容性 golden——本仓 CTM/TextGrid 导出能被三工具原样读回 | S-M |
 | 学习 | CAM++ 说话人嵌入 bundle（3D-Speaker，Apache-2.0） | ONNX 导出 → 新 bundle 族 + `analysis` 嵌入 API；解锁 diarization + RTTM speaker 自动预标两条线。顺路快赢：DNS-MOS（CC BY 4.0，恰在准入名单内）→ `analysis::dnsMos` 类 API，与 `estimateSnr` 互补 | M |
