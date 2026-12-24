@@ -90,6 +90,13 @@ function(oa_add_module name)
     OUTPUT_NAME "oa_${name}"
     EXPORT_NAME ${name}
   )
+
+  # Windows DLL builds: export all compiled symbols so a dependent module
+  # (e.g. oa_dsp.dll) can link against oa_core.lib without per-declaration
+  # __declspec(dllexport) annotations on every C++ header.
+  if(WIN32 AND BUILD_SHARED_LIBS)
+    set_target_properties(${_target} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+  endif()
 endfunction()
 
 function(oa_generate_umbrella_header)

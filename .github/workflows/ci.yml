@@ -453,8 +453,12 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   windows:
-    name: build-test (Windows)
+    name: build-test (Windows, ${{ matrix.linkage }})
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        linkage: [static, shared]
     defaults:
       run:
         shell: cmd
@@ -468,7 +472,8 @@ jobs:
             -DOPENAUDIO_BUILD_LIST=core,dsp,audiocodecs,features,analysis,capi,audioio ^
             -DOPENAUDIO_CAPI_SHARED=ON ^
             -DBUILD_OA_TESTS=ON ^
-            -DBUILD_OA_SAMPLES=OFF
+            -DBUILD_OA_SAMPLES=OFF ^
+            -DBUILD_SHARED_LIBS=${{ matrix.linkage == 'shared' && 'ON' || 'OFF' }}
 
       - name: Build
         run: cmake --build build --config Release -j
