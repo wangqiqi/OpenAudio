@@ -36,6 +36,10 @@ endif()
 
 if(BUILD_oa_audiocodecs)
   oa_add_test(audiocodecs SOURCES unit/test_audiocodecs.cpp LIBS oa_audiocodecs oa_core)
+  # TASK-353 (SPRINT-010): the decode-cap arithmetic test reaches into the
+  # module-private codecs_internal.hpp the same way the asr/moonshine suites
+  # reach into modules/asr/src.
+  target_include_directories(oa_test_audiocodecs PRIVATE "${PROJECT_SOURCE_DIR}/modules/audiocodecs/src")
 endif()
 
 if(BUILD_oa_audioio)
@@ -182,6 +186,18 @@ if(BUILD_oa_annotation AND BUILD_oa_audiocodecs)
     SOURCES fuzz/fuzz_replay.cpp
     LIBS oa_annotation oa_audiocodecs oa_core)
   target_compile_definitions(oa_test_fuzz_replay PRIVATE
+    OA_FUZZ_CORPUS_DIR="${PROJECT_SOURCE_DIR}/tests/fuzz/corpus"
+  )
+endif()
+
+if(BUILD_oa_audiocodecs)
+  # TASK-353 (SPRINT-010): resident OOM regression driver. Plain main on
+  # every toolchain (the fuzz_replay pattern); it only needs the decode
+  # path, not the annotation feeds, so it is not gated on BUILD_oa_annotation.
+  oa_add_test(oom_repro
+    SOURCES fuzz/oom_repro.cpp
+    LIBS oa_audiocodecs oa_core)
+  target_compile_definitions(oa_test_oom_repro PRIVATE
     OA_FUZZ_CORPUS_DIR="${PROJECT_SOURCE_DIR}/tests/fuzz/corpus"
   )
 endif()

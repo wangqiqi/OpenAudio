@@ -1,5 +1,7 @@
 #include <oa/audiocodecs/audiocodecs.hpp>
 
+#include "codecs_internal.hpp"  // module-private (modules/audiocodecs/src on the include path)
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -970,6 +972,33 @@ int main() {
     CHECK(file.status().message().find("bad format") != std::string::npos);
     std::remove(hostile.c_str());
     std::cout << "test_audiocodecs: hostile sample_rate rejected via Status (mem+file)"
+              << std::endl;
+  }
+
+  {
+    // TASK-353 (SPRINT-010): decode-cap arithmetic. decoded_pcm_within_cap
+    // is the single overflow-safe gate every decode path consults before
+    // allocating; pin its boundaries so a refactor cannot reintroduce a
+    // frames*channels*4 overflow (the 4.43 GB-from-2390-bytes OOM).
+    using oa::audiocodecs::decoded_pcm_within_cap;
+    using oa::audiocodecs::kMaxDecodedPcmBytes;
+    CHECK(kMaxDecodedPcmBytes == 1073741824ull);
+    // Mono: exactly-at-cap passes, one frame over fails.
+    CHECK(decoded_pcm_within_cap(kMaxDecodedPcmBytes / 4, 1));
+    CHECK(!decoded_pcm_within_cap(kMaxDecodedPcmBytes / 4 + 1, 1));
+    // Stereo: cap / 8 frames.
+    CHECK(decoded_pcm_within_cap(kMaxDecodedPcmBytes / 8, 2));
+    CHECK(!decoded_pcm_within_cap(kMaxDecodedPcmBytes / 8 + 1, 2));
+    // Hostile counts must be rejected by the division-based check, never wrap.
+    CHECK(!decoded_pcm_within_cap(1ull << 62, 1));
+    CHECK(!decoded_pcm_within_cap(1ull << 62, 1000));
+    CHECK(!decoded_pcm_within_cap(~0ull, 2));
+    // Defensive: non-positive channels never pass.
+    CHECK(!decoded_pcm_within_cap(0, 0));
+    CHECK(!decoded_pcm_within_cap(1000, -1));
+    // The rejection message names the cap (Done-when contract).
+    CHECK(oa::audiocodecs::decoded_pcm_cap_message().find("1073741824") != std::string::npos);
+    std::cout << "test_audiocodecs: decode-cap arithmetic boundaries + overflow safety"
               << std::endl;
   }
 

@@ -35,6 +35,14 @@ StatusOr<AudioBuffer> drain_drmp3(drmp3* mp3, const char* ctx) {
     drmp3_uninit(mp3);
     return Status::error(StatusCode::IoError, std::string(ctx) + "mp3: stream too large");
   }
+  if (!decoded_pcm_within_cap(total, channels)) {
+    // SPRINT-010: the claimed frame count is stream-controlled (Xing/Info
+    // tag) — the INT_MAX pin above still admits total*channels*4 bytes far
+    // past physical memory (a 2390-byte crafted input measured 4.43 GB RSS).
+    drmp3_uninit(mp3);
+    return Status::error(StatusCode::OutOfMemory,
+                         std::string(ctx) + "mp3: " + decoded_pcm_cap_message());
+  }
   AudioFormat af;
   af.sample_rate = sample_rate;
   af.num_channels = channels;

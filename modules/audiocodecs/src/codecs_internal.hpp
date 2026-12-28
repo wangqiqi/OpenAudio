@@ -12,6 +12,34 @@
 namespace oa {
 namespace audiocodecs {
 
+// Decode-time PCM allocation cap (SPRINT-010: OOM DoS hardening). A crafted
+// stream can claim a huge frame count (MP3 Xing/Info tag) or accumulate PCM
+// without bound inside a decode callback (FLAC/Opus/OGG write loops), so
+// every decode path checks the prospective frames*channels*sizeof(float)
+// against this cap before allocating. 1 GiB keeps the worst case under the
+// CI fuzz rss_limit_mb=2048 with ASan shadow headroom; the value and its
+// re-review rules are frozen in .growing/plan.md SPRINT-010.
+constexpr std::uint64_t kMaxDecodedPcmBytes = 1ull << 30;  // 1073741824
+
+/// True when decoding `frames` interleaved float32 frames across `channels`
+/// channels stays within kMaxDecodedPcmBytes. Overflow-safe by construction:
+/// compares via division, never forms frames*channels*4 (hostile counts like
+/// 2^62 would overflow). Callers validate the stream format first
+/// (channels > 0); the guard here is defensive.
+inline bool decoded_pcm_within_cap(std::uint64_t frames, int channels) {
+  if (channels <= 0) {
+    return false;
+  }
+  const std::uint64_t bytes_per_frame = static_cast<std::uint64_t>(channels) * 4ull;
+  return frames <= kMaxDecodedPcmBytes / bytes_per_frame;
+}
+
+/// The canonical over-cap rejection fragment (callers prefix their ctx and
+/// format name): names the cap bound so tests and users can pin it exactly.
+inline std::string decoded_pcm_cap_message() {
+  return "decoded pcm exceeds " + std::to_string(kMaxDecodedPcmBytes) + "-byte cap";
+}
+
 // Full-buffer WAV decode (RIFF/WAVE, PCM 8/16/24/32-bit + float32).
 StatusOr<AudioBuffer> decode_wav_bytes(const std::uint8_t* data, std::size_t size);
 
