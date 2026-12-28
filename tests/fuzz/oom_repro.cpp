@@ -65,19 +65,19 @@ const OomCase kOomCases[] = {
 int main() {
   for (const OomCase& c : kOomCases) {
     const std::string path = std::string(OA_FUZZ_CORPUS_DIR) + "/" + c.rel_path;
-  std::ifstream f(path, std::ios::binary);
+    std::ifstream f(path, std::ios::binary);
     if (!f) {
       std::cerr << "FAIL: cannot open regression corpus file: " << path << std::endl;
       ++g_failures;
       continue;
     }
-  const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(f)),
-                                        std::istreambuf_iterator<char>());
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(f)),
+                                            std::istreambuf_iterator<char>());
 
-  const auto t0 = std::chrono::steady_clock::now();
+    const auto t0 = std::chrono::steady_clock::now();
     const auto r = oa::audiocodecs::decodeMemory(bytes.data(), bytes.size(), c.hint_ext);
-  const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                              std::chrono::steady_clock::now() - t0).count();
+    const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - t0).count();
 
     CHECK(!r.ok());
     if (!r.ok()) {
