@@ -22,6 +22,15 @@ references to `.growing/research/` paths point at the maintainer-local
   OOM artifact is pinned as a corpus regression
   (`tests/fuzz/corpus/mp3/regression_oom_xing.mp3`) with a resident
   driver (`oa_test_oom_repro`).
+- **audiocodecs**: the OGG Vorbis surface now caps every stb_vorbis-internal
+  allocation (setup + decode temp) through a fixed 64 MB buffer — a second
+  libFuzzer OOM (CI run 52260701299) had a 2497-byte crafted comment header
+  claim ~2 GB string lengths, driving a 2.05 GB peak RSS through stb's
+  overcommitted allocation and its EOF-blind fill loop. Overflow is now
+  rejected before any page is touched, with `StatusCode::OutOfMemory`
+  naming the cap (`67108864`); the artifact is pinned as a corpus
+  regression (`tests/fuzz/corpus/ogg/regression_oom_comment.ogg`). Measured
+  peak RSS: 2,093,824 KB → 3,584 KB.
 
 ## [1.10.3] - 2026-12-28
 

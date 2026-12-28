@@ -431,6 +431,13 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 |----|------|----------|-------------------|
 | test_audiocodecs `bad_opus` 用例嗅探错路由：`OpusHead` 在偏移 205 > 嗅探窗 100（`format.cpp:157-166`），用例实际钉住 OGG 表面而非 opus_io | **已记账未修（SPRINT-010 审查发现，Medium）**：Opus 表面损坏契约已由 `:939` 修复用例覆盖（OpusHead 入嗅探窗 + `opus:` 消息断言）；既有用例断言仍成立（干净拒绝）但标签误导 | 测试意图标注问题，无生产风险；修复属既有测试函数体改动，按 Sprint 纪律不夹带 | 下次触及 test_audiocodecs Opus 块时：把 OpusHead 移入嗅探窗、断言改钉 opus 表面，或将用例重标为 OGG 表面测试 |
 
+### 新增记账（SPRINT-011，2026-12-28）
+
+| 债 | 现状 | 可欠原因 | 必须收敛的触发条件 |
+|----|------|----------|-------------------|
+| OGG setup 硬帽的 64MB 依据基于当前 vendored stb_vorbis 的结构性界（CODEBOOK_LIMIT=2^18、ch≤16、part_size≤max_vector→temp≤8.4MB） | **已记账（SPRINT-011 TASK-357）**：`ogg_io.cpp` `kStbAllocBufferBytes`，依据+探针实证在 plan 归档 | 界由 stb 源码保证，当前版本成立；合法 fixture 实测仅需 0.2MB | stb_vorbis.c 版本升级时重审帽值与界假设 |
+| OGG 成功路径 pcm→AudioBuffer 拷贝瞬时双峰值（合法 ~51 分钟立体声 = 2×1GiB） | **已记账（SPRINT-010/011 披露）**：非 DoS（fuzz 级输入累积不到 1GiB），属内存效率问题 | 修复属「真·分块解码」范畴（SPRINT-012 候选已列） | 真·分块解码 sprint 立项时一并解决 |
+
 ### 待用户拍板
 
 1. **First Batch 范围**：以上 FB-1~8 是否照单全收？FB-4（MP3/OGG fuzz）改动量 S-M 最大，可单独排。
