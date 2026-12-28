@@ -9,7 +9,7 @@ All audio here is **CC0 / public domain** or **generated in-tree**.
 | Path | Content | License |
 |------|---------|---------|
 | `speech/` | Synthetic English speech + transcript (16 kHz mono PCM) | CC0 |
-| `formats/` | Tiny WAV / MP3 / OGG for demux smoke tests + generated MP3/OGG/FLAC/Opus decode tones + generated AIFF/AIFF-C tones | CC0 / PD (tones) |
+| `formats/` | Tiny WAV / MP3 / OGG for demux smoke tests + generated MP3/OGG/FLAC/Opus decode tones + generated AIFF/AIFF-C tones + guard-rejection fixtures (SPRINT-010) | CC0 / PD |
 | `music/` | 10 s stereo cut of Bach *Goldberg* Aria | CC0 |
 | `synthetic/` | Tone / chirp / silence | Public domain (OpenAudio) |
 

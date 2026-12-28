@@ -156,6 +156,11 @@ Status frame_layout(const AiffFormatInfo& info, std::uint32_t pcm_size, AudioFor
     // over-int frame count (same guard as the WAV path).
     return Status::error(StatusCode::IoError, "aiff: sample frame count out of range");
   }
+  if (!decoded_pcm_within_cap(frames, af.num_channels)) {
+    // SPRINT-010: defence-in-depth cap, same rationale as the WAV path —
+    // the COMM/SSND cross-check above pins frames to the real payload.
+    return Status::error(StatusCode::OutOfMemory, "aiff: " + decoded_pcm_cap_message());
+  }
   n_frames = static_cast<int>(frames);
   return Status::OK();
 }

@@ -143,6 +143,13 @@ Status frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFor
     // would throw past StatusOr/C ABI (review-2026-12 FB-6).
     return Status::error(StatusCode::IoError, "wav: data chunk too large");
   }
+  if (!decoded_pcm_within_cap(frames, af.num_channels)) {
+    // SPRINT-010: defence-in-depth cap. The truncation guards pin data_size
+    // to the real input, so tripping this needs >256 MB of genuine PCM; its
+    // job is to keep a future guard regression from reopening the
+    // frames*channels*4 allocation hole (the MP3 path proved it is real).
+    return Status::error(StatusCode::OutOfMemory, "wav: " + decoded_pcm_cap_message());
+  }
   n_frames = static_cast<int>(frames);
   return Status::OK();
 }
