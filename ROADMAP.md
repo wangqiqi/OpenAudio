@@ -425,6 +425,12 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 | json.cpp 799 行 | **已拆（SPRINT-003 TASK-328）**：主文件 190 行 + 私有 `json_parser` / `json_schema` 两个 TU | — | — |
 | gui 窗口后端无接口（自由函数 run_x11） | **已抽象（SPRINT-003 TASK-330）**：私有 `WindowBackend` 接口，`run_x11` 变分派入口；公开面零扩 | — | Wayland/Win32 第二后端出现时实现该接口（先写 ADR） |
 
+### 新增记账（SPRINT-010，2026-12-28）
+
+| 债 | 现状 | 可欠原因 | 必须收敛的触发条件 |
+|----|------|----------|-------------------|
+| test_audiocodecs `bad_opus` 用例嗅探错路由：`OpusHead` 在偏移 205 > 嗅探窗 100（`format.cpp:157-166`），用例实际钉住 OGG 表面而非 opus_io | **已记账未修（SPRINT-010 审查发现，Medium）**：Opus 表面损坏契约已由 `:939` 修复用例覆盖（OpusHead 入嗅探窗 + `opus:` 消息断言）；既有用例断言仍成立（干净拒绝）但标签误导 | 测试意图标注问题，无生产风险；修复属既有测试函数体改动，按 Sprint 纪律不夹带 | 下次触及 test_audiocodecs Opus 块时：把 OpusHead 移入嗅探窗、断言改钉 opus 表面，或将用例重标为 OGG 表面测试 |
+
 ### 待用户拍板
 
 1. **First Batch 范围**：以上 FB-1~8 是否照单全收？FB-4（MP3/OGG fuzz）改动量 S-M 最大，可单独排。
