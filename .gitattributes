@@ -3,3 +3,8 @@
 # never convert their line endings on any platform — a CRLF smudge on
 # Windows checkouts breaks the transcript hash (seen 2026-12-13).
 samples/testdata/** -text
+
+# Same rule for the fuzz corpus (tests/fuzz/corpus/SHA256SUMS, verified by
+# oa_test_fuzz_corpus_sha256 on every ctest run): a CRLF smudge on Windows
+# checkouts broke the corpus hash in CI (run 51238133879, FOLLOWUP-CI-1).
+tests/fuzz/corpus/** -text
