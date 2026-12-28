@@ -45,8 +45,18 @@ StatusOr<AudioBuffer> drain_stb_vorbis(stb_vorbis* handle, const char* ctx) {
       return Status::error(StatusCode::IoError,
                            std::string(ctx) + "ogg: channel count changed mid-stream");
     }
-    pcm.insert(pcm.end(), outputs[0],
-               outputs[0] + static_cast<std::size_t>(n) * static_cast<std::size_t>(channels));
+    // SPRINT-010 (TASK-355): early stop — the scratch vector must not grow
+    // past the decode cap. Vorbis has no cheap pre-count (header note), so
+    // the accumulation loop is the only place a hostile stream can be cut
+    // off before the single AudioBuffer allocation.
+    const std::size_t add =
+        static_cast<std::size_t>(n) * static_cast<std::size_t>(channels);
+    if (pcm.size() + add > kMaxDecodedPcmBytes / sizeof(float)) {
+      stb_vorbis_close(handle);
+      return Status::error(StatusCode::OutOfMemory,
+                           std::string(ctx) + "ogg: " + decoded_pcm_cap_message());
+    }
+    pcm.insert(pcm.end(), outputs[0], outputs[0] + add);
     frames += n;
   }
   stb_vorbis_close(handle);
@@ -57,6 +67,12 @@ StatusOr<AudioBuffer> drain_stb_vorbis(stb_vorbis* handle, const char* ctx) {
   if (frames > static_cast<long>(std::numeric_limits<int>::max())) {
     // Same int-frame ceiling as the WAV/MP3 paths (review-2026-12 FB-6).
     return Status::error(StatusCode::IoError, std::string(ctx) + "ogg: stream too large");
+  }
+  if (!decoded_pcm_within_cap(static_cast<std::uint64_t>(frames), channels)) {
+    // SPRINT-010: pre-allocation re-check — the loop guard above already
+    // bounds it; this keeps the allocation site self-defending.
+    return Status::error(StatusCode::OutOfMemory,
+                         std::string(ctx) + "ogg: " + decoded_pcm_cap_message());
   }
   AudioFormat af;
   af.sample_rate = sample_rate;

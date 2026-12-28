@@ -83,6 +83,7 @@ struct OpusStream {
   std::vector<float> scratch;    // per-packet decode buffer
   std::string error;
   bool head_seen = false;
+  bool cap_exceeded = false;  // SPRINT-010: pcm accumulation hit the decode cap
   bool granule_seen = false;     // last page granule (48 kHz PCM samples)
   std::uint64_t granule_end = 0;
 
@@ -130,6 +131,15 @@ struct OpusStream {
                                     kMaxPacketSamples, 0);
     if (n < 0) {
       error = "opus: corrupt packet (opus error " + std::to_string(n) + ")";
+      return false;
+    }
+    // SPRINT-010 (TASK-355): early stop. kMaxPendingBytes bounds ONE packet
+    // (S-6), but a stream of many small packets could otherwise accumulate
+    // pcm without bound; finish_opus's granule min() trims, it does not
+    // bound the accumulation.
+    const std::size_t add = static_cast<std::size_t>(n) * static_cast<std::size_t>(channels);
+    if (pcm.size() + add > kMaxDecodedPcmBytes / sizeof(float)) {
+      cap_exceeded = true;
       return false;
     }
     pcm.insert(pcm.end(), scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(n) * channels);
@@ -243,6 +253,12 @@ StatusOr<AudioBuffer> finish_opus(OpusStream& stream, const char* ctx_prefix) {
     // Same int-frame ceiling as the WAV/MP3/OGG/FLAC paths (review-2026-12 FB-6).
     return Status::error(StatusCode::IoError, std::string(ctx_prefix) + "opus: stream too large");
   }
+  if (!decoded_pcm_within_cap(static_cast<std::uint64_t>(frames), stream.channels)) {
+    // SPRINT-010: pre-allocation re-check (the packet guard above bounds
+    // it; this keeps the allocation site self-defending).
+    return Status::error(StatusCode::OutOfMemory,
+                         std::string(ctx_prefix) + "opus: " + decoded_pcm_cap_message());
+  }
   AudioFormat af;
   af.sample_rate = kOpusNativeRate;
   af.num_channels = stream.channels;
@@ -257,6 +273,10 @@ StatusOr<AudioBuffer> finish_opus(OpusStream& stream, const char* ctx_prefix) {
 StatusOr<AudioBuffer> decode_opus_ogg(const std::uint8_t* data, std::size_t size) {
   OpusStream stream;
   if (!ogg_walk_packets(data, size, stream)) {
+    if (stream.cap_exceeded) {
+      return Status::error(StatusCode::OutOfMemory,
+                           "decodeMemory: opus: " + decoded_pcm_cap_message());
+    }
     return Status::error(StatusCode::IoError,
                          std::string("decodeMemory: ") +
                              (stream.error.empty() ? std::string("opus: invalid stream")
@@ -286,6 +306,9 @@ StatusOr<AudioBuffer> read_opus_file(const std::string& filename) {
   }
   OpusStream stream;
   if (!ogg_walk_packets(bytes.data(), bytes.size(), stream)) {
+    if (stream.cap_exceeded) {
+      return Status::error(StatusCode::OutOfMemory, "read: opus: " + decoded_pcm_cap_message());
+    }
     return Status::error(StatusCode::IoError,
                          std::string("read: ") +
                              (stream.error.empty() ? std::string("opus: invalid stream")

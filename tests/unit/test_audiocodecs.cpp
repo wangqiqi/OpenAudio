@@ -800,6 +800,19 @@ int main() {
         CHECK(!bad_bits.message().empty());
       }
     }
+
+    // TASK-355 (SPRINT-010): the cap wiring must not change corrupt-stream
+    // semantics — clean IoError with the message set. The cap itself needs
+    // >256 MB of genuine PCM to trigger (arithmetic pinned unit-side,
+    // TASK-353); this pins the rejection channel the cap rides on.
+    {
+      std::vector<std::uint8_t> bad = {'f', 'L', 'a', 'C'};
+      bad.insert(bad.end(), 64, 0xA5);
+      auto r = oa::audiocodecs::decodeMemory(bad.data(), bad.size(), "");
+      CHECK(!r.ok());
+      CHECK(r.status().code() == oa::StatusCode::IoError);
+      CHECK(!r.status().message().empty());
+    }
 #endif  // OA_HAVE_FLAC
 
 #ifdef OA_HAVE_OPUS
@@ -918,6 +931,18 @@ int main() {
         CHECK(!bad_br.ok());
         CHECK(!bad_br.message().empty());
       }
+    }
+
+    // TASK-355 (SPRINT-010): same contract on the Opus side — corrupt
+    // streams reject cleanly with IoError; the cap rides the same channel
+    // (and reports OutOfMemory when it fires, unreachable from small files).
+    {
+      std::vector<std::uint8_t> bad = {'O', 'g', 'g', 'S', 0};
+      bad.insert(bad.end(), 64, 0x5A);
+      auto r = oa::audiocodecs::decodeMemory(bad.data(), bad.size(), "");
+      CHECK(!r.ok());
+      CHECK(r.status().code() == oa::StatusCode::IoError);
+      CHECK(!r.status().message().empty());
     }
 #endif  // OA_HAVE_OPUS
   }

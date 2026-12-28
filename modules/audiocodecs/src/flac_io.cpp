@@ -25,6 +25,7 @@ struct FlacContext {
   int sample_rate = 0;
   int channels = 0;
   bool has_error = false;
+  bool cap_exceeded = false;  // SPRINT-010: write callback hit the decode cap
   std::vector<float> pcm;
 };
 
@@ -39,6 +40,16 @@ FLAC__StreamDecoderWriteStatus flac_write(const FLAC__StreamDecoder*,
     return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
   }
   const float scale = ldexpf(1.0f, bps - 1);  // 2^(bps-1), same as WAV paths
+  // SPRINT-010 (TASK-355): early stop in the write callback. The frames ==
+  // actual-decoded-count invariant bounds the FINAL allocation, not the
+  // accumulation: a hostile stream can feed the decoder forever, so the
+  // callback cuts it off at the cap instead of growing ctx->pcm unboundedly.
+  const std::size_t add =
+      static_cast<std::size_t>(channels) * static_cast<std::size_t>(frame->header.blocksize);
+  if (ctx->pcm.size() + add > kMaxDecodedPcmBytes / sizeof(float)) {
+    ctx->cap_exceeded = true;
+    return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+  }
   for (int c = 0; c < channels; ++c) {
     for (unsigned i = 0; i < frame->header.blocksize; ++i) {
       ctx->pcm.push_back(static_cast<float>(input[c][i]) / scale);
@@ -85,6 +96,12 @@ FLAC__StreamDecoderReadStatus flac_read(const FLAC__StreamDecoder*, FLAC__byte b
 StatusOr<AudioBuffer> finish_flac(FlacContext ctx, FLAC__StreamDecoder* decoder,
                                   const char* ctx_prefix) {
   FLAC__stream_decoder_delete(decoder);
+  if (ctx.cap_exceeded) {
+    // SPRINT-010: the callback's early stop outranks the generic corrupt
+    // report — name the cap on the OutOfMemory channel.
+    return Status::error(StatusCode::OutOfMemory,
+                         std::string(ctx_prefix) + "flac: " + decoded_pcm_cap_message());
+  }
   if (ctx.sample_rate <= 0 || ctx.channels <= 0) {
     return Status::error(StatusCode::IoError, std::string(ctx_prefix) + "flac: missing StreamInfo");
   }
@@ -99,6 +116,12 @@ StatusOr<AudioBuffer> finish_flac(FlacContext ctx, FLAC__StreamDecoder* decoder,
   if (frames > static_cast<long>(std::numeric_limits<int>::max())) {
     // Same int-frame ceiling as the WAV/MP3/OGG paths (review-2026-12 FB-6).
     return Status::error(StatusCode::IoError, std::string(ctx_prefix) + "flac: stream too large");
+  }
+  if (!decoded_pcm_within_cap(static_cast<std::uint64_t>(frames), ctx.channels)) {
+    // SPRINT-010: pre-allocation re-check (the callback guard already
+    // bounds it; this keeps the allocation site self-defending).
+    return Status::error(StatusCode::OutOfMemory,
+                         std::string(ctx_prefix) + "flac: " + decoded_pcm_cap_message());
   }
   AudioFormat af;
   af.sample_rate = ctx.sample_rate;
