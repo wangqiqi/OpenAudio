@@ -18,6 +18,38 @@ function(oa_add_test name)
   target_compile_definitions(${_exe} PRIVATE
     OA_TESTDATA_DIR="${OA_TESTDATA_DIR}"
   )
+  # Shared-library runtime deployment: the Windows loader only searches the
+  # EXE's own directory (and PATH) for DLLs, but module DLLs land in
+  # build/modules/<m>/<Config>/. A missing DLL pops the 0xc0000135 error
+  # dialog, which a non-interactive runner cannot dismiss — ctest hangs
+  # until timeout with zero output (the "Windows, shared" leg: 12/12 tests,
+  # runs 52260701299/52276290767). The oa_test_capi point fix further down
+  # predates this general case and misses transitive module DLLs (oa_capi.dll
+  # -> oa_features.dll ...), which is why oa_test_capi kept timing out too.
+  # Copy every enabled shared module DLL next to each test EXE — the full
+  # transitive set, since any module DLL may appear in an EXE's dependency
+  # graph. ($<TARGET_RUNTIME_DLLS> would be exact but expands to nothing
+  # outside Windows DLL builds — measured empty on Linux, CMake 3.22.)
+  # Over-copying is harmless (copy_if_different, tiny files); Linux keeps
+  # using its build-tree RPATH and ignores the copies. Static builds skip
+  # the block entirely (no shared DLLs exist to deploy).
+  if(BUILD_SHARED_LIBS)
+    set(_oa_shared_dlls "")
+    foreach(_m ${OA_ENABLED_MODULES})
+      if(TARGET oa_${_m})
+        get_target_property(_oa_m_type oa_${_m} TYPE)
+        if(_oa_m_type STREQUAL "SHARED_LIBRARY")
+          list(APPEND _oa_shared_dlls $<TARGET_FILE:oa_${_m}>)
+        endif()
+      endif()
+    endforeach()
+    if(_oa_shared_dlls)
+      add_custom_command(TARGET ${_exe} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${_oa_shared_dlls} $<TARGET_FILE_DIR:${_exe}>
+        COMMENT "Deploy runtime DLLs next to ${_exe}")
+    endif()
+  endif()
   add_test(NAME ${_exe} COMMAND ${_exe})
 endfunction()
 
