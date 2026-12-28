@@ -456,6 +456,7 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 | A-8 | **generation 空壳模块**：仅 core 依赖、无实现；占位模块易被当杂物间（已在依赖表注释记账） | `cmake/OpenAudioOptions.cmake:33` | Low | — | 保持现状；实装时按账本二选一（删或补实现） |
 | A-9 | **opus_io 第 5 份原子写实现（2026-12-23 销账审计新发现）**：`write_opus_file` 尾部内联 tmp+rename，与 wav_io 原实现同构（错误文案同款）；TASK-327 收敛时漏网——藏在 `WITH_OPUS` 可选构建后，默认构建不编译，两轮排查（技术债表 + 架构评审）均未覆盖 | `modules/audiocodecs/src/opus_io.cpp:446-465` | Medium | S | **已收敛（SPRINT-007 TASK-343）**：改调共享 `internal/oa_internal/atomic_write.hpp`，WITH_OPUS=ON 真实编译验证（libopus-dev 本地解包）零新增警告；全仓原子写终归唯一实现（grep 实证） |
 | A-10 | **gui 三个零调用公开 setter**：`set_waveform_color` / `set_cursor_color`（`waveform_view.hpp`）、`set_timeline`（`annotation_layer.hpp`）仓内零引用——公开 API 面（v1.x 冻结），用户拍板保留 | `modules/gui/include/oa/gui/waveform_view.hpp:41,43`、`annotation_layer.hpp:46` | Low | S | 保留+头注释标注「No in-tree consumer」（SPRINT-008 TASK-350 落地）；触发条件：真实消费者出现时补文档示例，或下下个 minor 议删（breaking，需 CHANGELOG Removed） |
+| A-11 | **GCC 15.2 libstdc++ `-Wfree-nonheap-object` 既有诊断**：conda GCC 15.2.0 的 `bits/new_allocator.h:172` 对 `std::vector<unsigned char>` 析构报误报类警告（`tests/unit/test_fuzz_parsers.cpp:228` 内联触发）；v1.10.3 发版验证实证非新增——该文件与 `CMakeLists.txt` 在 v1.10.2..HEAD 区间 git diff 为空（同源码 + 同工具链 + 同旗标 ⇒ 同诊断），不触「零新增警告」闸 | `tests/unit/test_fuzz_parsers.cpp:228`（触发源；诊断位置在工具链头，非仓内文件） | Low | S | 记账不修（FOLLOWUP-GCC15）；触发条件：其他工具链复现、或引入 `-Werror` 时修 |
 
 **建议 SPRINT-004（最基础批）**：A-3 + A-1 + A-2 + A-6——全是 S 改动量、零业务行为变化的地基项：
 把发布闭环补完整（pin）、把设计理由钉进仓库（ADR 摘要）、把共享树的规矩写死（准入判据）、把最后一份原子写副本收编。A-4 依赖 CI 跑完，随批检查。A-5/A-7/A-8 纯记账不排期。
