@@ -7,6 +7,14 @@ references to `.growing/research/` paths point at the maintainer-local
 
 ## [Unreleased]
 
+## [1.10.3] - 2026-12-28
+
+Patch — the in-tree AIFF / AIFF-C reader lands and the mel front-end
+contract is pinned (SPRINT-009, TASK-351~352; the only public-surface
+addition is the `kAiff` format enum); the Windows shared-build symbol
+export plus the fuzz-corpus line-ending pin (FOLLOWUP-CI-1, run
+51238133879) harden the Windows CI path.
+
 ### Added
 
 - **audiocodecs**: an in-tree AIFF / AIFF-C reader (`aiff_io.cpp`, no
@@ -42,6 +50,31 @@ references to `.growing/research/` paths point at the maintainer-local
   weights are summed + logged through both paths. The tolerances are tight
   enough that switching either side to a Slaney scale fails the test
   (TASK-351). No numerical behaviour changed.
+- **docs**: the ROADMAP ledgers the 2026-12-23 five-domain
+  external-absorption survey (audio IO / features / applications /
+  annotation tools / learning) as v1.x exploration-round candidates; the
+  rejection items carry verified licenses and are ledgered so they are
+  not re-surveyed.
+
+### Changed
+
+- **packaging**: the vcpkg port, Homebrew formula and `examples/consumer`
+  pins refresh to the v1.10.2 tarball, closing the lockstep window that
+  release opened; the consumer README's pinned-tag note follows.
+
+### Fixed
+
+- **build**: Windows shared (DLL) builds export all compiled module
+  symbols (`WINDOWS_EXPORT_ALL_SYMBOLS` in `oa_add_module`), so a
+  dependent module such as `oa_dsp.dll` links against `oa_core.lib`
+  without per-declaration `__declspec(dllexport)` annotations; the
+  Windows CI job gains a static/shared linkage matrix that builds and
+  tests both.
+- **ci**: `.gitattributes` pins `tests/fuzz/corpus/** -text` — a CRLF
+  smudge on Windows checkouts broke the corpus `SHA256SUMS` hash that
+  `oa_test_fuzz_corpus_sha256` verifies on every ctest run (CI run
+  51238133879, FOLLOWUP-CI-1); the same rule the repo already applies
+  to `samples/testdata/**`.
 
 ## [1.10.2] - 2026-12-23
 
