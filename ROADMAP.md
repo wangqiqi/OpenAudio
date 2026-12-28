@@ -437,6 +437,7 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 |----|------|----------|-------------------|
 | OGG setup 硬帽的 64MB 依据基于当前 vendored stb_vorbis 的结构性界（CODEBOOK_LIMIT=2^18、ch≤16、part_size≤max_vector→temp≤8.4MB） | **已记账（SPRINT-011 TASK-357）**：`ogg_io.cpp` `kStbAllocBufferBytes`，依据+探针实证在 plan 归档 | 界由 stb 源码保证，当前版本成立；合法 fixture 实测仅需 0.2MB | stb_vorbis.c 版本升级时重审帽值与界假设 |
 | OGG 成功路径 pcm→AudioBuffer 拷贝瞬时双峰值（合法 ~51 分钟立体声 = 2×1GiB） | **已记账（SPRINT-010/011 披露）**：非 DoS（fuzz 级输入累积不到 1GiB），属内存效率问题 | 修复属「真·分块解码」范畴（SPRINT-012 候选已列） | 真·分块解码 sprint 立项时一并解决 |
+| 近帽敌意流 → 解码 temp NULL 崩溃路径：敌意流可把 setup 消耗推到接近 64MB 帽后「恰好成功」，此时解码 temp（≤8.4MB）走 `temp_block_array`→`make_block_array`（stb_vorbis.c:944、947-955、2145-2147）无 NULL 检查 → 崩溃而非干净拒绝 | **已记账未修（SPRINT-011 审查 Low-2）**：固定帽方案固有——敌意 setup 消耗总可逼近帽，帽尺寸调大只是抬高门槛；根治需 patch stb（禁区）。严重度严格优于修复前（RSS 有界 64MB，修复前 2.05GB 无界） | 需精确恶意调参（setup 恰低于帽且流仍可解码）；CI fuzz job 为探测网 | stb_vorbis.c 版本升级、或 CI fuzz job 命中该路径 → 评估 oa 层 codebook 头预校验或申请 patch 授权 |
 
 ### 待用户拍板
 
