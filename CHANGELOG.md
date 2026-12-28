@@ -7,6 +7,22 @@ references to `.growing/research/` paths point at the maintainer-local
 
 ## [Unreleased]
 
+### Fixed
+
+- **audiocodecs**: all six decode surfaces (MP3, WAV both paths, AIFF,
+  FLAC, Opus, OGG Vorbis) now cap decode-time PCM allocation at 1 GiB —
+  a multiplication-overflow-safe product check guards every
+  `AudioBuffer` allocation, and the three accumulation loops (stb_vorbis
+  drain, FLAC write callback, Opus packet decode) cut off early at the
+  same cap. Hostile inputs that drove multi-gigabyte allocations from
+  small files — libFuzzer caught a 2390-byte crafted MP3 at 4.43 GB peak
+  RSS (CI run 52250692309) — are now rejected fast with
+  `StatusCode::OutOfMemory` naming the cap (`1073741824`). Public API
+  and numerical behavior unchanged (rejection paths only); the archived
+  OOM artifact is pinned as a corpus regression
+  (`tests/fuzz/corpus/mp3/regression_oom_xing.mp3`) with a resident
+  driver (`oa_test_oom_repro`).
+
 ## [1.10.3] - 2026-12-28
 
 Patch — the in-tree AIFF / AIFF-C reader lands and the mel front-end
