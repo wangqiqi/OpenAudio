@@ -936,13 +936,20 @@ int main() {
     // TASK-355 (SPRINT-010): same contract on the Opus side — corrupt
     // streams reject cleanly with IoError; the cap rides the same channel
     // (and reports OutOfMemory when it fires, unreachable from small files).
+    // The OpusHead magic must sit inside the sniff window (format.cpp scans
+    // the first 100 bytes for it): without it the OggS prefix sniffs as OGG
+    // Vorbis and the case would pin stb_vorbis instead of opus_io (review
+    // follow-up, 2026-12-28).
     {
       std::vector<std::uint8_t> bad = {'O', 'g', 'g', 'S', 0};
+      const std::uint8_t head[8] = {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd'};
+      bad.insert(bad.end(), head, head + 8);
       bad.insert(bad.end(), 64, 0x5A);
       auto r = oa::audiocodecs::decodeMemory(bad.data(), bad.size(), "");
       CHECK(!r.ok());
       CHECK(r.status().code() == oa::StatusCode::IoError);
-      CHECK(!r.status().message().empty());
+      // Pin the surface: the rejection must come from opus_io, not stb_vorbis.
+      CHECK(r.status().message().find("opus:") != std::string::npos);
     }
 #endif  // OA_HAVE_OPUS
   }
