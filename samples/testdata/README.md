@@ -32,11 +32,13 @@ CMake defines `OA_TESTDATA_DIR` to this directory for tests and sample binaries.
 - License: **CC0 1.0 Universal**
 - Speech synthesized with eSpeak NG; transcript in `speech/sample-speech-transcript.txt`.
 
-### formats/tone_440_44100_mono.mp3 / .ogg / .opus, tone_440_16k_mono.flac
+### formats/tone_440_44100_mono.mp3 / .ogg / .opus, tone_stereo_44100.ogg, tone_440_16k_mono.flac
 
-Generated for OpenAudio with ffmpeg (`sine` lavfi source; MP3 at 96 kbps,
-OGG via libvorbis -q:a 4, Opus via libopus -b:a 96k, FLAC via the lossless
-`flac` encoder) as audible decode fixtures; public domain / CC0. The ffmpeg
+Generated for OpenAudio with ffmpeg (`sine` lavfi source; the stereo OGG
+joins a 440 Hz and a 660 Hz sine into L/R — two distinct frequencies so the
+interleaved channel layout is observable; MP3 at 96 kbps, OGG via libvorbis
+-q:a 4, Opus via libopus -b:a 96k, FLAC via the lossless `flac` encoder) as
+audible decode fixtures; public domain / CC0. The ffmpeg
 CLI is a local dev tool only — never part of the build or the repository
 toolchain.
 

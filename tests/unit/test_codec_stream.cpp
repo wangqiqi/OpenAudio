@@ -287,14 +287,16 @@ void test_truncated_mp3() {
 }
 
 // ---------------------------------------------------------------------------
-// Stereo numerical identity (review M2, partial). The mono fixtures above do
-// not exercise the interleaved multi-channel path; this generates a stereo WAV
+// Stereo numerical identity (review M2). The mono fixtures above do not
+// exercise the interleaved multi-channel path; this generates a stereo WAV
 // and verifies streaming == whole-buffer with a chunk size that does not divide
-// the frame count (partial final chunk). Stereo OGG/MP3 identity is NOT
-// covered: no in-tree OGG/MP3 encoder exists to build a stereo fixture, and the
-// whole-buffer OGG stereo path has a pre-existing defect (ROADMAP
-// FOLLOWUP-OGG-STEREO) that a stereo identity test would expose — deferred
-// until that is fixed.
+// the frame count (partial final chunk). Stereo OGG identity is covered by
+// check_equivalence on formats/tone_stereo_44100.ogg in main() — the fixture
+// that unblocked it after the FOLLOWUP-OGG-STEREO whole-buffer defect was
+// fixed (drain_stb_vorbis now interleaves per-channel like interleave_vorbis).
+// Stereo MP3 identity remains uncovered: dr_mp3 has no in-tree encoder path
+// and no stereo MP3 fixture; the dr_mp3 decode loop is channel-interleaved by
+// construction (unlike stb's per-channel outputs), so the exposure differs.
 // ---------------------------------------------------------------------------
 void test_stereo_wav_identity() {
   const std::string path = temp_path("oa_stream_stereo.wav");
@@ -436,6 +438,13 @@ int main() {
   check_equivalence_memory(td + "/formats/tone_440_44100_mono.mp3");
   check_equivalence(td + "/formats/tone_440_44100_mono.ogg");
   check_equivalence_memory(td + "/formats/tone_440_44100_mono.ogg");
+  // Stereo OGG (review M2 / FOLLOWUP-OGG-STEREO): the whole-buffer path used
+  // to copy n*channels floats out of the per-channel outputs[0] buffer —
+  // heap over-read plus planar-instead-of-interleaved output. The streaming
+  // path (interleave_vorbis) was always correct, so this identity check pins
+  // the two paths together on a real stereo fixture.
+  check_equivalence(td + "/formats/tone_stereo_44100.ogg");
+  check_equivalence_memory(td + "/formats/tone_stereo_44100.ogg");
   check_equivalence(td + "/formats/sample.ogg");
   check_equivalence_memory(td + "/formats/sample.ogg");
 

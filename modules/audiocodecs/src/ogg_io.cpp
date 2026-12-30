@@ -58,7 +58,18 @@ StatusOr<AudioBuffer> drain_stb_vorbis(stb_vorbis* handle, const char* ctx) {
       return Status::error(StatusCode::OutOfMemory,
                            std::string(ctx) + "ogg: " + decoded_pcm_cap_message());
     }
-    pcm.insert(pcm.end(), outputs[0], outputs[0] + add);
+    // Interleave per-channel: stb_vorbis hands out one buffer PER CHANNEL
+    // (each n floats long), so a contiguous copy from outputs[0] of
+    // n*channels floats over-read the heap on multi-channel streams and
+    // emitted planar samples, violating the interleaved AudioBuffer contract
+    // (types.hpp; ROADMAP FOLLOWUP-OGG-STEREO, fixed). Mirrors the streaming
+    // path's interleave_vorbis (stream.cpp) — for mono this is the same
+    // sample sequence as the old contiguous copy, bit-identical.
+    for (int i = 0; i < n; ++i) {
+      for (int c = 0; c < channels; ++c) {
+        pcm.push_back(outputs[c][i]);
+      }
+    }
     frames += n;
   }
   stb_vorbis_close(handle);

@@ -720,6 +720,38 @@ int main() {
       }
     }
 
+    // Stereo OGG (FOLLOWUP-OGG-STEREO regression): stb_vorbis outputs are
+    // per-channel; the whole-buffer path must interleave them (L0 R0 L1 R1
+    // ...), not copy contiguous floats out of outputs[0]. The bit-exact
+    // whole-buffer == streaming identity lives in test_codec_stream (M2);
+    // this pins the decode-side container facts and the interleaved layout.
+    {
+      const std::string stereo =
+          std::string(OA_TESTDATA_DIR) + "/formats/tone_stereo_44100.ogg";
+      auto st_buf = oa::audiocodecs::read(stereo);
+      CHECK(st_buf.ok());
+      if (st_buf.ok()) {
+        CHECK(st_buf->sample_rate() == 44100);
+        CHECK(st_buf->num_channels() == 2);
+        CHECK(st_buf->num_frames() > 40000);  // ~1 s of 44.1 kHz audio
+        // Two distinct sine sources (440 Hz L / 660 Hz R): the interleaved
+        // layout puts different frequencies in the even/odd sample streams,
+        // so each channel's consecutive-sample deltas have different
+        // characteristic magnitudes. A planar (or outputs[0]-copied) layout
+        // collapses this distinction.
+        const std::size_t nf = static_cast<std::size_t>(st_buf->num_frames());
+        float max_l = 0.f, max_r = 0.f;
+        for (std::size_t i = 0; i + 1 < nf; ++i) {
+          max_l = std::max(max_l, std::fabs(st_buf->data()[2 * i + 2] - st_buf->data()[2 * i]));
+          max_r = std::max(max_r, std::fabs(st_buf->data()[2 * i + 3] - st_buf->data()[2 * i + 1]));
+        }
+        CHECK(max_l > 0.f && max_r > 0.f);
+        // 440 Hz vs 660 Hz at 44.1 kHz: per-sample delta scales with
+        // frequency; the right channel's max delta must exceed the left's.
+        CHECK(max_r > max_l);
+      }
+    }
+
     // Malformed Ogg (magic + garbage body): clean Status, message set.
     {
       std::vector<std::uint8_t> bad_ogg = {'O', 'g', 'g', 'S', 0};
