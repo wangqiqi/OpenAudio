@@ -53,16 +53,24 @@ struct OomCase {
   const char* rel_path;   // under the fuzz corpus root
   const char* hint_ext;   // decodeMemory extension hint
   const char* cap_needle; // cap value the rejection message must name
+  long limit_ms;          // per-case rejection-time bound (see below)
 };
 
 const OomCase kOomCases[] = {
-    {"mp3/regression_oom_xing.mp3", ".mp3", "1073741824"},
-    {"ogg/regression_oom_comment.ogg", ".ogg", "67108864"},
+    {"mp3/regression_oom_xing.mp3", ".mp3", "1073741824", 1000},
+    {"ogg/regression_oom_comment.ogg", ".ogg", "67108864", 1000},
     // Near-cap hostile header (FOLLOWUP-OGG-NEARCAP): 18 dummy codebooks
     // push setup consumption to ~58.7 MiB — past the probe budget, under
     // the cap. Pre-guard this stream opened and decoded (entering the
     // unchecked make_block_array NULL window); the probe rejects it.
-    {"ogg/regression_nearcap_setup.ogg", ".ogg", "67108864"},
+    // The bound is looser here ON PURPOSE: the rejection still requires
+    // parsing ~16 codebooks x 262144 entries (compute_codewords +
+    // compute_sorted_huffman) before the probe budget exhausts — real
+    // work, ~250 ms unsanitized and >1 s under ASan/MSan instrumentation
+    // (CI runs 52724629036: both sanitizer legs tripped the old 1000 ms
+    // bound). 10 s still catches order-of-magnitude regressions (the
+    // pre-fix paths were ~1 s wall for a 2 GB overcommit).
+    {"ogg/regression_nearcap_setup.ogg", ".ogg", "67108864", 10000},
 };
 
 }  // namespace
@@ -90,8 +98,8 @@ int main() {
       CHECK(r.status().message().find(c.cap_needle) != std::string::npos);
     }
     // The pre-fix paths spent ~1 s assembling the hostile allocations; a
-    // cap rejection must be immediate.
-    CHECK(elapsed_ms < 1000);
+    // cap rejection must be prompt (per-case bound, see kOomCases).
+    CHECK(elapsed_ms < c.limit_ms);
   }
 
   if (g_failures) {
