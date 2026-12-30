@@ -47,6 +47,39 @@ void interleave_vorbis(float* const* outputs, int channels, int src_offset, int 
   }
 }
 
+// Low-2 guard (codecs_internal.hpp: kStbSetupProbeBytes) — same probe as the
+// whole-buffer path in ogg_io.cpp: probe the header with the reduced budget
+// on the SAME buffer before the real open. Probe outofmem → near-cap hostile
+// stream → clean rejection; any other probe error falls through to the real
+// open's canonical message.
+bool stb_probe_setup_budget_memory(const std::uint8_t* data, std::size_t size, char* buf) {
+  stb_vorbis_alloc probe_alloc;
+  probe_alloc.alloc_buffer = buf;
+  probe_alloc.alloc_buffer_length_in_bytes = kStbSetupProbeBytes;
+  int probe_err = 0;
+  stb_vorbis* probe =
+      stb_vorbis_open_memory(data, static_cast<int>(size), &probe_err, &probe_alloc);
+  if (probe == nullptr) {
+    return probe_err != VORBIS_outofmem;  // other errors: defer to the real open
+  }
+  stb_vorbis_close(probe);
+  return true;
+}
+
+bool stb_probe_setup_budget_filename(const char* filename, char* buf) {
+  stb_vorbis_alloc probe_alloc;
+  probe_alloc.alloc_buffer = buf;
+  probe_alloc.alloc_buffer_length_in_bytes = kStbSetupProbeBytes;
+  int probe_err = 0;
+  stb_vorbis* probe =
+      stb_vorbis_open_filename(filename, &probe_err, &probe_alloc);
+  if (probe == nullptr) {
+    return probe_err != VORBIS_outofmem;
+  }
+  stb_vorbis_close(probe);
+  return true;
+}
+
 constexpr std::size_t kProbeBytes = 256;
 
 }  // namespace
@@ -456,6 +489,9 @@ Status ChunkedReader::open_ogg(Impl& d, const std::string& filename) {
   alloc.alloc_buffer = setup_buf.get();
   alloc.alloc_buffer_length_in_bytes = kStbAllocBufferBytes;
   int err = 0;
+  if (!stb_probe_setup_budget_filename(filename.c_str(), setup_buf.get())) {
+    return stb_nearcap_rejection("stream: ");
+  }
   stb_vorbis* handle = stb_vorbis_open_filename(filename.c_str(), &err, &alloc);
   if (handle == nullptr) {
     if (err == VORBIS_outofmem) {
@@ -485,6 +521,9 @@ Status ChunkedReader::open_ogg_mem(Impl& d, const std::uint8_t* data, std::size_
   alloc.alloc_buffer = setup_buf.get();
   alloc.alloc_buffer_length_in_bytes = kStbAllocBufferBytes;
   int err = 0;
+  if (!stb_probe_setup_budget_memory(data, size, setup_buf.get())) {
+    return stb_nearcap_rejection("stream: ");
+  }
   stb_vorbis* handle = stb_vorbis_open_memory(data, static_cast<int>(size), &err, &alloc);
   if (handle == nullptr) {
     if (err == VORBIS_outofmem) {

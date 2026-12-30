@@ -58,6 +58,11 @@ struct OomCase {
 const OomCase kOomCases[] = {
     {"mp3/regression_oom_xing.mp3", ".mp3", "1073741824"},
     {"ogg/regression_oom_comment.ogg", ".ogg", "67108864"},
+    // Near-cap hostile header (FOLLOWUP-OGG-NEARCAP): 18 dummy codebooks
+    // push setup consumption to ~58.7 MiB — past the probe budget, under
+    // the cap. Pre-guard this stream opened and decoded (entering the
+    // unchecked make_block_array NULL window); the probe rejects it.
+    {"ogg/regression_nearcap_setup.ogg", ".ogg", "67108864"},
 };
 
 }  // namespace

@@ -24,6 +24,39 @@ namespace {
 // `ctx` prefixes error messages ("decodeMemory: " / "read: "). Vorbis has
 // no cheap frame pre-count, so frames accumulate in a scratch vector, then
 // move into the AudioBuffer via AudioBuffer::adopt (SPRINT-013; no copy).
+// Low-2 guard (codecs_internal.hpp: kStbSetupProbeBytes): probe the header
+// with the reduced budget on the SAME buffer before the real open. Probe
+// outofmem → near-cap hostile stream → caller rejects cleanly. Any other
+// probe error → fall through to the real open, which produces the canonical
+// error message (invalid streams keep their exact old behavior).
+bool stb_probe_setup_budget_memory(const std::uint8_t* data, std::size_t size, char* buf) {
+  stb_vorbis_alloc probe_alloc;
+  probe_alloc.alloc_buffer = buf;
+  probe_alloc.alloc_buffer_length_in_bytes = kStbSetupProbeBytes;
+  int probe_err = 0;
+  stb_vorbis* probe =
+      stb_vorbis_open_memory(data, static_cast<int>(size), &probe_err, &probe_alloc);
+  if (probe == nullptr) {
+    return probe_err != VORBIS_outofmem;  // other errors: defer to the real open
+  }
+  stb_vorbis_close(probe);
+  return true;
+}
+
+bool stb_probe_setup_budget_filename(const char* filename, char* buf) {
+  stb_vorbis_alloc probe_alloc;
+  probe_alloc.alloc_buffer = buf;
+  probe_alloc.alloc_buffer_length_in_bytes = kStbSetupProbeBytes;
+  int probe_err = 0;
+  stb_vorbis* probe =
+      stb_vorbis_open_filename(filename, &probe_err, &probe_alloc);
+  if (probe == nullptr) {
+    return probe_err != VORBIS_outofmem;
+  }
+  stb_vorbis_close(probe);
+  return true;
+}
+
 StatusOr<AudioBuffer> drain_stb_vorbis(stb_vorbis* handle, const char* ctx) {
   const stb_vorbis_info info = stb_vorbis_get_info(handle);
   const int sample_rate = static_cast<int>(info.sample_rate);
@@ -112,6 +145,9 @@ StatusOr<AudioBuffer> decode_ogg_bytes(const std::uint8_t* data, std::size_t siz
   alloc.alloc_buffer = setup_buf.get();
   alloc.alloc_buffer_length_in_bytes = kStbAllocBufferBytes;
   int err = 0;
+  if (!stb_probe_setup_budget_memory(data, size, setup_buf.get())) {
+    return stb_nearcap_rejection("decodeMemory: ");
+  }
   stb_vorbis* handle = stb_vorbis_open_memory(data, static_cast<int>(size), &err, &alloc);
   if (handle == nullptr) {
     if (err == VORBIS_outofmem) {
@@ -139,6 +175,9 @@ StatusOr<AudioBuffer> read_ogg_file(const std::string& filename) {
   alloc.alloc_buffer = setup_buf.get();
   alloc.alloc_buffer_length_in_bytes = kStbAllocBufferBytes;
   int err = 0;
+  if (!stb_probe_setup_budget_filename(filename.c_str(), setup_buf.get())) {
+    return stb_nearcap_rejection("read: ");
+  }
   stb_vorbis* handle = stb_vorbis_open_filename(filename.c_str(), &err, &alloc);
   if (handle == nullptr) {
     if (err == VORBIS_outofmem) {

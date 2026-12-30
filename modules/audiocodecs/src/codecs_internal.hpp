@@ -98,6 +98,35 @@ bool decode_wav_pcm_samples(std::uint16_t code, int bps, const std::uint8_t* pcm
 // here so the streaming reader shares the exact same ceiling.
 constexpr int kStbAllocBufferBytes = 64 * 1024 * 1024;  // 67108864
 
+// Low-2 guard (ROADMAP FOLLOWUP-OGG-NEARCAP; SPRINT-011 review Low-2):
+// stb's decode-time residue temp goes through temp_block_array →
+// make_block_array (stb_vorbis.c:2145) with NO NULL check — a stream whose
+// setup consumption lands close enough to the cap that the decode temp
+// collides with the setup region crashes instead of rejecting cleanly.
+// Structural decode-temp bound (SPRINT-011 TASK-357 evidence, probed):
+// channels(≤16) × part_read(≤65536) × 8 B = 8 MiB. The probe budget below
+// = cap − bound − 1 MiB margin: a stream stb accepts within it has
+// provably bounded setup, so decode temps can never collide with the setup
+// region inside the cap. Legitimate worst-case setup is <5 MB (same
+// evidence), so the probe never rejects a legitimate stream. All four stb
+// open sites (ogg_io memory/file, stream memory/file) probe before the
+// real open — see the per-TU stb_probe_setup_budget_* helpers.
+constexpr std::size_t kStbMaxDecodeTempBytes = 16ull * 65536ull * 8ull;  // 8388608
+constexpr std::size_t kStbSetupProbeMarginBytes = 1ull << 20;            // 1048576
+constexpr std::size_t kStbSetupProbeBytes =
+    kStbAllocBufferBytes - kStbMaxDecodeTempBytes - kStbSetupProbeMarginBytes;  // 57671680
+
+// Rejection status for a near-cap probe failure. The message still names
+// the full cap — the pinned OOM regression contract (oom_repro needles
+// "67108864") must keep matching.
+inline Status stb_nearcap_rejection(const char* ctx) {
+  return Status::error(StatusCode::OutOfMemory,
+                       std::string(ctx) +
+                           "ogg: stb_vorbis header setup exceeds the safe budget "
+                           "of the " + std::to_string(kStbAllocBufferBytes) +
+                           "-byte cap (near-cap rejection)");
+}
+
 // The buffer must outlive the stb handle (stb points into it for the whole
 // decode). nullptr on bad_alloc (caller maps to OutOfMemory) — an exception
 // must not cross the StatusOr boundary.

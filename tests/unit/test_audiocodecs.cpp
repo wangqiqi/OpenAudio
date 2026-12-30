@@ -1100,6 +1100,29 @@ int main() {
   }
 
   {
+    // Low-2 guard (FOLLOWUP-OGG-NEARCAP): pin the probe-budget arithmetic —
+    // probe budget + structural decode-temp bound + margin must sum to
+    // exactly the cap (so a refactor that moves any piece keeps the
+    // no-collision proof intact), and the probe must stay far above the
+    // legitimate worst-case setup (<5 MB, SPRINT-011 evidence) so no
+    // legitimate stream is ever rejected by the probe.
+    using oa::audiocodecs::kStbAllocBufferBytes;
+    using oa::audiocodecs::kStbMaxDecodeTempBytes;
+    using oa::audiocodecs::kStbSetupProbeBytes;
+    using oa::audiocodecs::kStbSetupProbeMarginBytes;
+    CHECK(kStbSetupProbeBytes + kStbMaxDecodeTempBytes + kStbSetupProbeMarginBytes ==
+          static_cast<std::size_t>(kStbAllocBufferBytes));
+    CHECK(kStbSetupProbeBytes + kStbMaxDecodeTempBytes <
+          static_cast<std::size_t>(kStbAllocBufferBytes));  // margin strictly > 0
+    CHECK(kStbSetupProbeBytes > 5u * 1024u * 1024u);        // legitimate headroom
+    // The near-cap rejection message still names the full cap (pinned OOM
+    // regression contract: oom_repro needles "67108864").
+    CHECK(oa::audiocodecs::stb_nearcap_rejection("x: ").message().find("67108864") !=
+          std::string::npos);
+    std::cout << "test_audiocodecs: near-cap probe-budget arithmetic" << std::endl;
+  }
+
+  {
     // TASK-354 (SPRINT-010): guard-rejection fixtures. The declared-size
     // guards are what keep WAV/AIFF honest today — the 1 GiB cap itself
     // needs >256 MB of genuine PCM to trigger (pinned by the arithmetic
