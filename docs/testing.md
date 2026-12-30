@@ -30,8 +30,9 @@ and run `./build/bench/oa_bench_dsp` (see [../ROADMAP.md](../ROADMAP.md)).
 
 ## Fuzzing
 
-The parser surfaces (WAV, JSON v2, TextGrid, CTM, RTTM) have coverage-guided
-fuzzing entries under [`tests/fuzz/`](../tests/fuzz/). Every toolchain gets
+The parser/decoder surfaces (WAV, MP3, Ogg Vorbis, Opus, FLAC, JSON v2,
+TextGrid, CTM, RTTM) have coverage-guided fuzzing entries under
+[`tests/fuzz/`](../tests/fuzz/). Every toolchain gets
 regression coverage through the corpus replay driver
 (`oa_test_fuzz_replay`, part of ctest); the libFuzzer engine itself is
 clang-only, gated behind `BUILD_OA_FUZZ=ON`, and runs in a dedicated CI job

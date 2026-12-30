@@ -91,6 +91,17 @@ inline void feed_opus(const std::uint8_t* data, std::size_t size) {
   });
 }
 
+/// FLAC decode (vendored libFLAC, behind WITH_FLAC). Same guard as feed_opus:
+/// without WITH_FLAC the dispatch layer reports NotImplemented, so the feed is
+/// safe to call unconditionally; with it, this exercises the memory decode
+/// path — the surface of FOLLOWUP-FLAC-MEM, whose type confusion went
+/// undetected partly because no fuzz surface covered .flac.
+inline void feed_flac(const std::uint8_t* data, std::size_t size) {
+  feed_guard([&] {
+    (void)oa::audiocodecs::decodeMemory(data, size, ".flac");
+  });
+}
+
 /// JSON v2 (and its legacy v1 compatibility branch, reached by content).
 inline void feed_json(const std::uint8_t* data, std::size_t size) {
   feed_guard([&] {
