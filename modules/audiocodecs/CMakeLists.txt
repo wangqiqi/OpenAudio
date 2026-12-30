@@ -6,6 +6,7 @@ oa_add_module(audiocodecs
     src/mp3_io.cpp
     src/ogg_io.cpp
     src/format.cpp
+    src/stream.cpp
 )
 
 # Shared internal atomic-write helper (internal/oa_internal/) — PRIVATE,

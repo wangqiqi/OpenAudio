@@ -15,38 +15,13 @@ namespace oa {
 namespace audiocodecs {
 namespace {
 
-#pragma pack(push, 1)
-struct RiffHeader {
-  char riff[4];
-  std::uint32_t size;
-  char wave[4];
-};
-
-struct ChunkHeader {
-  char id[4];
-  std::uint32_t size;
-};
-
-struct FmtChunk {
-  std::uint16_t audio_format;
-  std::uint16_t num_channels;
-  std::uint32_t sample_rate;
-  std::uint32_t byte_rate;
-  std::uint16_t block_align;
-  std::uint16_t bits_per_sample;
-};
-#pragma pack(pop)
-
 bool id_eq(const char* a, const char* b) { return std::memcmp(a, b, 4) == 0; }
+
+}  // namespace
 
 // Parsed "fmt " payload with the effective wave format code resolved
 // (WAVE_FORMAT_EXTENSIBLE is collapsed to its SubFormat code).
-struct WavFormatInfo {
-  FmtChunk fmt{};
-  std::uint16_t code = 1;
-};
-
-Status parse_fmt(const std::uint8_t* payload, std::uint32_t size, WavFormatInfo& out) {
+Status parse_wav_fmt(const std::uint8_t* payload, std::uint32_t size, WavFormatInfo& out) {
   if (size < 16) {
     return Status::error(StatusCode::IoError, "wav: bad fmt");
   }
@@ -67,7 +42,7 @@ Status parse_fmt(const std::uint8_t* payload, std::uint32_t size, WavFormatInfo&
 }
 
 // Decode n interleaved samples; returns false for combos we do not support.
-bool decode_pcm_samples(std::uint16_t code, int bps, const std::uint8_t* pcm, std::size_t n,
+bool decode_wav_pcm_samples(std::uint16_t code, int bps, const std::uint8_t* pcm, std::size_t n,
                         float* out) {
   if (code == 1 && bps == 16) {
     // Byte assembly, not reinterpret_cast: the pcm pointer comes from the
@@ -118,7 +93,7 @@ bool decode_pcm_samples(std::uint16_t code, int bps, const std::uint8_t* pcm, st
 }
 
 // Shared post-parse validation: AudioFormat + frame layout of the data chunk.
-Status frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFormat& af,
+Status wav_frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFormat& af,
                     int& frame_bytes, int& n_frames) {
   af.sample_rate = static_cast<int>(info.fmt.sample_rate);
   af.num_channels = static_cast<int>(info.fmt.num_channels);
@@ -153,8 +128,6 @@ Status frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFor
   n_frames = static_cast<int>(frames);
   return Status::OK();
 }
-
-}  // namespace
 
 StatusOr<AudioBuffer> decode_wav_bytes(const std::uint8_t* data, std::size_t size) {
   if (size < sizeof(RiffHeader) + sizeof(ChunkHeader) + sizeof(FmtChunk)) {
@@ -194,18 +167,18 @@ StatusOr<AudioBuffer> decode_wav_bytes(const std::uint8_t* data, std::size_t siz
   }
 
   WavFormatInfo info{};
-  if (Status st = parse_fmt(fmt_payload, fmt_size, info); !st.ok()) {
+  if (Status st = parse_wav_fmt(fmt_payload, fmt_size, info); !st.ok()) {
     return st;
   }
   AudioFormat af;
   int frame_bytes = 0;
   int n_frames = 0;
-  if (Status st = frame_layout(info, pcm_size, af, frame_bytes, n_frames); !st.ok()) {
+  if (Status st = wav_frame_layout(info, pcm_size, af, frame_bytes, n_frames); !st.ok()) {
     return st;
   }
 
   AudioBuffer buf(n_frames, af);
-  if (!decode_pcm_samples(info.code, info.fmt.bits_per_sample, pcm,
+  if (!decode_wav_pcm_samples(info.code, info.fmt.bits_per_sample, pcm,
                           static_cast<std::size_t>(buf.num_samples()), buf.data())) {
     return Status::error(StatusCode::IoError, "wav: unsupported format");
   }
@@ -255,7 +228,7 @@ StatusOr<AudioBuffer> read_wav_streaming(const std::string& filename) {
       if (!ifs.read(reinterpret_cast<char*>(fmt_payload), static_cast<std::streamsize>(n))) {
         return Status::error(StatusCode::IoError, "wav: truncated chunk");
       }
-      if (Status st = parse_fmt(fmt_payload, n, info); !st.ok()) {
+      if (Status st = parse_wav_fmt(fmt_payload, n, info); !st.ok()) {
         return st;
       }
       have_fmt = true;
@@ -274,7 +247,7 @@ StatusOr<AudioBuffer> read_wav_streaming(const std::string& filename) {
   AudioFormat af;
   int frame_bytes = 0;
   int n_frames = 0;
-  if (Status st = frame_layout(info, data_size, af, frame_bytes, n_frames); !st.ok()) {
+  if (Status st = wav_frame_layout(info, data_size, af, frame_bytes, n_frames); !st.ok()) {
     return st;
   }
 
@@ -294,7 +267,7 @@ StatusOr<AudioBuffer> read_wav_streaming(const std::string& filename) {
                   static_cast<std::streamsize>(take) * frame_bytes)) {
       return Status::error(StatusCode::IoError, "wav: truncated data");
     }
-    if (!decode_pcm_samples(info.code, info.fmt.bits_per_sample, scratch.data(),
+    if (!decode_wav_pcm_samples(info.code, info.fmt.bits_per_sample, scratch.data(),
                             static_cast<std::size_t>(take) * af.num_channels,
                             buf.data() + static_cast<std::size_t>(done_frames) * af.num_channels)) {
       return Status::error(StatusCode::IoError, "wav: unsupported format");

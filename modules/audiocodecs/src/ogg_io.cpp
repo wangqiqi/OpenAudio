@@ -19,33 +19,6 @@ namespace oa {
 namespace audiocodecs {
 namespace {
 
-// SPRINT-011 (TASK-357): hard ceiling for every stb_vorbis-internal
-// allocation (setup + decode temp), served from one fixed buffer via the
-// public stb_vorbis_alloc API. A crafted comment header can claim ~2 GB
-// string lengths; stb's malloc path overcommits and its EOF-blind fill
-// loop then touches every page — the CI OOM artifact oom-fe97affa drove
-// 2.05 GB peak RSS from 2497 bytes. With a fixed buffer the overflow
-// returns NULL before any touch, and every stb setup allocation site
-// checks NULL -> VORBIS_outofmem -> clean rejection. 64 MB = 4.6x the
-// legitimate worst case (setup < 5 MB + residue decode temp <= 8.4 MB,
-// structurally bounded by part_size <= max_vector); a too-small buffer
-// would hit stb's unchecked make_block_array NULLs on exotic-but-legal
-// streams (crash), so the margin errs generous. Re-review trigger: any
-// stb_vorbis.c version change (ROADMAP ledger).
-constexpr int kStbAllocBufferBytes = 64 * 1024 * 1024;  // 67108864
-
-// The buffer must outlive the stb handle (stb points into it for the whole
-// decode); both are locals of the same open+drain scope, and drain closes
-// the handle before returning. nullptr on bad_alloc (caller maps to
-// OutOfMemory) — an exception must not cross the StatusOr boundary.
-std::unique_ptr<char[]> make_stb_setup_buffer() {
-  try {
-    return std::unique_ptr<char[]>(new char[kStbAllocBufferBytes]);
-  } catch (const std::bad_alloc&) {
-    return nullptr;
-  }
-}
-
 // Shared decode loop: pull float frames from an opened stb_vorbis handle.
 // `ctx` prefixes error messages ("decodeMemory: " / "read: "). Vorbis has
 // no cheap frame pre-count, so frames accumulate in a scratch vector before

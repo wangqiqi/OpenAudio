@@ -68,6 +68,11 @@ endif()
 
 if(BUILD_oa_audiocodecs)
   oa_add_test(audiocodecs SOURCES unit/test_audiocodecs.cpp LIBS oa_audiocodecs oa_core)
+  # SPRINT-013 (TASK-361): ChunkedReader streaming decode — chunk boundaries,
+  # hostile truncation, streaming-vs-whole-buffer numerical identity, and the
+  # >1 GiB proof (a real 60-minute WAV streams in constant memory while the
+  # whole-buffer path rejects it on the frozen 1 GiB cap).
+  oa_add_test(codec_stream SOURCES unit/test_codec_stream.cpp LIBS oa_audiocodecs oa_core)
   # TASK-353 (SPRINT-010): the decode-cap arithmetic test reaches into the
   # module-private codecs_internal.hpp the same way the asr/moonshine suites
   # reach into modules/asr/src.

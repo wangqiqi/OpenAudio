@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace oa {
@@ -38,6 +39,74 @@ inline bool decoded_pcm_within_cap(std::uint64_t frames, int channels) {
 /// format name): names the cap bound so tests and users can pin it exactly.
 inline std::string decoded_pcm_cap_message() {
   return "decoded pcm exceeds " + std::to_string(kMaxDecodedPcmBytes) + "-byte cap";
+}
+
+// --- Shared WAV parsing primitives (SPRINT-013 TASK-361) --------------------
+// Moved out of wav_io.cpp's anonymous namespace so the streaming reader
+// (stream.cpp) shares the exact same parse/validation/conversion logic as
+// the whole-buffer paths — pure move, bodies unchanged (golden-verified).
+
+#pragma pack(push, 1)
+struct RiffHeader {
+  char riff[4];
+  std::uint32_t size;
+  char wave[4];
+};
+
+struct ChunkHeader {
+  char id[4];
+  std::uint32_t size;
+};
+
+struct FmtChunk {
+  std::uint16_t audio_format;
+  std::uint16_t num_channels;
+  std::uint32_t sample_rate;
+  std::uint32_t byte_rate;
+  std::uint16_t block_align;
+  std::uint16_t bits_per_sample;
+};
+#pragma pack(pop)
+
+// Parsed "fmt " payload with the effective wave format code resolved
+// (WAVE_FORMAT_EXTENSIBLE is collapsed to its SubFormat code).
+struct WavFormatInfo {
+  FmtChunk fmt{};
+  std::uint16_t code = 1;
+};
+
+Status parse_wav_fmt(const std::uint8_t* payload, std::uint32_t size, WavFormatInfo& out);
+Status wav_frame_layout(const WavFormatInfo& info, std::uint32_t data_size, AudioFormat& af,
+                        int& frame_bytes, int& n_frames);
+bool decode_wav_pcm_samples(std::uint16_t code, int bps, const std::uint8_t* pcm, std::size_t n,
+                            float* out);
+
+// --- stb_vorbis setup-buffer ceiling (moved from ogg_io.cpp, SPRINT-013) ----
+// SPRINT-011 (TASK-357): hard ceiling for every stb_vorbis-internal
+// allocation (setup + decode temp), served from one fixed buffer via the
+// public stb_vorbis_alloc API. A crafted comment header can claim ~2 GB
+// string lengths; stb's malloc path overcommits and its EOF-blind fill
+// loop then touches every page — the CI OOM artifact oom-fe97affa drove
+// 2.05 GB peak RSS from 2497 bytes. With a fixed buffer the overflow
+// returns NULL before any touch, and every stb setup allocation site
+// checks NULL -> VORBIS_outofmem -> clean rejection. 64 MB = 4.6x the
+// legitimate worst case (setup < 5 MB + residue decode temp <= 8.4 MB,
+// structurally bounded by part_size <= max_vector); a too-small buffer
+// would hit stb's unchecked make_block_array NULLs on exotic-but-legal
+// streams (crash), so the margin errs generous. Re-review trigger: any
+// stb_vorbis.c version change (ROADMAP ledger). SPRINT-013 moved both to
+// here so the streaming reader shares the exact same ceiling.
+constexpr int kStbAllocBufferBytes = 64 * 1024 * 1024;  // 67108864
+
+// The buffer must outlive the stb handle (stb points into it for the whole
+// decode). nullptr on bad_alloc (caller maps to OutOfMemory) — an exception
+// must not cross the StatusOr boundary.
+inline std::unique_ptr<char[]> make_stb_setup_buffer() {
+  try {
+    return std::unique_ptr<char[]>(new char[kStbAllocBufferBytes]);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
 }
 
 // Full-buffer WAV decode (RIFF/WAVE, PCM 8/16/24/32-bit + float32).
