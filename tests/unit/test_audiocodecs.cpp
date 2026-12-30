@@ -764,6 +764,39 @@ int main() {
       CHECK(!bad_buf.status().message().empty());
     }
 
+    // decodeMemory (memory path) must equal read() (file path) for a valid
+    // FLAC — the regression guard for the client_data type confusion
+    // (ROADMAP FOLLOWUP-FLAC-MEM): the memory path passed a FlacMemSource*
+    // where the write/metadata/error callbacks expected a FlacContext*,
+    // corrupting the source, so valid-FLAC decodeMemory was untested (and
+    // broken) while only the malformed case and the file path were covered.
+    {
+      const std::string flac =
+          std::string(OA_TESTDATA_DIR) + "/formats/tone_440_16k_mono.flac";
+      std::ifstream f(flac, std::ios::binary);
+      const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(f)),
+                                            std::istreambuf_iterator<char>());
+      CHECK(!bytes.empty());
+      auto mem_buf = oa::audiocodecs::decodeMemory(bytes.data(), bytes.size(), ".flac");
+      auto file_buf = oa::audiocodecs::read(flac);
+      CHECK(mem_buf.ok());
+      CHECK(file_buf.ok());
+      if (mem_buf.ok() && file_buf.ok()) {
+        CHECK(mem_buf->sample_rate() == file_buf->sample_rate());
+        CHECK(mem_buf->num_channels() == file_buf->num_channels());
+        CHECK(mem_buf->num_frames() == file_buf->num_frames());
+        const int n = mem_buf->num_frames() * mem_buf->num_channels();
+        bool same = true;
+        for (int i = 0; i < n; ++i) {
+          if (mem_buf->data()[i] != file_buf->data()[i]) {
+            same = false;
+            break;
+          }
+        }
+        CHECK(same);
+      }
+    }
+
     // TASK-254: FLAC encode roundtrip must be bit-exact for 16-bit PCM
     // (same symmetric 2^(bps-1) scaling on both sides).
     {

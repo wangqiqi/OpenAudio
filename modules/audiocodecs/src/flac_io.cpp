@@ -23,6 +23,18 @@ namespace audiocodecs {
 namespace {
 
 struct FlacContext {
+  // Memory-source fields, consumed only by the read callback (flac_read) on
+  // the decode_flac_bytes init_stream path. They live here — not in a separate
+  // FlacMemSource — because libFLAC's init_stream has a single client_data
+  // slot: keeping two structs meant the write/metadata/error callbacks (which
+  // cast client to FlacContext*) and flac_read (which cast it to
+  // FlacMemSource*) disagreed on the type, corrupting the source pointer
+  // (ROADMAP FOLLOWUP-FLAC-MEM, fixed). The file path (read_flac_file /
+  // init_file) never registers flac_read, so these fields stay unused there.
+  const std::uint8_t* data = nullptr;
+  std::size_t size = 0;
+  std::size_t pos = 0;
+
   int sample_rate = 0;
   int channels = 0;
   bool has_error = false;
@@ -71,24 +83,20 @@ void flac_error(const FLAC__StreamDecoder*, FLAC__StreamDecoderErrorStatus, void
   static_cast<FlacContext*>(client)->has_error = true;
 }
 
-// Memory source for FLAC__stream_decoder_init_stream (the decoder has no
-// init_mem: sequential read callback over a byte buffer, no seek/tell).
-struct FlacMemSource {
-  const std::uint8_t* data;
-  std::size_t size;
-  std::size_t pos = 0;
-};
-
+// Read callback for FLAC__stream_decoder_init_stream (the decoder has no
+// init_mem: sequential read over a byte buffer, no seek/tell). The client is
+// the unified FlacContext (see its memory-source fields) — the same pointer
+// the write/metadata/error callbacks receive.
 FLAC__StreamDecoderReadStatus flac_read(const FLAC__StreamDecoder*, FLAC__byte buffer[],
                                         std::size_t* bytes, void* client) {
-  auto* src = static_cast<FlacMemSource*>(client);
-  if (src->pos >= src->size) {
+  auto* ctx = static_cast<FlacContext*>(client);
+  if (ctx->pos >= ctx->size) {
     *bytes = 0;
     return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM;
   }
-  const std::size_t take = std::min<std::size_t>(*bytes, src->size - src->pos);
-  std::memcpy(buffer, src->data + src->pos, take);
-  src->pos += take;
+  const std::size_t take = std::min<std::size_t>(*bytes, ctx->size - ctx->pos);
+  std::memcpy(buffer, ctx->data + ctx->pos, take);
+  ctx->pos += take;
   *bytes = take;
   return FLAC__STREAM_DECODER_READ_STATUS_CONTINUE;
 }
@@ -146,10 +154,12 @@ StatusOr<AudioBuffer> decode_flac_bytes(const std::uint8_t* data, std::size_t si
     return Status::error(StatusCode::OutOfMemory, "decodeMemory: flac: decoder alloc failed");
   }
   FlacContext ctx;
-  FlacMemSource source{data, size, 0};
+  ctx.data = data;
+  ctx.size = size;
+  ctx.pos = 0;
   const FLAC__StreamDecoderInitStatus st =
       FLAC__stream_decoder_init_stream(decoder, flac_read, nullptr, nullptr, nullptr, nullptr,
-                                       flac_write, flac_metadata, flac_error, &source);
+                                       flac_write, flac_metadata, flac_error, &ctx);
   if (st != FLAC__STREAM_DECODER_INIT_STATUS_OK) {
     FLAC__stream_decoder_delete(decoder);
     return Status::error(StatusCode::IoError,
