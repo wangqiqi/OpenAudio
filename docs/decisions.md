@@ -159,18 +159,19 @@ and the [CHANGELOG](../CHANGELOG.md).
   1. **新增流式消费路径**：`oa::audiocodecs::ChunkedReader`（新公开头
      `stream.hpp`，additive 非破坏）——pull 模型分块解码：`open_file` /
      `open_memory` + `read_next()`（EOF = `ok()` + 空 `AudioBuffer`，core 不新增
-     `StatusCode`）；chunk 尺寸调用方指定 `[1, 2^20]` 帧（默认 8192 ≈ 256 KB
-     立体声 44.1 kHz）；支持 WAV/MP3/OGG（AIFF/FLAC/Opus → `NotImplemented`，
+     `StatusCode`）；chunk 尺寸调用方指定 `[1, 2^20]` 帧（默认 8192 ≈ 64 KB
+     立体声 44.1 kHz，约 0.19 s）；支持 WAV/MP3/OGG（AIFF/FLAC/Opus → `NotImplemented`，
      排除记录见下）；可移动不可拷贝（持有解码器状态，`StatusOr<T>` 要求可移动）；
      与整缓冲解码**数值恒等** = 同一解码器调用同序执行（单测逐样本断言）。
   2. **双峰值根治（既有路径，行为零变化）**：FLAC/OGG/Opus 三个「累积 vector →
      预分配 `AudioBuffer` → 拷贝」表面（审计表）改为「累积 → 新增 additive
-     `AudioBuffer::adopt(std::vector<float>&&, int, AudioFormat)` O(1) 窃取堆缓冲」。
+     `AudioBuffer::adopt(std::vector<float>&&, int, AudioFormat, std::size_t offset = 0)` O(1) 窃取堆缓冲」。
      峰值从 ~2.5×S（累积瞬时 + 双缓冲 + memcpy）降到 ~1.5×S（单累积瞬时）；
      代价 = capacity 残留 ≤2× 最终尺寸（API 不可见、仅内存、与任何 std::vector
      使用者同界）——不引入 shrink（`shrink_to_fit` 的终态 realloc-copy 会重造
-     2× 瞬时）。`adopt` 契约：`pcm.size() == frames × num_channels`，违反 =
-     `invalid_argument`（与 `resize` 的编程错误风格一致）。
+     2× 瞬时）。`adopt` 契约：`[offset, offset + frames × num_channels) ⊆ pcm`
+     （offset 默认 0；Opus pre-skip 以非零 offset 跳过前端静默区，避免切片拷贝
+     重造双峰），违反 = `invalid_argument`（与 `resize` 的编程错误风格一致）。
   3. **帽语义冻结**：整缓冲 API（`read`/`decodeMemory`/`read_*_file`）的
      SPRINT-010/011 契约原样保留——1 GiB PCM 帽 + 64 MB stb setup 帽 +
      `OutOfMemory` 点名数值（钉住测试原样通过 = 证明）；**`ChunkedReader` 无

@@ -22,8 +22,8 @@ namespace {
 
 // Shared decode loop: pull float frames from an opened stb_vorbis handle.
 // `ctx` prefixes error messages ("decodeMemory: " / "read: "). Vorbis has
-// no cheap frame pre-count, so frames accumulate in a scratch vector before
-// the single AudioBuffer copy.
+// no cheap frame pre-count, so frames accumulate in a scratch vector, then
+// move into the AudioBuffer via AudioBuffer::adopt (SPRINT-013; no copy).
 StatusOr<AudioBuffer> drain_stb_vorbis(stb_vorbis* handle, const char* ctx) {
   const stb_vorbis_info info = stb_vorbis_get_info(handle);
   const int sample_rate = static_cast<int>(info.sample_rate);

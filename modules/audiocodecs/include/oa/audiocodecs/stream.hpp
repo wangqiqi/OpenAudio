@@ -7,8 +7,10 @@
 // - read_next() returns at most chunk_frames frames per call; EOF = an OK
 //   Status holding an empty AudioBuffer (no new StatusCode is introduced).
 // - Malformed or truncated input rejects with IoError; this path never
-//   reports OutOfMemory — chunks hold real decoded data only, so allocation
-//   is bounded by the input (ADR: cap semantics frozen).
+//   reports OutOfMemory for decoded chunk data — chunks hold real decoded
+//   data only, so allocation is bounded by the input (ADR: cap semantics
+//   frozen). The OGG open path still applies the SPRINT-011 64 MB stb_vorbis
+//   setup ceiling and reports OutOfMemory if a crafted header exceeds it.
 // - open_memory keeps a non-owning pointer into `data`: the caller must
 //   keep the buffer alive for the reader's lifetime (same contract as
 //   stb_vorbis_open_memory).
@@ -29,9 +31,10 @@ namespace audiocodecs {
 
 class ChunkedReader {
  public:
-  /// Default chunk target: ~0.09 s of stereo 44.1 kHz ≈ 256 KB per chunk.
+  /// Default chunk target: ~0.19 s of stereo 44.1 kHz ≈ 64 KB per chunk.
   static constexpr int kDefaultChunkFrames = 8192;
-  /// Caller-error bound on chunk_frames (≈ 8 MB per chunk at 16 ch float32).
+  /// Caller-error bound on chunk_frames (≈ 64 MB per chunk at the 16-channel
+  /// maximum, float32).
   static constexpr int kMaxChunkFrames = 1 << 20;
 
   /// Open a file for chunked decode. The format is sniffed from content

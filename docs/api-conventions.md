@@ -20,8 +20,9 @@ bugs. Versioning and packaging live in [capi.md](capi.md) and
   tolerated — whichever the header documents.
 - One deliberate carve-out to the no-exceptions rule: contract violations
   that would otherwise produce a silently broken object —
-  `AudioBuffer::resize` / `view` / `view_shared` with negative or
-  out-of-range arguments, the `Image` constructor with an invalid
+  `AudioBuffer::resize` / `view` / `view_shared` / `adopt` with negative or
+  out-of-range arguments (`adopt`: when `[offset, offset + num_samples)` does
+  not fit the moved PCM vector), the `Image` constructor with an invalid
   size/channel count, and the three `opencv_bridge` converters
   (`image_to_mat` / `mat_to_image` / `mat_to_audio`) with an unusable
   input — throw `std::invalid_argument`. These are bugs in the caller's

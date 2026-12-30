@@ -27,7 +27,8 @@ references to `.growing/research/` paths point at the maintainer-local
 - **audiocodecs**: the FLAC, OGG and Opus decode paths now steal their
   accumulated PCM into the output `AudioBuffer` via `AudioBuffer::adopt` instead
   of allocating a second full-size buffer and memcpy'ing across it. Peak RSS on
-  large files drops ~40% (measured 241 MB → 136 MB on a 5-minute Opus); output
+  large files drops ~40% (measured peak RSS 241,388 KB → 139,400 KB on a
+  5-minute Opus); output
   and every cap/reject path are unchanged. The FLAC finish also shed a by-value
   deep copy of its accumulation at the call site.
 

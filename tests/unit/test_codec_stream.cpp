@@ -1,14 +1,15 @@
 // ChunkedReader streaming-decode test (SPRINT-013 TASK-361).
 //
 // Covers, per the frozen ADR (docs/decisions.md):
-//  - numerical identity: streaming a file chunk-by-chunk yields exactly the
-//    same samples as the whole-buffer read(), across chunk sizes {1, 7, 8192,
-//    exact, exact+1000} (WAV / MP3 / OGG);
+//  - numerical identity: streaming chunk-by-chunk yields exactly the same
+//    samples as the whole-buffer read(), across chunk sizes {1, 7, 8192, exact,
+//    exact+1000}, for BOTH open_file and open_memory (WAV / MP3 / OGG), plus a
+//    stereo WAV (the mono fixtures do not exercise interleaved multi-channel);
 //  - chunk-boundary contract: every chunk ≤ chunk_frames, EOF = ok + empty,
 //    EOF is idempotent;
 //  - hostile input: truncated WAV/MP3 reject, garbage rejects, out-of-range
-//    chunk_frames reject (InvalidArg), AIFF/FLAC/Opus report NotImplemented,
-//    an uninitialized reader rejects;
+//    (including negative) chunk_frames reject (InvalidArg), AIFF/FLAC/Opus
+//    report NotImplemented, an uninitialized reader rejects;
 //  - the >1 GiB proof: a real 60-minute stereo WAV (~635 MB on disk, ~1.27 GB
 //    of float PCM) streams through ChunkedReader in constant memory, while the
 //    whole-buffer read() rejects the same file on the frozen 1 GiB cap.
@@ -54,9 +55,78 @@ bool write_file_prefix(const std::string& dst, const std::vector<std::uint8_t>& 
   return f.good();
 }
 
+// Defined below (shared by the stereo identity test and the >1 GiB proof).
+void write_pcm_wav(const std::string& path, int n_frames, int ch, int sr);
+
 // ---------------------------------------------------------------------------
 // Numerical identity + chunk-boundary contract.
 // ---------------------------------------------------------------------------
+// Stream an already-open reader to EOF and verify it reproduces the
+// whole-buffer reference exactly (sample-for-sample), respecting the
+// chunk-bound contract and the EOF-is-idempotent rule.
+void stream_and_verify(oa::audiocodecs::ChunkedReader& reader, const oa::AudioBuffer& whole,
+                       int cf) {
+  const int exact = whole.num_frames();
+  const int ch = whole.format().num_channels;
+  CHECK(reader.format().sample_rate == whole.format().sample_rate);
+  CHECK(reader.format().num_channels == ch);
+
+  std::vector<float> all;
+  all.reserve(whole.num_samples());
+  int total = 0;
+  bool saw_eof = false;
+  bool read_error = false;
+  while (true) {
+    auto c = reader.read_next();
+    if (!c.ok()) {
+      read_error = true;
+      break;
+    }
+    if (c->empty()) {
+      saw_eof = true;
+      break;
+    }
+    CHECK(c->num_frames() <= cf);  // chunk-bound contract
+    CHECK(c->format().num_channels == ch);
+    all.insert(all.end(), c->data(), c->data() + c->num_samples());
+    total += c->num_frames();
+    CHECK(total <= exact);
+  }
+  CHECK(!read_error);
+  CHECK(saw_eof);
+  CHECK(total == exact);
+  CHECK(all.size() == static_cast<std::size_t>(exact) * static_cast<std::size_t>(ch));
+
+  if (!read_error && all.size() == whole.num_samples()) {
+    bool identical = true;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+      if (all[i] != whole.data()[i]) {
+        identical = false;
+        break;
+      }
+    }
+    CHECK(identical);
+  }
+
+  // EOF is idempotent: further reads keep returning ok + empty.
+  auto again = reader.read_next();
+  CHECK(again.ok());
+  if (again.ok()) {
+    CHECK(again->empty());
+  }
+}
+
+// Chunk sizes to sweep for a given frame count: small, a middle value, the
+// exact frame count (single chunk), and exact+1000 (one chunk + slack).
+std::vector<int> equivalence_chunk_sizes(int exact) {
+  std::vector<int> sizes = {1, 7, 8192};
+  if (exact >= 1 && exact <= oa::audiocodecs::ChunkedReader::kMaxChunkFrames) {
+    sizes.push_back(exact);
+    sizes.push_back(exact + 1000);
+  }
+  return sizes;
+}
+
 void check_equivalence(const std::string& path) {
   const auto whole = oa::audiocodecs::read(path);
   CHECK(whole.ok());
@@ -64,17 +134,8 @@ void check_equivalence(const std::string& path) {
     std::cerr << "  (skip equivalence: cannot whole-buffer read " << path << ")" << std::endl;
     return;
   }
-  const int exact = whole->num_frames();
-  const int ch = whole->format().num_channels;
-  CHECK(exact > 0);
-
-  std::vector<int> chunk_sizes = {1, 7, 8192};
-  if (exact <= oa::audiocodecs::ChunkedReader::kMaxChunkFrames) {
-    chunk_sizes.push_back(exact);
-    chunk_sizes.push_back(exact + 1000);
-  }
-
-  for (int cf : chunk_sizes) {
+  CHECK(whole->num_frames() > 0);
+  for (int cf : equivalence_chunk_sizes(whole->num_frames())) {
     if (cf < 1 || cf > oa::audiocodecs::ChunkedReader::kMaxChunkFrames) {
       continue;
     }
@@ -83,52 +144,34 @@ void check_equivalence(const std::string& path) {
     if (!reader.ok()) {
       continue;
     }
-    CHECK(reader->format().sample_rate == whole->format().sample_rate);
-    CHECK(reader->format().num_channels == ch);
+    stream_and_verify(*reader, *whole, cf);
+  }
+}
 
-    std::vector<float> all;
-    all.reserve(whole->num_samples());
-    int total = 0;
-    bool saw_eof = false;
-    bool read_error = false;
-    while (true) {
-      auto c = reader->read_next();
-      if (!c.ok()) {
-        read_error = true;
-        break;
-      }
-      if (c->empty()) {
-        saw_eof = true;
-        break;
-      }
-      CHECK(c->num_frames() <= cf);  // chunk-bound contract
-      CHECK(c->format().num_channels == ch);
-      all.insert(all.end(), c->data(), c->data() + c->num_samples());
-      total += c->num_frames();
-      CHECK(total <= exact);
+// open_memory happy-path coverage (review M1): the memory factories are a
+// separate code path (memory RIFF walk, drmp3_init_memory, stb_vorbis_open_memory)
+// that the file-based sweep above does not touch.
+void check_equivalence_memory(const std::string& path) {
+  const auto bytes = read_file_bytes(path);
+  const auto whole = oa::audiocodecs::read(path);
+  CHECK(whole.ok());
+  if (!whole.ok() || bytes.empty()) {
+    std::cerr << "  (skip memory equivalence: " << path << ")" << std::endl;
+    return;
+  }
+  CHECK(whole->num_frames() > 0);
+  for (int cf : equivalence_chunk_sizes(whole->num_frames())) {
+    if (cf < 1 || cf > oa::audiocodecs::ChunkedReader::kMaxChunkFrames) {
+      continue;
     }
-    CHECK(!read_error);
-    CHECK(saw_eof);
-    CHECK(total == exact);
-    CHECK(all.size() == static_cast<std::size_t>(exact) * static_cast<std::size_t>(ch));
-
-    if (!read_error && all.size() == whole->num_samples()) {
-      bool identical = true;
-      for (std::size_t i = 0; i < all.size(); ++i) {
-        if (all[i] != whole->data()[i]) {
-          identical = false;
-          break;
-        }
-      }
-      CHECK(identical);
+    // `bytes` outlives every reader created in this scope — open_memory is
+    // non-owning, so the caller must keep the buffer alive (documented contract).
+    auto reader = oa::audiocodecs::ChunkedReader::open_memory(bytes.data(), bytes.size(), cf);
+    CHECK(reader.ok());
+    if (!reader.ok()) {
+      continue;
     }
-
-    // EOF is idempotent: further reads keep returning ok + empty.
-    auto again = reader->read_next();
-    CHECK(again.ok());
-    if (again.ok()) {
-      CHECK(again->empty());
-    }
+    stream_and_verify(*reader, *whole, cf);
   }
 }
 
@@ -136,13 +179,19 @@ void check_equivalence(const std::string& path) {
 // Hostile input.
 // ---------------------------------------------------------------------------
 void test_chunk_bounds() {
-  const auto ogg = read_file_bytes(std::string(OA_TESTDATA_DIR) + "/formats/tone_440_44100_mono.ogg");
+  const auto ogg =
+      read_file_bytes(std::string(OA_TESTDATA_DIR) + "/formats/tone_440_44100_mono.ogg");
   CHECK(ogg.size() > 100);
-  const auto r0 =
-      oa::audiocodecs::ChunkedReader::open_memory(ogg.data(), ogg.size(), 0);
+  const auto r0 = oa::audiocodecs::ChunkedReader::open_memory(ogg.data(), ogg.size(), 0);
   CHECK(!r0.ok());
   if (!r0.ok()) {
     CHECK(r0.status().code() == oa::StatusCode::InvalidArg);
+  }
+  const auto rneg =
+      oa::audiocodecs::ChunkedReader::open_memory(ogg.data(), ogg.size(), -1);
+  CHECK(!rneg.ok());
+  if (!rneg.ok()) {
+    CHECK(rneg.status().code() == oa::StatusCode::InvalidArg);
   }
   const auto rmax = oa::audiocodecs::ChunkedReader::open_memory(
       ogg.data(), ogg.size(), oa::audiocodecs::ChunkedReader::kMaxChunkFrames + 1);
@@ -227,6 +276,33 @@ void test_truncated_mp3() {
 }
 
 // ---------------------------------------------------------------------------
+// Stereo numerical identity (review M2, partial). The mono fixtures above do
+// not exercise the interleaved multi-channel path; this generates a stereo WAV
+// and verifies streaming == whole-buffer with a chunk size that does not divide
+// the frame count (partial final chunk). Stereo OGG/MP3 identity is NOT
+// covered: no in-tree OGG/MP3 encoder exists to build a stereo fixture, and the
+// whole-buffer OGG stereo path has a pre-existing defect (ROADMAP
+// FOLLOWUP-OGG-STEREO) that a stereo identity test would expose — deferred
+// until that is fixed.
+// ---------------------------------------------------------------------------
+void test_stereo_wav_identity() {
+  const std::string path = "/tmp/oa_stream_stereo.wav";
+  write_pcm_wav(path, 5000, 2, 44100);
+
+  const auto whole = oa::audiocodecs::read(path);
+  CHECK(whole.ok());
+  if (whole.ok()) {
+    CHECK(whole->format().num_channels == 2);
+    auto reader = oa::audiocodecs::ChunkedReader::open_file(path, 777);
+    CHECK(reader.ok());
+    if (reader.ok()) {
+      stream_and_verify(*reader, *whole, 777);
+    }
+  }
+  std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------------------
 // >1 GiB proof: real 60-minute WAV streams in constant memory; whole-buffer
 // read() rejects it on the frozen 1 GiB cap.
 // ---------------------------------------------------------------------------
@@ -246,55 +322,55 @@ void put_fourcc(std::vector<std::uint8_t>& b, const char* s) {
   }
 }
 
+// Write a canonical 44-byte PCM WAV header + a deterministic int16 test pattern
+// ((i % 256) - 128), in 1 MiB blocks. Shared by the stereo identity test and
+// the >1 GiB proof.
+void write_pcm_wav(const std::string& path, int n_frames, int ch, int sr) {
+  const std::uint64_t data_size =
+      static_cast<std::uint64_t>(n_frames) * static_cast<std::uint64_t>(ch) * 2ull;
+  std::ofstream f(path, std::ios::binary);
+  std::vector<std::uint8_t> header;
+  header.reserve(44);
+  put_fourcc(header, "RIFF");
+  put_u32(header, static_cast<std::uint32_t>(36u + data_size));
+  put_fourcc(header, "WAVE");
+  put_fourcc(header, "fmt ");
+  put_u32(header, 16);
+  put_u16(header, 1);  // PCM
+  put_u16(header, static_cast<std::uint16_t>(ch));
+  put_u32(header, static_cast<std::uint32_t>(sr));
+  put_u32(header, static_cast<std::uint32_t>(sr * ch * 2));  // byte rate
+  put_u16(header, static_cast<std::uint16_t>(ch * 2));       // block align
+  put_u16(header, 16);                                       // bits per sample
+  put_fourcc(header, "data");
+  put_u32(header, static_cast<std::uint32_t>(data_size));
+  f.write(reinterpret_cast<const char*>(header.data()),
+          static_cast<std::streamsize>(header.size()));
+
+  constexpr std::size_t kBlockSamples = 524288;  // 1 MiB of int16
+  std::vector<std::int16_t> block(kBlockSamples);
+  std::uint64_t sample_index = 0;
+  const std::uint64_t total_samples =
+      static_cast<std::uint64_t>(n_frames) * static_cast<std::uint64_t>(ch);
+  while (sample_index < total_samples) {
+    const std::size_t n = static_cast<std::size_t>(
+        std::min<std::uint64_t>(kBlockSamples, total_samples - sample_index));
+    for (std::size_t i = 0; i < n; ++i) {
+      block[i] = static_cast<std::int16_t>((sample_index + i) % 256 - 128);
+    }
+    f.write(reinterpret_cast<const char*>(block.data()),
+            static_cast<std::streamsize>(n * sizeof(std::int16_t)));
+    sample_index += n;
+  }
+}
+
 void test_big_file() {
   const std::string path = "/tmp/oa_stream_bigtest.wav";
   const int n_frames = 158760000;  // 60 min @ 44.1 kHz
   const int ch = 2;
   const int sr = 44100;
-  const std::uint64_t data_size =
-      static_cast<std::uint64_t>(n_frames) * static_cast<std::uint64_t>(ch) * 2ull;
 
-  // Write a canonical 44-byte PCM WAV header + an int16 test pattern.
-  {
-    std::ofstream f(path, std::ios::binary);
-    CHECK(static_cast<bool>(f));
-    if (!f) {
-      return;
-    }
-    std::vector<std::uint8_t> header;
-    header.reserve(44);
-    put_fourcc(header, "RIFF");
-    put_u32(header, static_cast<std::uint32_t>(36u + data_size));
-    put_fourcc(header, "WAVE");
-    put_fourcc(header, "fmt ");
-    put_u32(header, 16);
-    put_u16(header, 1);  // PCM
-    put_u16(header, static_cast<std::uint16_t>(ch));
-    put_u32(header, static_cast<std::uint32_t>(sr));
-    put_u32(header, static_cast<std::uint32_t>(sr * ch * 2));  // byte rate
-    put_u16(header, static_cast<std::uint16_t>(ch * 2));       // block align
-    put_u16(header, 16);                                       // bits per sample
-    put_fourcc(header, "data");
-    put_u32(header, static_cast<std::uint32_t>(data_size));
-    f.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
-
-    // PCM payload: (i % 256) - 128 as int16, written in 1 MiB blocks.
-    constexpr std::size_t kBlockSamples = 524288;  // 1 MiB of int16
-    std::vector<std::int16_t> block(kBlockSamples);
-    std::uint64_t sample_index = 0;
-    const std::uint64_t total_samples =
-        static_cast<std::uint64_t>(n_frames) * static_cast<std::size_t>(ch);
-    while (sample_index < total_samples) {
-      const std::size_t n = static_cast<std::size_t>(
-          std::min<std::uint64_t>(kBlockSamples, total_samples - sample_index));
-      for (std::size_t i = 0; i < n; ++i) {
-        block[i] = static_cast<std::int16_t>((sample_index + i) % 256 - 128);
-      }
-      f.write(reinterpret_cast<const char*>(block.data()),
-              static_cast<std::streamsize>(n * sizeof(std::int16_t)));
-      sample_index += n;
-    }
-  }
+  write_pcm_wav(path, n_frames, ch, sr);
 
   // Stream the whole thing: constant memory, exact frame count.
   {
@@ -337,11 +413,16 @@ void test_big_file() {
 int main() {
   const std::string td = OA_TESTDATA_DIR;
 
-  // Numerical identity + chunk boundaries (WAV / MP3 / OGG).
+  // Numerical identity + chunk boundaries — file and memory factories
+  // (WAV / MP3 / OGG).
   check_equivalence(td + "/speech/sample-speech-short.wav");
+  check_equivalence_memory(td + "/speech/sample-speech-short.wav");
   check_equivalence(td + "/formats/tone_440_44100_mono.mp3");
+  check_equivalence_memory(td + "/formats/tone_440_44100_mono.mp3");
   check_equivalence(td + "/formats/tone_440_44100_mono.ogg");
+  check_equivalence_memory(td + "/formats/tone_440_44100_mono.ogg");
   check_equivalence(td + "/formats/sample.ogg");
+  check_equivalence_memory(td + "/formats/sample.ogg");
 
   test_chunk_bounds();
   test_garbage();
@@ -349,6 +430,7 @@ int main() {
   test_empty_reader();
   test_truncated_wav();
   test_truncated_mp3();
+  test_stereo_wav_identity();
   test_big_file();
 
   if (g_failures) {
