@@ -436,8 +436,15 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 | 债 | 现状 | 可欠原因 | 必须收敛的触发条件 |
 |----|------|----------|-------------------|
 | OGG setup 硬帽的 64MB 依据基于当前 vendored stb_vorbis 的结构性界（CODEBOOK_LIMIT=2^18、ch≤16、part_size≤max_vector→temp≤8.4MB） | **已记账（SPRINT-011 TASK-357）**：`ogg_io.cpp` `kStbAllocBufferBytes`，依据+探针实证在 plan 归档 | 界由 stb 源码保证，当前版本成立；合法 fixture 实测仅需 0.2MB | stb_vorbis.c 版本升级时重审帽值与界假设 |
-| OGG 成功路径 pcm→AudioBuffer 拷贝瞬时双峰值（合法 ~51 分钟立体声 = 2×1GiB） | **已记账（SPRINT-010/011 披露）**：非 DoS（fuzz 级输入累积不到 1GiB），属内存效率问题 | 修复属「真·分块解码」范畴（SPRINT-012 候选已列） | 真·分块解码 sprint 立项时一并解决 |
+| OGG 成功路径 pcm→AudioBuffer 拷贝瞬时双峰值（合法 ~51 分钟立体声 = 2×1GiB） | **已收敛（SPRINT-013 TASK-362）**：FLAC/OGG/Opus 三累积面改 `AudioBuffer::adopt` O(1) 窃取堆缓冲，5 分钟 Opus 实测峰值 RSS 241,388→139,400 KB（降 42.2%）；行为零变化（钉住测试原样绿） | — | 已销账 |
 | 近帽敌意流 → 解码 temp NULL 崩溃路径：敌意流可把 setup 消耗推到接近 64MB 帽后「恰好成功」，此时解码 temp（≤8.4MB）走 `temp_block_array`→`make_block_array`（stb_vorbis.c:944、947-955、2145-2147）无 NULL 检查 → 崩溃而非干净拒绝 | **已记账未修（SPRINT-011 审查 Low-2）**：固定帽方案固有——敌意 setup 消耗总可逼近帽，帽尺寸调大只是抬高门槛；根治需 patch stb（禁区）。严重度严格优于修复前（RSS 有界 64MB，修复前 2.05GB 无界） | 需精确恶意调参（setup 恰低于帽且流仍可解码）；CI fuzz job 为探测网 | stb_vorbis.c 版本升级、或 CI fuzz job 命中该路径 → 评估 oa 层 codebook 头预校验或申请 patch 授权 |
+
+### 新增记账（SPRINT-013，2026-12-30）
+
+| 债 | 现状 | 可欠原因 | 必须收敛的触发条件 |
+|----|------|----------|-------------------|
+| **FLAC `decode_flac_bytes` 类型混淆（High，批次外既有缺陷，SPRINT-013 审查发现）**：内存路径把 `FlacMemSource*`（`&source`）作为唯一 client_data 传入 `FLAC__stream_decoder_init_stream`（`flac_io.cpp:150-152`），但 `flac_write`/`flac_metadata`/`flac_error` 都强转 `FlacContext*`（`:36,64,71`）——libFLAC 单一 client 槽服务两个不兼容结构体。metadata 回调写 offset 0/4 砸坏 `source.data` 指针、write 回调把 `source.pos` 当 vector push_back（offset 16 越界写栈）= UB/潜在崩溃。合法 FLAC `decodeMemory` 零测试覆盖（test_audiocodecs 仅 malformed，靠错误路径侥幸绿）故漏检；fuzz 目标无 .flac。文件路径（`read_flac_file`，init_file，client=&ctx）正确且被测试 | **已记账未修（批次外，TASK-252 引入，早于 SPRINT-013 基线）**：默认构建不含 WITH_FLAC；仅 `decodeMemory` + 合法 FLAC + WITH_FLAC 构建可达 | 属公开 API 潜在 UB，但可达性窄（非默认构建 + 内存路径 + 合法 FLAC）；SPRINT-013 未触及此处 | **建议立即另立 hotfix TASK**：合并 FlacContext/FlacMemSource 为单一 client 结构（或 client_data=&ctx、flac_read 访问 ctx 内联的 source 字段）+ 补合法 FLAC `decodeMemory` 单测（当前零覆盖是漏检根因）+ WITH_FLAC 树验证 |
+| **OGG 整缓冲立体声越界读（Medium，批次外既有缺陷，SPRINT-013 审查发现）**：`drain_stb_vorbis` 的 `pcm.insert(pcm.end(), outputs[0], outputs[0]+add)`（`ogg_io.cpp:61`）从单声道缓冲 `outputs[0]` 连续读 `n×channels` 个 float——stb 的 outputs 是 per-channel 独立缓冲（stb_vorbis.c:4629/5189，尺寸 blocksize_1）。立体声下越界读 + 每帧 planar 拼接而非 interleaved（违反 AudioBuffer interleaved 契约，types.hpp:25）。自 TASK-251 起仅 mono fixture 被测试，故未暴露 | **已记账未修（批次外，TASK-251/355 引入）**：所有在测 OGG fixture 均 mono；流式路径（SPRINT-013 `interleave_vorbis`，stream.cpp:40-48）立体声实现正确，不受影响 | 无立体声 OGG fixture/编码器可触发；fuzz corpus 无立体声 OGG | 补立体声 OGG fixture 时必现 → 改 `drain_stb_vorbis` 为 per-channel 交织读（镜像 `interleave_vorbis`）；与 SPRINT-013 审查 M2（立体声恒等测试）联动——该测试被此缺陷阻塞，修后解锁 |
 
 ### 待用户拍板
 
