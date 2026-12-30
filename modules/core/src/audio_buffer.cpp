@@ -19,6 +19,27 @@ void AudioBuffer::resize(int num_frames, AudioFormat format) {
   data_ = std::make_shared<std::vector<float>>(num_samples(), 0.f);
 }
 
+AudioBuffer AudioBuffer::adopt(std::vector<float>&& pcm, int num_frames, AudioFormat format,
+                               std::size_t offset) {
+  if (num_frames < 0 || !format.valid()) {
+    throw std::invalid_argument("AudioBuffer::adopt invalid args");
+  }
+  const std::size_t samples =
+      static_cast<std::size_t>(num_frames) * static_cast<std::size_t>(format.num_channels);
+  if (offset + samples > pcm.size()) {
+    throw std::invalid_argument("AudioBuffer::adopt: pcm too small for the requested region");
+  }
+  AudioBuffer out;
+  out.format_ = format;
+  out.num_frames_ = num_frames;
+  out.offset_ = offset;
+  // Move the accumulation's heap storage into the buffer (O(1) pointer steal,
+  // no element copy): this is the whole point — the decode paths no longer
+  // hold a second full-size buffer alongside the accumulation.
+  out.data_ = std::make_shared<std::vector<float>>(std::move(pcm));
+  return out;
+}
+
 AudioBuffer AudioBuffer::clone() const {
   AudioBuffer out;
   out.format_ = format_;

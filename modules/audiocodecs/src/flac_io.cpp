@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oa {
@@ -93,7 +94,12 @@ FLAC__StreamDecoderReadStatus flac_read(const FLAC__StreamDecoder*, FLAC__byte b
 }
 
 // Shared tail: validate and reshape decoded samples into an AudioBuffer.
-StatusOr<AudioBuffer> finish_flac(FlacContext ctx, FLAC__StreamDecoder* decoder,
+// Takes ctx by reference (SPRINT-013 TASK-362): the by-value form deep-copied
+// the accumulation at every call site — a third full-size transient on top of
+// the accumulate + output-buffer copies. The decoder is deleted below before
+// ctx.pcm is consumed, so the &ctx the decoder was initialized with is never
+// touched after the move.
+StatusOr<AudioBuffer> finish_flac(FlacContext& ctx, FLAC__StreamDecoder* decoder,
                                   const char* ctx_prefix) {
   FLAC__stream_decoder_delete(decoder);
   if (ctx.cap_exceeded) {
@@ -126,9 +132,10 @@ StatusOr<AudioBuffer> finish_flac(FlacContext ctx, FLAC__StreamDecoder* decoder,
   AudioFormat af;
   af.sample_rate = ctx.sample_rate;
   af.num_channels = ctx.channels;
-  AudioBuffer buf(static_cast<int>(frames), af);
-  std::copy(ctx.pcm.begin(), ctx.pcm.end(), buf.data());
-  return buf;
+  // SPRINT-013 (TASK-362): steal ctx.pcm instead of copying into a second
+  // buffer. Numerically identical (same samples, same order); the cap checks
+  // above are untouched, so the reject contract is unchanged.
+  return AudioBuffer::adopt(std::move(ctx.pcm), static_cast<int>(frames), af);
 }
 
 }  // namespace

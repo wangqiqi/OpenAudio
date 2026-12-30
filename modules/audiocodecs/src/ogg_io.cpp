@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oa {
@@ -78,9 +79,11 @@ StatusOr<AudioBuffer> drain_stb_vorbis(stb_vorbis* handle, const char* ctx) {
   AudioFormat af;
   af.sample_rate = sample_rate;
   af.num_channels = channels;
-  AudioBuffer buf(static_cast<int>(frames), af);
-  std::copy(pcm.begin(), pcm.end(), buf.data());
-  return buf;
+  // SPRINT-013 (TASK-362): steal the accumulation instead of copying it into a
+  // second full-size buffer — peak drops from ~2.5xS to ~1.5xS. Numerically
+  // identical (same samples, same order); the pinned OOM/cap tests above are
+  // untouched, so the reject contract is unchanged.
+  return AudioBuffer::adopt(std::move(pcm), static_cast<int>(frames), af);
 }
 
 }  // namespace

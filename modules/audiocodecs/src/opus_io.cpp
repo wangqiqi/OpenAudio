@@ -22,6 +22,7 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oa {
@@ -262,12 +263,13 @@ StatusOr<AudioBuffer> finish_opus(OpusStream& stream, const char* ctx_prefix) {
   AudioFormat af;
   af.sample_rate = kOpusNativeRate;
   af.num_channels = stream.channels;
-  AudioBuffer buf(static_cast<int>(frames), af);
-  std::copy(stream.pcm.begin() + static_cast<std::ptrdiff_t>(skip),
-            stream.pcm.begin() + static_cast<std::ptrdiff_t>(skip +
-                static_cast<std::size_t>(frames) * stream.channels),
-            buf.data());
-  return buf;
+  // SPRINT-013 (TASK-362): steal stream.pcm with the pre-skip offset instead
+  // of copying the [skip, skip + frames*ch) slice into a second buffer. The
+  // adopted buffer's data() is offset-adjusted (the view_shared ROI model), so
+  // the pre-skip prefix and any granule-trimmed tail stay owned but unused.
+  // Numerically identical (same samples, same order); the cap check above is
+  // untouched, so the reject contract is unchanged.
+  return AudioBuffer::adopt(std::move(stream.pcm), static_cast<int>(frames), af, skip);
 }
 
 StatusOr<AudioBuffer> decode_opus_ogg(const std::uint8_t* data, std::size_t size) {

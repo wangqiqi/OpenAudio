@@ -60,6 +60,20 @@ class AudioBuffer {
   void set_format(AudioFormat format) { format_ = format; }
   void resize(int num_frames, AudioFormat format);
 
+  /// Construct by stealing decoded PCM (SPRINT-013). The vector's heap storage
+  /// is moved in O(1) instead of memcpy'd into a freshly allocated buffer, so
+  /// the accumulate-then-copy decode paths no longer hold the accumulation and
+  /// the output at the same time (the ~2.5xS -> ~1.5xS double-peak fix).
+  /// `offset` skips a leading region (e.g. Opus pre-skip); the requested
+  /// [offset, offset + num_samples) must lie within `pcm`, otherwise
+  /// invalid_argument (programming-error style, mirroring resize). The result
+  /// may retain size/capacity beyond num_samples() — the moved vector's growth
+  /// residual (<=2x) — which is invisible through the API; we deliberately do
+  /// not shrink_to_fit, whose realloc-copy would recreate the transient this
+  /// avoids.
+  static AudioBuffer adopt(std::vector<float>&& pcm, int num_frames, AudioFormat format,
+                           std::size_t offset = 0);
+
   /// Gain in linear scale.
   void apply_gain(float gain);
 
