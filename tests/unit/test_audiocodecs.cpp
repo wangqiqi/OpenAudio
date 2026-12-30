@@ -919,15 +919,22 @@ int main() {
         CHECK(freq > 396.0 && freq < 484.0);  // 440 Hz ±10%
       }
 
-      // Malformed Opus (OggS header + OpusHead magic + garbage body):
-      // clean Status, message set.
-      std::vector<std::uint8_t> bad_opus = {'O', 'g', 'g', 'S', 0};
-      bad_opus.insert(bad_opus.end(), 200, 0x77);
+      // FOLLOWUP-OPUS-SNIFF (relabeled): OpusHead magic OUTSIDE the 100-byte
+      // sniff window (format.cpp scans the first 100 bytes for it), so the
+      // OggS prefix sniffs as OGG Vorbis and stb_vorbis — not opus_io —
+      // rejects the bytes. This used to be labelled "Malformed Opus" while
+      // actually pinning the OGG surface; the label now matches the route,
+      // and the "ogg:" assertion pins the sniff-window boundary as a
+      // contract. The true opus-surface rejection (OpusHead inside the
+      // window + "opus:" message pin) is the TASK-355 case further below.
+      std::vector<std::uint8_t> misrouted_opus = {'O', 'g', 'g', 'S', 0};
+      misrouted_opus.insert(misrouted_opus.end(), 200, 0x77);
       const std::uint8_t head[8] = {'O', 'p', 'u', 's', 'H', 'e', 'a', 'd'};
-      bad_opus.insert(bad_opus.end(), head, head + 8);
-      auto bad_buf = oa::audiocodecs::decodeMemory(bad_opus.data(), bad_opus.size(), "");
-      CHECK(!bad_buf.ok());
-      CHECK(!bad_buf.status().message().empty());
+      misrouted_opus.insert(misrouted_opus.end(), head, head + 8);
+      auto misroute_buf = oa::audiocodecs::decodeMemory(
+          misrouted_opus.data(), misrouted_opus.size(), "");
+      CHECK(!misroute_buf.ok());
+      CHECK(misroute_buf.status().message().find("ogg:") != std::string::npos);
     }
 
     // TASK-255: Opus encode roundtrip (lossy; frozen thresholds: exact

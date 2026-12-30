@@ -212,6 +212,18 @@ void feed_truncations(const std::vector<std::vector<std::uint8_t>>& bases) {
   }
 }
 
+// GCC 15.2 libstdc++ false positive (FOLLOWUP-GCC15): with -O2 the inliner
+// loses the allocation origin through std::vector<unsigned char>'s
+// ctor/dtor and reports -Wfree-nonheap-object at bits/new_allocator.h:172
+// ("called on pointer '<unknown>'"). Reproduced on conda gcc 15.2.0; the
+// code is sound (the vector owns its buffer — same allocator allocated it).
+// Suppressed locally around the feeding loops rather than globally, and
+// gated to GCC >= 15 so other toolchains keep the warning enabled.
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wfree-nonheap-object"
+#endif
+
 void feed_flips(std::mt19937& rng, const std::vector<std::vector<std::uint8_t>>& bases) {
   std::uniform_int_distribution<std::size_t> base_pick(0, bases.size() - 1);
   std::uniform_int_distribution<int> flip_count(1, 8);
@@ -227,6 +239,9 @@ void feed_flips(std::mt19937& rng, const std::vector<std::vector<std::uint8_t>>&
     feed_all(b);
   }
 }
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
+#pragma GCC diagnostic pop
+#endif
 
 void feed_deep_nesting() {
   for (int depth : {1, 2, 3, 5, 8, 16, 64, 256, 1024, 4096, 16384, 100000}) {

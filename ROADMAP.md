@@ -429,7 +429,7 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 
 | 债 | 现状 | 可欠原因 | 必须收敛的触发条件 |
 |----|------|----------|-------------------|
-| test_audiocodecs `bad_opus` 用例嗅探错路由：`OpusHead` 在偏移 205 > 嗅探窗 100（`format.cpp:157-166`），用例实际钉住 OGG 表面而非 opus_io | **已记账未修（SPRINT-010 审查发现，Medium）**：Opus 表面损坏契约已由 `:939` 修复用例覆盖（OpusHead 入嗅探窗 + `opus:` 消息断言）；既有用例断言仍成立（干净拒绝）但标签误导 | 测试意图标注问题，无生产风险；修复属既有测试函数体改动，按 Sprint 纪律不夹带 | 下次触及 test_audiocodecs Opus 块时：把 OpusHead 移入嗅探窗、断言改钉 opus 表面，或将用例重标为 OGG 表面测试 |
+| test_audiocodecs `bad_opus` 用例嗅探错路由：`OpusHead` 在偏移 205 > 嗅探窗 100（`format.cpp:157-166`），用例实际钉住 OGG 表面而非 opus_io | **已收敛（2026-12-30）**：按账本预案第二式重标——用例如实改名 `misrouted_opus`，注释说明 OpusHead 在 100 字节嗅探窗外 → 实际路由到 stb_vorbis，并新增 `ogg:` 消息断言把嗅探窗边界钉成契约；真正的 opus 表面拒绝契约仍由 TASK-355 用例（OpusHead 入窗 + `opus:` 断言）覆盖。WITH_OPUS 树验证：`ogg:` 断言真实命中（非空过） | — | 已销账 |
 
 ### 新增记账（SPRINT-011，2026-12-28）
 
@@ -477,7 +477,7 @@ SPRINT-003（2026-12-23）已清账：六项债全部收敛或处理（TASK-325~
 | A-8 | **generation 空壳模块**：仅 core 依赖、无实现；占位模块易被当杂物间（已在依赖表注释记账） | `cmake/OpenAudioOptions.cmake:33` | Low | — | 保持现状；实装时按账本二选一（删或补实现） |
 | A-9 | **opus_io 第 5 份原子写实现（2026-12-23 销账审计新发现）**：`write_opus_file` 尾部内联 tmp+rename，与 wav_io 原实现同构（错误文案同款）；TASK-327 收敛时漏网——藏在 `WITH_OPUS` 可选构建后，默认构建不编译，两轮排查（技术债表 + 架构评审）均未覆盖 | `modules/audiocodecs/src/opus_io.cpp:446-465` | Medium | S | **已收敛（SPRINT-007 TASK-343）**：改调共享 `internal/oa_internal/atomic_write.hpp`，WITH_OPUS=ON 真实编译验证（libopus-dev 本地解包）零新增警告；全仓原子写终归唯一实现（grep 实证） |
 | A-10 | **gui 三个零调用公开 setter**：`set_waveform_color` / `set_cursor_color`（`waveform_view.hpp`）、`set_timeline`（`annotation_layer.hpp`）仓内零引用——公开 API 面（v1.x 冻结），用户拍板保留 | `modules/gui/include/oa/gui/waveform_view.hpp:41,43`、`annotation_layer.hpp:46` | Low | S | 保留+头注释标注「No in-tree consumer」（SPRINT-008 TASK-350 落地）；触发条件：真实消费者出现时补文档示例，或下下个 minor 议删（breaking，需 CHANGELOG Removed） |
-| A-11 | **GCC 15.2 libstdc++ `-Wfree-nonheap-object` 既有诊断**：conda GCC 15.2.0 的 `bits/new_allocator.h:172` 对 `std::vector<unsigned char>` 析构报误报类警告（`tests/unit/test_fuzz_parsers.cpp:228` 内联触发）；v1.10.3 发版验证实证非新增——该文件与 `CMakeLists.txt` 在 v1.10.2..HEAD 区间 git diff 为空（同源码 + 同工具链 + 同旗标 ⇒ 同诊断），不触「零新增警告」闸 | `tests/unit/test_fuzz_parsers.cpp:228`（触发源；诊断位置在工具链头，非仓内文件） | Low | S | 记账不修（FOLLOWUP-GCC15）；触发条件：其他工具链复现、或引入 `-Werror` 时修 |
+| A-11 | **GCC 15.2 libstdc++ `-Wfree-nonheap-object` 既有诊断**：conda GCC 15.2.0 的 `bits/new_allocator.h:172` 对 `std::vector<unsigned char>` 析构报误报类警告（`tests/unit/test_fuzz_parsers.cpp:228` 内联触发）；v1.10.3 发版验证实证非新增——该文件与 `CMakeLists.txt` 在 v1.10.2..HEAD 区间 git diff 为空（同源码 + 同工具链 + 同旗标 ⇒ 同诊断），不触「零新增警告」闸 | `tests/unit/test_fuzz_parsers.cpp:228`（触发源；诊断位置在工具链头，非仓内文件） | Low | S | **已收敛（2026-12-30）**：conda GCC 15.2.0 复现确认后，`test_fuzz_parsers.cpp` 的 `feed_flips` 加局部 `#pragma GCC diagnostic ignored "-Wfree-nonheap-object"`（仅 GCC ≥ 15 且非 clang 时生效，其余工具链警告保持开启）；先试过重构造内联路径（迭代器范围构造）——无效，析构路径同样触发，属 GCC 内联后丢失分配出处的固有模式。GCC 15.2 树全量重建零警告、ctest 12/12。已销账 |
 
 **建议 SPRINT-004（最基础批）**：A-3 + A-1 + A-2 + A-6——全是 S 改动量、零业务行为变化的地基项：
 把发布闭环补完整（pin）、把设计理由钉进仓库（ADR 摘要）、把共享树的规矩写死（准入判据）、把最后一份原子写副本收编。A-4 依赖 CI 跑完，随批检查。A-5/A-7/A-8 纯记账不排期。
