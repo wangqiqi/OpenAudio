@@ -7,6 +7,30 @@ references to `.growing/research/` paths point at the maintainer-local
 
 ## [Unreleased]
 
+### Added
+
+- **audiocodecs**: `ChunkedReader` (new public header
+  `<oa/audiocodecs/stream.hpp>`) — pull-based chunked decoding for WAV, MP3 and
+  OGG Vorbis. `open_file`/`open_memory` sniff the container and decode in
+  caller-sized chunks (`read_next` returns at most `chunk_frames` frames; EOF is
+  an OK status holding an empty `AudioBuffer`, so no new status code is
+  introduced). Content larger than the whole-buffer 1 GiB PCM cap now streams in
+  constant memory — a real 60-minute stereo WAV (~1.27 GB of float PCM) decodes
+  at ~4 MB peak RSS — while the whole-buffer API keeps its frozen cap contract.
+  Numerically identical to the whole-buffer paths (same decoder, same order).
+- **core**: `AudioBuffer::adopt(std::vector<float>&&, num_frames, format,
+  offset = 0)` — construct a buffer by moving in an already-decoded PCM vector
+  (O(1) heap steal) instead of copying into a fresh allocation.
+
+### Changed
+
+- **audiocodecs**: the FLAC, OGG and Opus decode paths now steal their
+  accumulated PCM into the output `AudioBuffer` via `AudioBuffer::adopt` instead
+  of allocating a second full-size buffer and memcpy'ing across it. Peak RSS on
+  large files drops ~40% (measured 241 MB → 136 MB on a 5-minute Opus); output
+  and every cap/reject path are unchanged. The FLAC finish also shed a by-value
+  deep copy of its accumulation at the call site.
+
 ### Fixed
 
 - **audiocodecs**: all six decode surfaces (MP3, WAV both paths, AIFF,
