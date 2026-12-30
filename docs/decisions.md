@@ -151,3 +151,66 @@ and the [CHANGELOG](../CHANGELOG.md).
   whisper-base/small.
 - **Status:** route B shipped in v1.7.0 (SPRINT-13); route A adjudicated
   v1.8.1 (SPRINT-16, documentation-only). See [annotation.md](annotation.md).
+
+## Chunked streaming decode — `ChunkedReader` pull API + frozen whole-buffer caps
+
+- **Decision:** 对「>1 GiB 合法音频被拒 + 成功路径双峰值」（SPRINT-013，2026-12-30）的
+  两层回答：
+  1. **新增流式消费路径**：`oa::audiocodecs::ChunkedReader`（新公开头
+     `stream.hpp`，additive 非破坏）——pull 模型分块解码：`open_file` /
+     `open_memory` + `read_next()`（EOF = `ok()` + 空 `AudioBuffer`，core 不新增
+     `StatusCode`）；chunk 尺寸调用方指定 `[1, 2^20]` 帧（默认 8192 ≈ 256 KB
+     立体声 44.1 kHz）；支持 WAV/MP3/OGG（AIFF/FLAC/Opus → `NotImplemented`，
+     排除记录见下）；可移动不可拷贝（持有解码器状态，`StatusOr<T>` 要求可移动）；
+     与整缓冲解码**数值恒等** = 同一解码器调用同序执行（单测逐样本断言）。
+  2. **双峰值根治（既有路径，行为零变化）**：FLAC/OGG/Opus 三个「累积 vector →
+     预分配 `AudioBuffer` → 拷贝」表面（审计表）改为「累积 → 新增 additive
+     `AudioBuffer::adopt(std::vector<float>&&, int, AudioFormat)` O(1) 窃取堆缓冲」。
+     峰值从 ~2.5×S（累积瞬时 + 双缓冲 + memcpy）降到 ~1.5×S（单累积瞬时）；
+     代价 = capacity 残留 ≤2× 最终尺寸（API 不可见、仅内存、与任何 std::vector
+     使用者同界）——不引入 shrink（`shrink_to_fit` 的终态 realloc-copy 会重造
+     2× 瞬时）。`adopt` 契约：`pcm.size() == frames × num_channels`，违反 =
+     `invalid_argument`（与 `resize` 的编程错误风格一致）。
+  3. **帽语义冻结**：整缓冲 API（`read`/`decodeMemory`/`read_*_file`）的
+     SPRINT-010/011 契约原样保留——1 GiB PCM 帽 + 64 MB stb setup 帽 +
+     `OutOfMemory` 点名数值（钉住测试原样通过 = 证明）；**`ChunkedReader` 无
+     PCM 帽**——chunk 是真实解码数据，分配受「输入尺寸 × 编码比率」构造性有界，
+     敌意小文件无法用声明膨胀分配（原始 OOM 类 = 声明驱动预分配：
+     Xing/STREAMINFO/granule）；chunk 尺寸调用方有界。未来威胁模型若需上限，
+     文档化升级路径 = 输入比例界（size × K），现在不采纳（YAGNI + 待测量）。
+- **逐表面分配审计（7 构造点，2026-12-30 实码核对）：**
+
+  | 位置 | 表面 | 帧数来源 | 分配形态 | 峰值剖面 | 分类 |
+  |------|------|----------|----------|----------|------|
+  | wav_io.cpp:207 | decode_wav_bytes | 校验驱动（文件字节有界） | 预分配 + 直接解码 | 文件 + PCM | 校验驱动，无双峰 |
+  | wav_io.cpp:281 | read_wav_streaming | 校验驱动 | 预分配 + 64KB 块就地解码 | PCM + 64 KB | 校验驱动，无双峰 |
+  | aiff_io.cpp:297 | AIFF | 校验驱动 | 预分配 + 直接解码 | 文件 + PCM | 校验驱动，无双峰 |
+  | mp3_io.cpp:49 | drain_drmp3 | 声明驱动（Xing/流信息） | 预分配 + 直接解码 + `got==total` 校验 | PCM ≤1 GiB | 声明驱动，1 GiB 帽兜底，无双峰 |
+  | flac_io.cpp:129 | finish | 解码累积（`pcm.size()`） | 累积 + 预分配 + 拷贝 | 2×PCM + 拷贝 | **双峰面** |
+  | ogg_io.cpp:108 | drain_stb_vorbis | 解码累积 | 累积 + 预分配 + 拷贝 | 2×帽 + 拷贝 | **双峰面** |
+  | opus_io.cpp:265 | finish_opus | `min(granule 声明, 累积)` | 累积 + 预分配 + 部分拷贝 | 2×PCM + 拷贝 | **双峰面** |
+
+  `AudioBuffer` 内部（audio_buffer.cpp）：`data_` = `shared_ptr<vector<float>>`；
+  `resize()` 恒 `make_shared<vector<float>>(num_samples(), 0.f)` 全新精确尺寸零填充
+  （不保留旧数据、无 capacity 残留）→ 增量构建不可行，adopt-steal 是双峰正解。
+- **Rejected alternative:**
+  - **callback 推模型**（`read_streamed(src, callback)`）——库侧节奏 + callback
+    异常边界复杂度；pull 模型调用方控节奏、天然可测、StatusOr 契约更简单。
+  - **调大整缓冲帽**（如 4 GiB）——声明驱动 DoS 面按比例扩大（2397 字节 crafted
+    MP3 曾达 4.43 GB RSS）；与冻结契约冲突。
+  - **`AudioBuffer::resize()` 增量构建**——resize 恒全新分配 + 零填充（实码核对），
+    每次调用丢数据，不可行。
+  - **adopt + 终态 `shrink_to_fit`**——shrink 的 realloc-copy 重造 2× 瞬时，
+    否定根治目标。
+  - **FLAC/Opus 流式同做**——libFLAC callback 模型与树内 opus walker 可分块，
+    但属第二批（SPRINT-014 候选）；本 sprint 对二者只做 adopt 双峰根治（无新 API）。
+  - **capi 镜像先行**——C++ 面未稳；C ABI 镜像待面冻结后（SPRINT-014 候选）。
+- **Cost:** capacity 残留 ≤2× 最终尺寸（仅内存、API 不可见、已文档化）；每个 OGG
+  `ChunkedReader` 持 64 MB stb setup 缓冲（mmap 零触碰，实测 RSS ≈ 0，同
+  SPRINT-011 机制）；可移动不可拷贝；仅 WAV/MP3/OGG（AIFF/FLAC/Opus →
+  `NotImplemented`，已记录排除）；`open_memory` 要求调用方保证输入缓冲寿命
+  覆盖 reader（同 stb 契约）；流式路径无帽 = 超大合法文件的内存消耗由调用方的
+  chunk 尺寸与消费节奏决定（文档化）。
+- **Status:** SPRINT-013 规划冻结（2026-12-30，用户批准范围）；实现 TASK-360..363；
+  整缓冲帽契约（1 GiB / 64 MB / OutOfMemory needle）长期有效——本 ADR 不改动它；
+  流式路径出货版本随 CHANGELOG 记录。
