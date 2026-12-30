@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -57,6 +58,16 @@ bool write_file_prefix(const std::string& dst, const std::vector<std::uint8_t>& 
 
 // Defined below (shared by the stereo identity test and the >1 GiB proof).
 void write_pcm_wav(const std::string& path, int n_frames, int ch, int sr);
+
+// Cross-platform temp base. A literal "/tmp/..." does not exist on Windows (it
+// resolves to <drive>:\tmp and the write silently fails — this broke
+// oa_test_codec_stream in CI run 52695095408). std::filesystem::temp_directory_path
+// yields /tmp on Linux/macOS and %TEMP% on Windows; sibling tests already use
+// <filesystem>. The oa_stream_* names are unique, and each test std::remove's
+// its file, so writing straight into the temp dir is safe.
+std::string temp_path(const std::string& name) {
+  return (std::filesystem::temp_directory_path() / name).string();
+}
 
 // ---------------------------------------------------------------------------
 // Numerical identity + chunk-boundary contract.
@@ -237,7 +248,7 @@ void test_truncated_wav() {
   const auto bytes =
       read_file_bytes(std::string(OA_TESTDATA_DIR) + "/speech/sample-speech-short.wav");
   CHECK(bytes.size() > 1000);
-  const std::string tmp = "/tmp/oa_stream_trunc.wav";
+  const std::string tmp = temp_path("oa_stream_trunc.wav");
   // Keep ~60% of the file: this lands inside the data chunk, so the RIFF walk
   // must reject a truncated chunk (or miss data entirely) — never succeed.
   CHECK(write_file_prefix(tmp, bytes, bytes.size() * 6 / 10));
@@ -250,7 +261,7 @@ void test_truncated_mp3() {
   const auto bytes =
       read_file_bytes(std::string(OA_TESTDATA_DIR) + "/formats/tone_440_44100_mono.mp3");
   CHECK(bytes.size() > 1000);
-  const std::string tmp = "/tmp/oa_stream_trunc.mp3";
+  const std::string tmp = temp_path("oa_stream_trunc.mp3");
   CHECK(write_file_prefix(tmp, bytes, bytes.size() * 6 / 10));
   auto r = oa::audiocodecs::ChunkedReader::open_file(tmp, 4096);
   // The header survives the chop, so open may succeed; the truncation must
@@ -286,7 +297,7 @@ void test_truncated_mp3() {
 // until that is fixed.
 // ---------------------------------------------------------------------------
 void test_stereo_wav_identity() {
-  const std::string path = "/tmp/oa_stream_stereo.wav";
+  const std::string path = temp_path("oa_stream_stereo.wav");
   write_pcm_wav(path, 5000, 2, 44100);
 
   const auto whole = oa::audiocodecs::read(path);
@@ -329,6 +340,10 @@ void write_pcm_wav(const std::string& path, int n_frames, int ch, int sr) {
   const std::uint64_t data_size =
       static_cast<std::uint64_t>(n_frames) * static_cast<std::uint64_t>(ch) * 2ull;
   std::ofstream f(path, std::ios::binary);
+  CHECK(static_cast<bool>(f));  // fail loudly, not silently, if the temp dir is unwritable
+  if (!f) {
+    return;
+  }
   std::vector<std::uint8_t> header;
   header.reserve(44);
   put_fourcc(header, "RIFF");
@@ -365,7 +380,7 @@ void write_pcm_wav(const std::string& path, int n_frames, int ch, int sr) {
 }
 
 void test_big_file() {
-  const std::string path = "/tmp/oa_stream_bigtest.wav";
+  const std::string path = temp_path("oa_stream_bigtest.wav");
   const int n_frames = 158760000;  // 60 min @ 44.1 kHz
   const int ch = 2;
   const int sr = 44100;
