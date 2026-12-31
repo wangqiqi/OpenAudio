@@ -431,7 +431,14 @@ jobs:
 
   macos:
     name: build-test (macOS)
-    runs-on: macos-latest
+    # macos-13 = Intel (x86_64) runner. macos-latest is now an arm64 pool
+    # that has been chronically capacity-constrained: runs 52290476647 and
+    # 52728075521 (+ reruns) all died with "not acquired by Runner" after
+    # 15m1s with zero steps executed (ROADMAP FOLLOWUP-CI-2 / A-4). The
+    # Intel pool is not affected. Roll back to macos-latest once arm64
+    # capacity is stable (re-review trigger: FOLLOWUP-CI-2). The job is a
+    # plain build+ctest leg — arch choice has no semantic effect here.
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
 
