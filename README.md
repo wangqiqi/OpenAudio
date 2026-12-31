@@ -13,11 +13,12 @@ MIT-licensed, OpenCV-style C++17 library for speech: codecs, DSP, features, anal
 File codecs: WAV/MP3/OGG Vorbis in the default build; FLAC/Opus behind
 `WITH_FLAC`/`WITH_OPUS`.
 
-**Status**: v1.10.3 (2026-12) — the 1.x API freeze is cut; v1.10.0 closed
-the 2026-12-23 whole-repo health check, and v1.10.1/v1.10.2/v1.10.3 are
-the post-review patches: structure and documentation, then the in-tree
-AIFF reader and CI hardening; see the [changelog](CHANGELOG.md) and
-[roadmap](ROADMAP.md).
+**Status**: v1.11.0 (2026-12) — the 1.x API freeze is cut; v1.10.x closed
+the post-review patch train (health check, AIFF reader, CI hardening), and
+v1.11.0 lands `ChunkedReader` streaming decode plus the SPRINT-013
+review-fix train: FLAC/OGG decode hardening (type-confusion, stereo,
+near-cap guards) and the decode-cap work; see the
+[changelog](CHANGELOG.md) and [roadmap](ROADMAP.md).
 
 ## Gallery
 

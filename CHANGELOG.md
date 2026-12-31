@@ -7,6 +7,8 @@ references to `.growing/research/` paths point at the maintainer-local
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-31
+
 ### Added
 
 - **audiocodecs**: `ChunkedReader` (new public header
@@ -56,6 +58,31 @@ references to `.growing/research/` paths point at the maintainer-local
   naming the cap (`67108864`); the artifact is pinned as a corpus
   regression (`tests/fuzz/corpus/ogg/regression_oom_comment.ogg`). Measured
   peak RSS: 2,093,824 KB → 3,584 KB.
+- **audiocodecs**: FLAC `decodeMemory` type-confusion fix — the memory path
+  passed a `FlacMemSource*` as libFLAC's single `client_data` slot while the
+  write/metadata/error callbacks cast it to `FlacContext*`, so any valid FLAC
+  corrupted the source pointer and segfaulted (FOLLOWUP-FLAC-MEM, High;
+  reachable only in `WITH_FLAC` builds). Both structs merged into one client
+  type; regression-tested with a bit-exact `decodeMemory == read()` test and
+  a new `.flac` fuzz surface (feed function + engine target + corpus seeds) —
+  the missing fuzz coverage was the other half of why the bug went
+  undetected.
+- **audiocodecs**: OGG Vorbis stereo fix — `drain_stb_vorbis` copied
+  `n×channels` floats contiguously out of stb's per-channel `outputs[0]`
+  buffer, so stereo streams heap-over-read and produced planar samples
+  instead of the interleaved `AudioBuffer` contract (FOLLOWUP-OGG-STEREO).
+  Now interleaved per-channel (mono output bit-identical); the stereo
+  identity test (whole-buffer == streaming, file + memory factories) is
+  unlocked by the new stereo fixture `tone_stereo_44100.ogg`.
+- **audiocodecs**: OGG near-cap hostile-header guard — a stream whose setup
+  consumption lands close to the 64 MB cap could reach stb's unchecked
+  `make_block_array` NULL path and crash instead of rejecting cleanly
+  (FOLLOWUP-OGG-NEARCAP). All four stb open sites (whole-buffer + streaming,
+  memory + file) now probe the header with a reduced budget (cap − 8 MiB
+  structural decode-temp bound − 1 MiB margin) before the real open;
+  near-cap headers reject with the same `StatusCode::OutOfMemory` contract
+  and invalid streams keep their exact prior behavior. Demonstrated with a
+  generated 58.7 MiB-setup hostile fixture pinned as a corpus regression.
 
 ## [1.10.3] - 2026-12-28
 
